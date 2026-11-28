@@ -77,3 +77,13 @@ Customers buy data, cable TV, electricity tokens and exam pins from their wallet
 **Safety rules built in:** the card or meter is verified before any money is taken; a clear failure refunds at once; a timeout or server error is *not* treated as failure (the order is held under Agency Requests so nobody gets free data); the webhook is never trusted without asking EasyAccess what really happened.
 
 Tests: `tests/vtu.test.js` (needs `TEST_DATABASE_URL`, like the others).
+
+## Agent registration links (one person, one use)
+- Admin -> Agents & Invites -> *Agent registration links*: type the agent's name, press Generate link, then copy it or send it on WhatsApp.
+- Whoever registers with the link becomes a verified agent at once. The link is used up in the same step that creates the account, so it can never work twice, even if two people open it at the same moment. Links can be cancelled before use and expire after the number of days you choose (default 7).
+- A valid link also works when registration is set to "Invite only" or "Closed". A link that is used, expired or cancelled registers nobody (not even as a normal customer).
+- **Existing database?** Run `supabase/3-agent-links.sql` once in the Supabase SQL editor, then restart. A new database gets the table from `1-schema.sql`. Until then the site runs normally and the admin page tells you what to run.
+
+## Bank transfer receipts and admin wallet funding
+- Customers can upload the receipt or send it on WhatsApp (needs your WhatsApp number in Admin -> Support Settings). Admin -> Bank Transfers shows both kinds; approving credits the wallet once.
+- Admin -> Fund Wallet: search an agent or customer by name, email or phone, enter an amount and a note, confirm. It cannot credit twice and cannot fund your own wallet.

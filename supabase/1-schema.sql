@@ -113,6 +113,16 @@ create table if not exists invites (
   used_by integer references users(id),
   used_at timestamptz
 );
+create table if not exists agent_links (
+  token text primary key,
+  note text,
+  created timestamptz default now(),
+  created_by text,
+  expires_at timestamptz,
+  revoked_at timestamptz,
+  used_by integer references users(id),
+  used_at timestamptz
+);
 create index if not exists ix_agent_apps on agent_apps (uid, status);
 create index if not exists ix_agent_apps_hash on agent_apps (doc_hash);
 
@@ -122,7 +132,7 @@ create index if not exists ix_agent_apps_hash on agent_apps (doc_hash);
 do $$
 declare t text;
 begin
-  foreach t in array array['users','tx','pay','reqs','prices','settings','admin_log','results','transfers','sess','rate','locks','agent_apps','invites'] loop
+  foreach t in array array['users','tx','pay','reqs','prices','settings','admin_log','results','transfers','sess','rate','locks','agent_apps','invites','agent_links'] loop
     execute format('alter table public.%I enable row level security', t);
     if exists (select 1 from pg_roles where rolname = 'anon') then
       execute format('revoke all on public.%I from anon', t);

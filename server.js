@@ -113,6 +113,7 @@ const bal = async id => (await q('SELECT bal FROM users WHERE id=?', id)).bal;
 const charge = async (id, n) => (await run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n)).changes === 1;
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
 const log = (uid, svc, amt, status, X = D) => X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status);
+let LINKS_OK = false; // true once the agent_links table exists
 const audit = (admin, action, detail) => run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', admin, action, String(detail || '').slice(0, 300)).catch(() => {});
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -139,6 +140,7 @@ async function init() {
   if ((await getSet('ledger_base')) == null) await setSet('ledger_base', String((await q('SELECT COALESCE(SUM(bal),0) n FROM users')).n - (await q('SELECT COALESCE(SUM(amt),0) n FROM tx')).n)); // lets old data start balanced
   try { await q('SELECT agent_status, phone FROM users LIMIT 1'); await q('SELECT agent_only, price_ind FROM prices LIMIT 1'); await q('SELECT 1 x FROM agent_apps LIMIT 1'); await q('SELECT 1 x FROM invites LIMIT 1'); }
   catch (e) { throw new Error('The database is missing the newest tables. In Supabase run supabase/1-schema.sql and then supabase/2-app-user.sql again. (' + e.message + ')'); }
+  try { await q('SELECT 1 x FROM agent_links LIMIT 1'); LINKS_OK = true; } catch { console.warn('Agent registration links are OFF: run supabase/3-agent-links.sql in Supabase to turn them on.'); }
   if ((await getSet('ind_price_v1')) == null) { await run('UPDATE prices SET price_ind = CASE WHEN price_ind = 0 THEN GREATEST(CEIL(price * 1.5 / 50.0)::int * 50, price + 100) ELSE price_ind END'); await setSet('ind_price_v1', '1'); } // one-time: give every service a visible individual price (you can change each one in Admin -> Set Prices)
   if ((await getSet('ind_price_v2')) == null) { // one-time: move individual prices that were still on the first automatic formula (+50%) to the new tiered one. Prices you typed yourself are left alone.
     for (const r of await all('SELECT k,price,price_ind FROM prices')) { const nw = indAuto(r.price); if ((r.price_ind === 0 || r.price_ind === indAutoV1(r.price)) && r.price_ind !== nw) await run('UPDATE prices SET price_ind=? WHERE k=?', nw, r.k); }
@@ -321,11 +323,21 @@ const auth = wrap(async (req, res, next) => {
 const adminOnly = (req, res, next) => req.user.admin ? next() : res.status(403).json({ ok: false, msg: 'Admins only.' });
 
 /* ---------- accounts ---------- */
+/* ---------- agent registration links: made by the admin, one person, one use ---------- */
+const linkTok = v => String(v || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+async function linkState(tok) { // 'ok' | 'used' | 'expired' | 'revoked' | 'invalid'
+  if (!LINKS_OK || tok.length < 20) return 'invalid';
+  const l = await q('SELECT used_at,revoked_at,expires_at,(expires_at IS NOT NULL AND expires_at <= now()) AS gone FROM agent_links WHERE token=?', tok);
+  return !l ? 'invalid' : l.used_at ? 'used' : l.revoked_at ? 'revoked' : l.gone ? 'expired' : 'ok';
+}
+const LINK_MSG = { used: 'This registration link has already been used. Each link works for one person only. Please ask for a new link.', expired: 'This registration link has expired. Please ask for a new link.', revoked: 'This registration link was cancelled. Please ask for a new link.', invalid: 'This registration link is not valid. Please check that you copied all of it, or ask for a new link.' };
+app.post('/api/agentlink/check', limit('alchk', 40, 10 * 60e3), wrap(async (req, res) => { const st = await linkState(linkTok(req.body.token)); res.json({ ok: true, valid: st === 'ok', msg: st === 'ok' ? '' : LINK_MSG[st] }); }));
 app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => {
   if (req.body.website) return res.json({ ok: false, msg: 'Could not create the account.' }); // hidden trap field: only bots fill it in
-  const c = await cfgAll(), mode = c.reg_mode || 'open';
+  const c = await cfgAll(), mode = c.reg_mode || 'open', ltok = linkTok(req.body.agentToken);
+  if (ltok) { const st = await linkState(ltok); if (st !== 'ok') return res.json({ ok: false, msg: LINK_MSG[st] }); } // never quietly register someone as a normal customer when they came from an agent link
   const email = String(req.body.email || '').trim().toLowerCase(), pass = String(req.body.pass || ''), phone = normPhone(req.body.phone);
-  const invite = String(req.body.invite || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20), bypass = isAdmin(email); // the admin address can always register
+  const invite = String(req.body.invite || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20), bypass = isAdmin(email) || !!ltok; // the admin address, or someone holding a valid agent link, can always register
   if (!bypass && mode === 'closed') return res.json({ ok: false, msg: 'New registrations are closed right now. Please contact support.' });
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 120) return res.json({ ok: false, msg: 'Enter a valid email address.' });
   if (pass.length < 8 || pass.length > 100) return res.json({ ok: false, msg: 'Password must be 8 to 100 characters.' });
@@ -340,9 +352,15 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => 
     id = await tx(async X => {
       const r = await X.run('INSERT INTO users(name,email,pass,phone,agreed_at,created) VALUES(?,?,?,?,now(),now()) RETURNING id', String(req.body.name || '').trim().slice(0, 80), email, hash, phone);
       if (needInvite) { const u = await X.run('UPDATE invites SET used_by=?,used_at=now() WHERE code=? AND used_by IS NULL AND (expires_at IS NULL OR expires_at > now())', r.rows[0].id, invite); if (!u.changes) throw Object.assign(new Error('invite'), { bad: true }); } // a code works once
+      if (ltok) { // the link is used up in the SAME step that creates the account: two people can never share one link
+        const u = await X.run("UPDATE agent_links SET used_by=?,used_at=now() WHERE token=? AND used_by IS NULL AND used_at IS NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())", r.rows[0].id, ltok); if (!u.changes) throw Object.assign(new Error('link'), { badLink: true });
+        await X.run("UPDATE users SET agent_status='approved' WHERE id=?", r.rows[0].id);
+        await X.run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', 'system', 'agent_link_used', (email + ' registered as an agent with link ' + ltok.slice(0, 6) + '...').slice(0, 300));
+      }
       return r.rows[0].id;
     });
   } catch (e) {
+    if (e.badLink) return res.json({ ok: false, msg: LINK_MSG.used });
     if (e.bad) return res.json({ ok: false, msg: 'That invite code is not valid, has expired or was already used.' });
     if (e.code === '23505') return res.json({ ok: false, msg: /phone/.test(String(e.constraint || e.detail)) ? 'That phone number is already registered.' : 'That email already has an account.' });
     throw e;
@@ -590,7 +608,7 @@ app.post('/api/admin/stats', adm, wrap(async (req, res) => {
     n('SELECT COUNT(*) n FROM users'), n('SELECT COALESCE(SUM(bal),0) n FROM users'),
     n("SELECT COALESCE(SUM(amt),0) n FROM tx WHERE status='credited' AND uid!=?", a), n("SELECT -COALESCE(SUM(amt),0) n FROM tx WHERE status!='credited' AND uid!=?", a),
     n("SELECT COUNT(*) n FROM reqs WHERE status IN ('pending','review')"), n("SELECT COUNT(*) n FROM tx WHERE at::date = current_date AND status IN ('success','no record','submitted') AND uid!=?", a),
-    n('SELECT COUNT(*) n FROM prices WHERE cost=0'), n("SELECT COUNT(*) n FROM transfers WHERE status='proof_uploaded'"),
+    n('SELECT COUNT(*) n FROM prices WHERE cost=0'), n("SELECT COUNT(*) n FROM transfers WHERE status IN ('proof_uploaded','whatsapp_sent')"),
     n("SELECT COUNT(*) n FROM pay WHERE status='pending' AND at > now() - interval '2 day'"), n("SELECT COUNT(*) n FROM pay WHERE status='review'"),
     n("SELECT COUNT(*) n FROM reqs WHERE status='review'"), n("SELECT COUNT(*) n FROM reqs WHERE status='pending' AND at < now() - interval '3 day'"),
     n('SELECT COALESCE(SUM(amt),0) n FROM tx'), all('SELECT at,admin,action,detail FROM admin_log ORDER BY id DESC LIMIT 15'), n("SELECT COUNT(*) n FROM agent_apps WHERE status='pending'")]);
@@ -645,14 +663,14 @@ app.post('/api/transfer/made', auth, wrap(async (req, res) => {
 }));
 app.post('/api/transfer/cancel', auth, wrap(async (req, res) => {
   const t = await myTransfer(req); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
-  if (!(await run("UPDATE transfers SET status='cancelled',upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected')", t.id)).changes) return res.json({ ok: false, msg: 'This transfer can no longer be cancelled.' });
+  if (!(await run("UPDATE transfers SET status='cancelled',upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected','whatsapp_sent')", t.id)).changes) return res.json({ ok: false, msg: 'This transfer can no longer be cancelled.' });
   res.json({ ok: true });
 }));
 const MAX_PROOF = 2.5 * 1024 * 1024; // Vercel accepts request bodies up to 4.5 MB, and a photo grows by a third when sent
 const MAGIC = { 'image/jpeg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, 'image/png': b => b.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), 'image/webp': b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP', 'application/pdf': b => b.slice(0, 4).toString() === '%PDF' };
 app.post('/api/transfer/proof', auth, limit('tproof', 10, 10 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   const t = await myTransfer(req); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
-  if (!['awaiting_transfer', 'awaiting_proof', 'rejected'].includes(t.status)) return res.json({ ok: false, msg: 'A receipt is not needed for this transfer.' });
+  if (!['awaiting_transfer', 'awaiting_proof', 'rejected', 'whatsapp_sent'].includes(t.status)) return res.json({ ok: false, msg: 'A receipt is not needed for this transfer.' });
   const m = /^data:(image\/jpeg|image\/png|image\/webp|application\/pdf);base64,([A-Za-z0-9+\/=]+)$/.exec(String(req.body.dataUrl || ''));
   if (!m) return res.json({ ok: false, msg: 'Upload a photo (JPG, PNG or WebP) or a PDF of your receipt.' });
   const buf = Buffer.from(m[2], 'base64');
@@ -662,14 +680,23 @@ app.post('/api/transfer/proof', auth, limit('tproof', 10, 10 * 60e3), express.js
   await run("UPDATE transfers SET status='proof_uploaded',reason='',proof=?,proof_mime=?,proof_name=?,proof_hash=?,upd=now() WHERE id=?", buf, m[1], String(req.body.name || 'receipt.' + ext).replace(/[^\w.\- ]/g, '').slice(0, 80) || 'receipt.' + ext, hash, t.id);
   res.json({ ok: true, transfer: tView(await q('SELECT ' + T_COLS + ' FROM transfers WHERE id=?', t.id), bankAccounts(await cfgAll())) });
 }));
+/* The customer can send the receipt on WhatsApp instead of uploading it. The order then waits for the admin, who checks the WhatsApp chat and the bank alert before approving. */
+app.post('/api/transfer/whatsapp', auth, limit('twa', 20, 10 * 60e3), wrap(async (req, res) => {
+  const t = await myTransfer(req); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
+  const c = await cfgAll(); if (!String(c.whatsapp || E.WHATSAPP || '').replace(/\D/g, '')) return res.json({ ok: false, msg: 'WhatsApp is not set up yet. Please upload your receipt instead.' });
+  if (t.status === 'whatsapp_sent') return res.json({ ok: true, transfer: tView(t, bankAccounts(c)) }); // pressing twice is harmless
+  if ((await q("SELECT COUNT(*) n FROM transfers WHERE uid=? AND status='whatsapp_sent'", req.user.id)).n >= 5) return res.json({ ok: false, msg: 'You already have 5 receipts waiting on WhatsApp. Please wait for us to confirm them first.' });
+  if (!(await run("UPDATE transfers SET status='whatsapp_sent',reason='',upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected')", t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already waiting for review or finished.' });
+  res.json({ ok: true, transfer: tView(await q('SELECT ' + T_COLS + ' FROM transfers WHERE id=?', t.id), bankAccounts(c)) });
+}));
 app.get('/api/admin/transfer/:ref/receipt', auth, adminOnly, wrap(async (req, res) => {
   const t = await q('SELECT proof,proof_mime,ref FROM transfers WHERE ref=?', req.params.ref);
   if (!t || !t.proof) return res.status(404).send('No receipt.');
   res.set({ 'Content-Type': t.proof_mime, 'Content-Disposition': 'inline; filename="receipt-' + t.ref + '"', 'Cache-Control': 'no-store' }); res.send(t.proof);
 }));
-app.post('/api/admin/transfers', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all(`SELECT t.ref,t.amt,t.credited,t.status,t.reason,t.proof_name,t.at,t.upd,u.email,u.name,t.proof IS NOT NULL AS has_proof,t.proof_mime,
+app.post('/api/admin/transfers', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all(`SELECT t.ref,t.amt,t.credited,t.status,t.reason,t.proof_name,t.at,t.upd,u.email,u.name,t.proof IS NOT NULL AS has_proof,t.proof_mime,u.phone,
   (SELECT x.ref FROM transfers x WHERE x.proof_hash IS NOT NULL AND x.proof_hash=t.proof_hash AND x.id!=t.id LIMIT 1) AS dup
-  FROM transfers t LEFT JOIN users u ON u.id=t.uid ORDER BY CASE t.status WHEN 'proof_uploaded' THEN 0 WHEN 'awaiting_proof' THEN 1 ELSE 2 END, t.upd DESC LIMIT 300`) })));
+  FROM transfers t LEFT JOIN users u ON u.id=t.uid ORDER BY CASE t.status WHEN 'proof_uploaded' THEN 0 WHEN 'whatsapp_sent' THEN 0 WHEN 'awaiting_proof' THEN 1 ELSE 2 END, t.upd DESC LIMIT 300`) })));
 app.post('/api/admin/transfer/approve', adm, wrap(async (req, res) => {
   const t = await q('SELECT * FROM transfers WHERE ref=?', String(req.body.ref || '')); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
   const amt = req.body.amount == null || req.body.amount === '' ? t.amt : Number(req.body.amount);
@@ -677,7 +704,7 @@ app.post('/api/admin/transfer/approve', adm, wrap(async (req, res) => {
   const dup = t.proof_hash && await q("SELECT ref FROM transfers WHERE proof_hash=? AND id!=? AND status='approved' LIMIT 1", t.proof_hash, t.id);
   if (dup && !req.body.force) return res.json({ ok: false, dup: dup.ref, msg: 'This same receipt image was already used for ' + dup.ref + '. Approve only if you are sure.' });
   const done = await tx(async X => {
-    if (!(await X.run("UPDATE transfers SET status='approved',credited=?,reason='',decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded','rejected')", amt, req.user.email, t.id)).changes) return false;
+    if (!(await X.run("UPDATE transfers SET status='approved',credited=?,reason='',decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded','whatsapp_sent','rejected')", amt, req.user.email, t.id)).changes) return false;
     await refund(t.uid, amt, X); await log(t.uid, 'Wallet funding (bank transfer)', amt, 'credited', X); return true; // credited exactly once
   });
   if (!done) return res.json({ ok: false, msg: 'This transfer is already finished. Nothing was credited.' });
@@ -688,7 +715,7 @@ app.post('/api/admin/transfer/reject', adm, wrap(async (req, res) => {
   const reason = String(req.body.reason || '').trim().slice(0, 300);
   if (reason.length < 5) return res.json({ ok: false, msg: 'Tell the customer briefly why it was rejected.' });
   const t = await q('SELECT id,ref FROM transfers WHERE ref=?', String(req.body.ref || '')); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
-  if (!(await run("UPDATE transfers SET status='rejected',reason=?,decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded')", reason, req.user.email, t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already finished.' });
+  if (!(await run("UPDATE transfers SET status='rejected',reason=?,decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded','whatsapp_sent')", reason, req.user.email, t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already finished.' });
   await audit(req.user.email, 'reject_transfer', t.ref + ': ' + reason); res.json({ ok: true, msg: 'Rejected. The customer can upload a new receipt.' });
 }));
 app.post('/api/admin/bank', adm, wrap(async (req, res) => { const c = await cfgAll(); res.json({ ok: true, accounts: [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })), paystackOn: paystackLive(c), paystackKey: !!E.PAYSTACK_SECRET }); }));
@@ -743,6 +770,22 @@ app.post('/api/admin/regmode', adm, wrap(async (req, res) => {
   const mode = ['open', 'invite', 'closed'].includes(req.body.mode) ? req.body.mode : null; if (!mode) return res.json({ ok: false, msg: 'Choose open, invite or closed.' });
   await setSet('reg_mode', mode); await audit(req.user.email, 'registration_mode', mode); res.json({ ok: true, msg: 'Registration is now ' + mode + '.' });
 }));
+app.post('/api/admin/agentlinks', adm, wrap(async (req, res) => {
+  if (!LINKS_OK) return res.json({ ok: false, off: true, msg: 'Agent links need one small database update. In Supabase, open the SQL editor and run the file supabase/3-agent-links.sql, then restart.' });
+  res.json({ ok: true, rows: await all("SELECT l.token,l.note,l.created,l.expires_at,l.revoked_at,l.used_at,u.email AS used_email,u.name AS used_name,(l.expires_at IS NOT NULL AND l.expires_at <= now()) AS gone FROM agent_links l LEFT JOIN users u ON u.id=l.used_by ORDER BY l.created DESC LIMIT 200") });
+}));
+app.post('/api/admin/agentlink/create', adm, limit('alcreate', 40, 60 * 60e3), wrap(async (req, res) => {
+  if (!LINKS_OK) return res.json({ ok: false, msg: 'Run supabase/3-agent-links.sql in Supabase first, then restart.' });
+  const days = Math.min(Math.max(Math.floor(Number(req.body.days)) || 7, 1), 90), note = String(req.body.note || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (note.length < 2) return res.json({ ok: false, msg: 'Type the name of the person this link is for, so you can tell the links apart.' });
+  const tok = crypto.randomBytes(24).toString('base64url'); // 192 bits: cannot be guessed
+  await run("INSERT INTO agent_links(token,note,created_by,expires_at) VALUES(?,?,?,now() + (?::int * interval '1 day'))", tok, note, req.user.email, days);
+  await audit(req.user.email, 'create_agent_link', note + ' (' + tok.slice(0, 6) + '...)'); res.json({ ok: true, token: tok });
+}));
+app.post('/api/admin/agentlink/revoke', adm, wrap(async (req, res) => {
+  const tok = linkTok(req.body.token), r = await run('UPDATE agent_links SET revoked_at=now() WHERE token=? AND used_at IS NULL AND revoked_at IS NULL', tok);
+  if (r.changes) await audit(req.user.email, 'revoke_agent_link', tok.slice(0, 6) + '...'); res.json({ ok: !!r.changes, msg: r.changes ? 'Link cancelled.' : 'That link was already used or cancelled.' });
+}));
 app.post('/api/admin/invites', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT i.code,i.note,i.created,i.expires_at,i.used_at,u.email AS used_email FROM invites i LEFT JOIN users u ON u.id=i.used_by ORDER BY i.created DESC LIMIT 200') })));
 app.post('/api/admin/invite/create', adm, limit('invite', 30, 60 * 60e3), wrap(async (req, res) => {
   const days = Math.min(Math.max(Math.floor(Number(req.body.days)) || 7, 1), 90), note = String(req.body.note || '').trim().slice(0, 80);
@@ -753,7 +796,25 @@ app.post('/api/admin/invite/create', adm, limit('invite', 30, 60 * 60e3), wrap(a
 app.post('/api/admin/invite/delete', adm, wrap(async (req, res) => { await run('DELETE FROM invites WHERE code=? AND used_by IS NULL', String(req.body.code || '')); res.json({ ok: true }); }));
 app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const s = '%' + String(req.body.q || '').trim().toLowerCase() + '%';
-  res.json({ ok: true, rows: await all("SELECT id,name,email,phone,agent_status,bal,active FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? ORDER BY id DESC LIMIT 300", s, s) });
+  res.json({ ok: true, rows: await all("SELECT id,name,email,phone,agent_status,bal,active FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
+}));
+/* ---------- admin funds a wallet directly (agent or customer) after confirming a receipt that came by WhatsApp ---------- */
+app.post('/api/admin/wallet/fund', adm, limit('wfund', 40, 10 * 60e3), wrap(async (req, res) => {
+  const amt = Number(req.body.amount), id = Number(req.body.id) || 0, op = String(req.body.opId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
+  const note = String(req.body.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!Number.isInteger(amt) || amt < 1 || amt > 1000000) return res.json({ ok: false, msg: 'Enter a whole amount from ₦1 to ₦1,000,000.' });
+  if (op.length < 8) return res.json({ ok: false, msg: 'Please refresh the page and try again.' });
+  if (note.length < 3) return res.json({ ok: false, msg: 'Write a short note, for example “Receipt confirmed on WhatsApp”.' });
+  const u = await q('SELECT id,name,email,active,agent_status FROM users WHERE id=?', id); if (!u) return res.json({ ok: false, msg: 'User not found.' });
+  if (!u.active) return res.json({ ok: false, msg: 'This account is suspended. Activate it first.' });
+  if (u.id === req.user.id) return res.json({ ok: false, msg: 'You cannot fund your own wallet here.' });
+  const lk = 'wfund:' + req.user.id + ':' + op; // the same screen cannot credit twice (double tap, slow network, retry)
+  if (!(await getLock(lk))) return res.json({ ok: false, msg: 'This funding is already being processed. Check the user wallet before trying again.' });
+  try {
+    if (await q("SELECT 1 x FROM admin_log WHERE action='fund_wallet' AND detail LIKE ? LIMIT 1", '%[' + op + ']%')) return res.json({ ok: false, msg: 'This funding was already done. Nothing more was credited.' });
+    await tx(async X => { await refund(u.id, amt, X); await log(u.id, 'Wallet funding (admin: ' + note + ')', amt, 'credited', X); await X.run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', req.user.email, 'fund_wallet', ('[' + op + '] ' + u.email + ': credited ' + amt + ' - ' + note).slice(0, 300)); });
+  } finally { await freeLock(lk); }
+  res.json({ ok: true, bal: await bal(u.id), msg: '₦' + amt.toLocaleString('en-US') + ' was added to ' + (u.name || u.email) + '’s wallet.' });
 }));
 app.post('/api/admin/user/status', adm, wrap(async (req, res) => {
   const u = await q('SELECT id,email FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });

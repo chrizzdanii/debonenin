@@ -26,7 +26,7 @@ alter default privileges in schema public grant usage, select on sequences to dv
 do $$
 declare t text;
 begin
-  foreach t in array array['users','tx','pay','reqs','prices','settings','admin_log','results','transfers','sess','rate','locks','agent_apps','invites'] loop
+  foreach t in array array['users','tx','pay','reqs','prices','settings','admin_log','results','transfers','sess','rate','locks','agent_apps','invites','agent_links'] loop
     execute format('drop policy if exists dv_app_all on public.%I', t);
     execute format('create policy dv_app_all on public.%I for all to dv_app using (true) with check (true)', t);
   end loop;
