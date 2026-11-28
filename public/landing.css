@@ -85,3 +85,17 @@ noscript+*{}.no-js .r{opacity:1;transform:none}
 .bento:not(.four) .bc:last-child .bi{grid-row:span 2}.bento:not(.four) .bc:last-child h3{align-self:end}.bento:not(.four) .bc:last-child p{align-self:start}.bento:not(.four) .bc:last-child .go{grid-row:span 2;grid-column:3}
 @media (max-width:960px){.bento:not(.four) .bc:last-child{grid-column:span 2}}
 @media (max-width:560px){.bento:not(.four) .bc:last-child{display:flex;grid-column:auto}}
+
+/* ===== mobile hardening: small phones, notches, iOS ===== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+img,svg,video{max-width:100%}
+a,button,.btn,.ico{touch-action:manipulation}
+@media (max-width:400px){
+  .nav-r{gap:6px}.nav-r .btn.sm{padding:8px 11px;font-size:13px}.nav-r .btn.sm svg{display:none}
+  .brand small{display:none}.ico{width:42px;height:42px}
+}
+@media (max-width:900px){
+  .nav{padding-top:env(safe-area-inset-top)}
+  .wrap,.narrow{margin-left:max(20px,env(safe-area-inset-left));margin-right:max(20px,env(safe-area-inset-right))}
+  footer{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+}

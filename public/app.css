@@ -231,3 +231,101 @@ mark.gm{background:#fde68a;color:#1b1530;border-radius:3px;padding:0 1px}[data-t
 .tokb{background:var(--card2);border:1px dashed var(--y);border-radius:14px;padding:16px;margin:0 0 18px;text-align:center}
 .tokb small{display:block;color:var(--mut);font-weight:700;font-size:11.5px;letter-spacing:.06em;margin-bottom:8px}
 .tokb b{display:block;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:20px;letter-spacing:.04em;word-break:break-all;margin-bottom:10px}.tokb b.pinl{font-size:14px;margin-bottom:6px}
+
+/* =====================================================================================================
+   MOBILE HARDENING (Android, iPhone, iPad). Kept at the very end on purpose so it wins over earlier rules.
+   Also holds the styles of the WhatsApp receipt option and the admin Fund Wallet page.
+   ===================================================================================================== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+body{min-width:0;overflow-wrap:break-word}
+img,svg,video,canvas{max-width:100%}
+a,button,.btn,.tile,[role=button],label,select,summary{touch-action:manipulation}
+.btn{min-height:44px}.btn.sm{min-height:40px}
+.mono,code{overflow-wrap:anywhere}
+
+/* WhatsApp receipt option */
+.btn.wa{background:#25d366;color:#06361b;box-shadow:0 6px 16px -8px #25d366;text-align:center}.btn.wa:hover{background:#1fbf5c}
+.opt{padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card2)}
+.optt{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14.5px}
+.opt .drop{margin-bottom:12px;background:var(--card)}
+.or{display:flex;align-items:center;gap:12px;margin:14px 0;color:var(--mut);font-weight:800;font-size:12px;letter-spacing:.14em}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+
+/* Admin: Fund Wallet */
+.fbal{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;margin-bottom:6px;background:var(--card2);border:1px solid var(--line);border-radius:12px}
+.fbal b{font-size:18px}
+.urow{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:16px 18px;margin-bottom:10px}
+.uinfo{display:grid;gap:2px;min-width:0;flex:1 1 220px}.uinfo b{font-size:15.5px}.uinfo span{overflow-wrap:anywhere}
+.ubadges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.uact{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.ubal{display:grid;text-align:right}.ubal b{font-size:18px}
+
+/* grid columns written as 1fr can never shrink below their content: this is what pushed pages wider than the screen */
+@media(max-width:1000px){.two,.wg,.g21{grid-template-columns:minmax(0,1fr)}.two>*,.wg>*,.g21>*,.gd>*{min-width:0}}
+.auth .r{grid-template-columns:minmax(0,1fr)}.acard{min-width:0}
+/* Tablets and phones */
+@media(max-width:900px){
+  .auth{grid-template-columns:minmax(0,1fr);min-height:100vh;min-height:100dvh}
+  .auth .l,.auth .r{min-width:0}
+  .auth .l{padding:28px max(20px,env(safe-area-inset-right)) 28px max(20px,env(safe-area-inset-left))}
+  .auth h1{max-width:100%}
+  .auth .r{padding:20px 14px calc(28px + env(safe-area-inset-bottom))}
+  .sb{top:0;bottom:0;height:100vh;height:100dvh;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .tbar{padding-top:calc(12px + env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  /* inputs under 16px make iPhones zoom the whole page when tapped: that is what scatters the layout */
+  input,select,textarea,.ig input,.ig select,.tbl input[type=number]{font-size:16px!important}
+  .sq,.ig button{min-width:44px;min-height:44px}
+  .sq{width:44px;height:44px}
+  .trow .sp{margin-left:0}
+  .bankgrid{grid-template-columns:minmax(0,1fr)}
+  .chatfab{right:max(14px,env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom))}
+  .toast{left:12px;right:12px;max-width:none;bottom:calc(84px + env(safe-area-inset-bottom))!important}
+}
+
+/* Phones */
+@media(max-width:640px){
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 6px}
+  .tile{font-size:12px;gap:8px;line-height:1.25;overflow-wrap:anywhere}
+  .tc{width:54px;height:54px}
+  .pad{padding:18px}
+  .cd{border-radius:16px}
+  .trow h1{font-size:19px}
+  .amtcard .amtbig{font-size:30px}.acctnum{font-size:20px}
+  .refrow{align-items:flex-start}
+  .tsteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .tsteps li{flex-direction:column;padding:8px 2px;border-radius:14px;text-align:center;font-size:11.5px;gap:4px}
+  .opt{padding:14px}
+  .urow{padding:14px}.uact{width:100%;justify-content:space-between}.uact .btn{flex:1 1 150px}
+  .modal{align-items:end;padding:0}
+  .mbox{max-width:none;border-radius:20px 20px 0 0;max-height:92vh;max-height:92dvh;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .chatp{padding-bottom:env(safe-area-inset-bottom)}
+  .psrow .btn,.mbox .btn.w{width:100%}
+
+  /* tables become readable cards: no sideways scrolling to find the buttons */
+  .tbl,.tbl tbody{display:block;width:100%}
+  .tbl tr.thr{display:none}
+  .tbl tr{display:block;border:1px solid var(--line);border-radius:14px;padding:4px 14px;margin-bottom:10px;background:var(--card)}
+  .tbl td{display:block;padding:9px 0;border-bottom:1px dashed var(--line);text-align:left;white-space:normal!important;min-width:0;overflow-wrap:anywhere}
+  .tbl td:last-child{border-bottom:0}
+  .tbl td::before{content:attr(data-label);display:block;font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--mut);margin-bottom:2px}
+  .tbl td[data-label=""]::before{display:none}
+  .tbl td:empty{display:none}
+  .tbl td[style*="flex"]{display:flex!important;flex-wrap:wrap;gap:8px}
+  .tbl input[type=number]{width:100%;max-width:200px}
+  .gt{min-width:0!important}
+  .tbl th.rh{display:block;padding:10px 0 6px;border-bottom:1px solid var(--line);background:none;font-size:14.5px;color:var(--txt)}
+  .acard{padding:24px 18px}.acard h2{font-size:25px}
+}
+@media(max-width:330px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Sign-in / sign-up on phones: show the form right away instead of a tall intro panel */
+@media(max-width:900px){
+  .auth .l{gap:14px;padding-top:20px;padding-bottom:20px}
+  .auth .l .fcard,.auth .l>small{display:none}
+  .auth h1{font-size:24px;line-height:1.2;margin:0}
+  .auth .r{padding-top:14px}
+}
+/* plain number boxes (for example "Valid for days") match the other fields */
+input[type=number]:not(.ig input){height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card2);color:var(--txt);font:inherit}
+input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offset:1px}

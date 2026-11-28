@@ -56,11 +56,14 @@ async function payList(m){
   c.append(t);m.append(c);
 }
 
+/* every table cell gets its column title, so tables can turn into readable cards on a phone */
+function labelTables(root){(root||document).querySelectorAll('table.tbl').forEach(t=>{const rows=[...t.querySelectorAll('tr')];const hd=rows.find(r=>r.querySelector('th'));if(!hd)return;hd.classList.add('thr');const names=[...hd.children].map(c=>c.textContent.trim());rows.forEach(r=>{if(r===hd)return;[...r.children].forEach((c,i)=>{if(c.tagName==='TD'&&c.dataset.label==null)c.dataset.label=names[i]||''})})})}
+try{new MutationObserver(()=>{clearTimeout(labelTables.t);labelTables.t=setTimeout(()=>labelTables(),30)}).observe(document.documentElement,{childList:true,subtree:true})}catch{}
 /* ===== modal & terms ===== */
 function modal(title,...body){const m=h('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':title,on:{click:e=>{if(e.target===m)m.remove()}}},h('div',{class:'cd pad mbox'},h('h2',{style:'margin-bottom:10px'},title),body,h('div',{style:'margin-top:18px'},h('button',{class:'btn',on:{click:()=>m.remove()}},'Close'))));document.body.append(m);return m}
 const TERMS=[['Authorised use','Use these services only with the consent of the person whose details you check, and only for lawful purposes. Misuse can lead to account suspension and a report to the authorities.'],
 ['Data protection','We handle personal data in line with the Nigeria Data Protection Act 2023. Results are shown to you on screen. So that a lost download can be recovered and disputes can be settled, a copy of each successful result is kept for up to 30 days, visible only to our administrator, then deleted. Results of agency requests (IPE, validation, personalisation) are kept for 7 days so you can collect them. We do not sell data.'],
-['Payments','All wallet funding is done through Paystack. We never see or store your card details. Paystack charges a processing fee; it is shown before you pay and is added to your payment, so your wallet is credited with the full amount you choose. Wallet balances are used only for services on this site.'],
+['Payments','You can fund your wallet with Paystack or by bank transfer. For a bank transfer you upload the receipt or send it to us on WhatsApp, and we credit your wallet once we have confirmed the money. We never see or store your card details. Paystack charges a processing fee; it is shown before you pay and is added to your payment, so your wallet is credited with the full amount you choose. Wallet balances are used only for services on this site.'],
 ['I closed the page. Do I pay again?','No. Every successful result is saved in My Results for 30 days. Open it again, view it or download the slip as many times as you like. It never costs anything.'],
   ['Charges and refunds','The price is shown before every check. If a check cannot be completed, or an agency request fails, the fee returns to your wallet automatically. Some lookup services charge even when no record is found; the result screen says so.'],
 ['Agent verification','Everyone can use every service. Verified agents pay lower prices than individuals. To apply you give your business details and upload an ID document. We use them only to decide your application and keep them while your account is active (documents of rejected applications are deleted after 90 days). Only our administrator can see them.'],
@@ -71,19 +74,23 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelect
 /* ===== auth ===== */
 async function authView(){
   let reg=false;const pub=await api('public');
+  const AGT=(new URLSearchParams(location.search).get('agent')||'').trim().slice(0,64);let agOk=false;const agNote=h('div',{class:'hide',role:'alert',style:'margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid #f3b4b4;background:#fdecec;color:#9b1c1c;font-size:14px;font-weight:600'});
   const name=h('input',{type:'text',placeholder:'Your full name',autocomplete:'name'}),email=h('input',{type:'email',placeholder:'name@example.com',autocomplete:'email'}),pass=h('input',{type:'password',placeholder:'Password',autocomplete:'current-password'});
   const eye=h('button',{type:'button','aria-label':'Show or hide password',on:{click:()=>{pass.type=pass.type==='password'?'text':'password'}}},ic('eye'));
   const msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn w'},'Sign in to account'),title=h('h2',{},'Welcome back'),sub=h('p',{class:'mut'},'Enter your credentials to securely access your account dashboard.');
   const phone=h('input',{type:'tel',placeholder:'08012345678',autocomplete:'tel',inputmode:'numeric',maxlength:16}),invite=h('input',{placeholder:'DV-XXXXXXXX',autocomplete:'off',maxlength:20}),trap=h('input',{name:'website',tabindex:'-1',autocomplete:'off','aria-hidden':'true',style:'position:absolute;left:-9999px;opacity:0;height:0;width:0'});
-  const nmW=h('div',{class:'hide'},h('label',{class:'lbl'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Mobile number'),h('div',{class:'ig'},ic('phone'),phone),pub.regMode==='invite'?[h('label',{class:'lbl'},'Invite code'),h('div',{class:'ig'},ic('badge'),invite),h('p',{class:'mut',style:'font-size:12px;margin-top:6px'},'Registration is by invitation. Ask us for a code.')]:null,trap);
+  const nmW=h('div',{class:'hide'},h('label',{class:'lbl'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Mobile number'),h('div',{class:'ig'},ic('phone'),phone),pub.regMode==='invite'&&!AGT?[h('label',{class:'lbl'},'Invite code'),h('div',{class:'ig'},ic('badge'),invite),h('p',{class:'mut',style:'font-size:12px;margin-top:6px'},'Registration is by invitation. Ask us for a code.')]:null,trap);
   const agree=h('input',{type:'checkbox'});
   const agW=h('label',{class:'hide',style:'display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--mut);margin-top:14px'},agree,h('span',{},'I agree to the ',h('a',{href:'#',style:'color:var(--y)',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),' and will only verify details with the owner’s consent.'));
   const sw=h('a',{href:'#',style:'color:var(--y);font-weight:700'},'Create one now'),q=h('span',{class:'mut'},"Don't have an account? ");
   if(pub.regMode==='closed'){sw.classList.add('hide');q.textContent='New registrations are closed right now. Please contact support.'}
   sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';title.textContent=reg?'Create account':'Welcome back';go.textContent=reg?'Create account':'Sign in to account';q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent=''};
   if(/[?&]signup/.test(location.search)&&pub.regMode!=='closed')sw.onclick({preventDefault(){}});
+  if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
+    if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';go.textContent='Create agent account'}
+    else{agNote.textContent=lk.msg;agNote.classList.remove('hide')}}
   const code=h('input',{placeholder:'123456',inputmode:'numeric',autocomplete:'one-time-code',maxlength:7}),codeW=h('div',{class:'hide'},h('label',{class:'lbl'},'Authenticator code'),h('div',{class:'ig'},ic('shield'),code));
-  const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,website:trap.value});go.disabled=false;if(r.ok)boot();else{if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
+  const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value});go.disabled=false;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot()}else{if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
   go.onclick=submit;pass.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});code.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
   const fc=(i,t,d)=>h('div',{class:'fcard'},ic(i,20),h('div',{},h('b',{},t),h('span',{},d)));
   root.replaceChildren(h('div',{class:'auth'},
@@ -92,7 +99,7 @@ async function authView(){
       h('h1',{},'Fast and secure agency services and verifications'),
       fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
       h('small',{class:'mut'},'© 2026 DEBONE PHOTOS. All rights reserved.')),
-    h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),title,sub,nmW,
+    h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),title,sub,agNote,nmW,
       h('label',{class:'lbl'},'Email address'),h('div',{class:'ig'},ic('mail'),email),
       h('label',{class:'lbl'},'Password'),h('div',{class:'ig'},ic('lock'),pass,eye),agW,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
@@ -115,7 +122,7 @@ function buildPages(list){
 }
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
-  ...(ME.admin?[['ADMIN',[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/transfers','Bank Transfers','bank'],['a/payments','Paystack Payments','card'],['a/vtu','Data & Bills Pricing','tag'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']]]]:[]),
+  ...(ME.admin?[['ADMIN',[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/vtu','Data & Bills Pricing','tag'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']]]]:[]),
   ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap']]],
   ...(VTU.navItems().length?[['DATA, TV & BILLS',VTU.navItems()]]:[]),
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['more','More Verifications','idcard']]],
@@ -163,7 +170,7 @@ function render(){
   const p=PAGES.find(x=>x.id===v);
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
-  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings};
+  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -181,7 +188,7 @@ const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c
 function dashboard(m){
   const box=h('div',{class:'tiles'});
   const tabs=['All Services','Data & Bills','Identity','NIN Agency','Business & ID',...(ME.admin?['Admin']:[])];
-  const ADM=[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/transfers','Bank Transfers','bank'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']];
+  const ADM=[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']];
   const draw=()=>{box.replaceChildren();let n=0;const t=tileQ.toLowerCase();
     if(tabSel!=='Admin')VTU.tiles().filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
@@ -299,12 +306,32 @@ async function transferList(m){
   c.append(t);m.append(c);
 }
 /* ===== bank transfer page: reference, bank details, receipt upload, live status ===== */
-const TSTAT={awaiting_transfer:['Awaiting your transfer','y'],awaiting_proof:['Upload your receipt','y'],proof_uploaded:['Under review','y'],approved:['Credited',''],rejected:['Receipt rejected','r'],cancelled:['Cancelled','r']};
+const TSTAT={awaiting_transfer:['Awaiting your transfer','y'],awaiting_proof:['Upload your receipt','y'],proof_uploaded:['Under review','y'],whatsapp_sent:['Confirming WhatsApp receipt','y'],approved:['Credited',''],rejected:['Receipt rejected','r'],cancelled:['Cancelled','r']};
 function copyBtn(txt,label){label=label||'Copy';const b=h('button',{class:'btn out sm',type:'button'},ic('copy',14),label);b.onclick=async()=>{try{await navigator.clipboard.writeText(txt);b.lastChild.textContent='Copied';setTimeout(()=>{b.lastChild.textContent=label},1600)}catch{toast('Could not copy. Please select it and copy by hand.')}};return b}
 async function transferPage(m,ref){
   m.append(crumb(['Dashboard'],['Wallet','#/wallet'],['Deposit','#/deposit'],['Bank transfer']));
   const root=h('div');m.append(root);
-  const stepOf=s=>({awaiting_transfer:1,awaiting_proof:2,rejected:2,proof_uploaded:3,approved:4}[s]||1);
+  const stepOf=s=>({awaiting_transfer:1,awaiting_proof:2,rejected:2,proof_uploaded:3,whatsapp_sent:3,approved:4}[s]||1);
+  let tapped=false;
+  const waNum=()=>String(CF.whatsapp||'').replace(/\D/g,'');
+  const waLink=t=>'https://wa.me/'+waNum()+'?text='+encodeURIComponent(['Hello DEBONE, I have paid '+N(t.amount)+' into your account.','Reference: '+t.ref,'Name: '+(ME.name||''),'Email: '+ME.email,ME.phone?'Phone: '+ME.phone:'','My receipt is attached.'].filter(Boolean).join('\n'));
+  const cancelBtn=err=>{const c=h('button',{class:'btn out sm',style:'margin-top:12px'},'Cancel this order');c.onclick=async()=>{if(!confirm('Cancel this transfer order? If you already sent money, do not cancel.'))return;const x=await api('transfer/cancel',{ref});if(x.ok)location.hash='#/deposit';else err.textContent=x.msg};return c};
+  const uploader=err=>{
+    const file=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf',class:'hide'}),prev=h('div',{class:'prev'}),send=h('button',{class:'btn w',disabled:true},ic('arrow',17),'Send receipt');
+    const zone=h('div',{class:'drop',tabindex:'0',role:'button','aria-label':'Choose receipt'},ic('receipt',30),h('b',{},'Tap to choose your receipt'),h('span',{class:'mut'},'JPG, PNG, WebP or PDF, up to 2.5 MB'),prev);
+    let chosen=null;const show=f=>{err.textContent='';if(!f)return;if(f.size>2.5*1024*1024){err.textContent='That file is larger than 2.5 MB. Please choose a smaller photo or PDF.';return}if(!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)){err.textContent='Please choose a JPG, PNG, WebP or PDF file.';return}
+      chosen=f;send.disabled=false;prev.replaceChildren(f.type.startsWith('image/')?h('img',{src:URL.createObjectURL(f),alt:'Receipt preview'}):h('span',{class:'badge'},ic('file',13),f.name))};
+    zone.onclick=()=>file.click();zone.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};file.onchange=()=>show(file.files[0]);
+    zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')};zone.ondragleave=()=>zone.classList.remove('over');zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');show(e.dataTransfer.files[0])};
+    send.onclick=()=>{if(!chosen)return;send.disabled=true;send.lastChild.textContent='Sending…';const rd=new FileReader();rd.onload=async()=>{const x=await api('transfer/proof',{ref,dataUrl:rd.result,name:chosen.name});if(x.ok)load();else{err.textContent=x.msg;send.disabled=false;send.lastChild.textContent='Send receipt'}};rd.onerror=()=>{err.textContent='Could not read that file.';send.disabled=false};rd.readAsDataURL(chosen)};
+    return h('div',{},zone,file,send)};
+  const waBlock=(t,err)=>{
+    if(!waNum())return null;
+    const a=h('a',{class:'btn wa w',href:waLink(t),target:'_blank',rel:'noopener'},ic('wa',18),'Open WhatsApp and send receipt');
+    a.addEventListener('click',()=>{tapped=true;fetch('/api/transfer/whatsapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref}),keepalive:true,credentials:'same-origin'}).catch(()=>{});setTimeout(load,1800)}); // the link opens WhatsApp; the order is marked at the same moment
+    const box=h('div',{},h('p',{class:'mut',style:'margin-bottom:12px;font-size:13px'},'WhatsApp opens with your reference already typed. Attach the receipt photo and press send. We confirm it and credit your wallet.'),a);
+    if(tapped){const done=h('button',{class:'btn out sm',type:'button',style:'margin-top:10px'},'I have sent it on WhatsApp');done.onclick=async()=>{done.disabled=true;const x=await api('transfer/whatsapp',{ref});if(x.ok)load();else{done.disabled=false;err.textContent=x.msg}};box.append(done)}
+    return box};
   const draw=t=>{
     const cur=stepOf(t.status),steps=h('ol',{class:'tsteps','aria-label':'Progress'},['Transfer','Receipt','Review','Credited'].map((x,i)=>h('li',{class:i+1<cur||t.status==='approved'?'done':i+1===cur?'now':''},h('span',{},i+1<cur||t.status==='approved'?ic('check',13):String(i+1)),x)));
     const amount=h('div',{class:'cd pad amtcard'},h('small',{class:'mut'},'AMOUNT TO SEND'),h('div',{class:'amtbig'},N(t.amount)),
@@ -317,21 +344,23 @@ async function transferPage(m,ref){
       const c=h('button',{class:'btn out sm',style:'margin-top:12px'},'Cancel this order');c.onclick=async()=>{if(!confirm('Cancel this transfer order? If you already sent money, do not cancel.'))return;const x=await api('transfer/cancel',{ref});if(x.ok)location.hash='#/deposit';else err.textContent=x.msg};
       act.append(h('h3',{style:'margin-bottom:6px'},'Step 1: Send the money'),h('p',{class:'mut',style:'margin-bottom:14px'},'Send exactly ',h('b',{},N(t.amount)),' to one of the accounts above. Press the button only after you have sent it.'),b,err,c);
     }else if(t.status==='awaiting_proof'||t.status==='rejected'){
-      const file=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf',class:'hide'}),prev=h('div',{class:'prev'}),send=h('button',{class:'btn w',disabled:true},ic('arrow',17),'Send receipt');
-      const zone=h('div',{class:'drop',tabindex:'0',role:'button','aria-label':'Choose receipt'},ic('receipt',30),h('b',{},'Drop your receipt here, or tap to choose'),h('span',{class:'mut'},'JPG, PNG, WebP or PDF, up to 2.5 MB'),prev);
-      let chosen=null;const show=f=>{err.textContent='';if(!f)return;if(f.size>2.5*1024*1024){err.textContent='That file is larger than 2.5 MB. Please choose a smaller photo or PDF.';return}if(!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)){err.textContent='Please choose a JPG, PNG, WebP or PDF file.';return}
-        chosen=f;send.disabled=false;prev.replaceChildren(f.type.startsWith('image/')?h('img',{src:URL.createObjectURL(f),alt:'Receipt preview'}):h('span',{class:'badge'},ic('file',13),f.name))};
-      zone.onclick=()=>file.click();zone.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};file.onchange=()=>show(file.files[0]);
-      zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')};zone.ondragleave=()=>zone.classList.remove('over');zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');show(e.dataTransfer.files[0])};
-      send.onclick=()=>{if(!chosen)return;send.disabled=true;send.lastChild.textContent='Sending…';const rd=new FileReader();rd.onload=async()=>{const x=await api('transfer/proof',{ref,dataUrl:rd.result,name:chosen.name});if(x.ok)load();else{err.textContent=x.msg;send.disabled=false;send.lastChild.textContent='Send receipt'}};rd.onerror=()=>{err.textContent='Could not read that file.';send.disabled=false};rd.readAsDataURL(chosen)};
-      const c=h('button',{class:'btn out sm',style:'margin-top:12px'},'Cancel this order');c.onclick=async()=>{if(!confirm('Cancel this transfer order? If you already sent money, do not cancel.'))return;const x=await api('transfer/cancel',{ref});if(x.ok)location.hash='#/deposit';else err.textContent=x.msg};
-      act.append(t.status==='rejected'?h('div',{class:'rej'},h('b',{},'Why it was not accepted'),h('p',{},t.reason||'Please upload a clearer receipt.')):document.createComment(''),h('h3',{style:'margin-bottom:6px'},t.status==='rejected'?'Upload your receipt again':'Step 2: Upload your receipt'),h('p',{class:'mut',style:'margin-bottom:14px'},'A clear photo or PDF of the transfer receipt from your bank app.'),zone,file,send,err,c);
+      const wa=waBlock(t,err),c=cancelBtn(err);
+      act.append(t.status==='rejected'?h('div',{class:'rej'},h('b',{},'Why it was not accepted'),h('p',{},t.reason||'Please send a clearer receipt.')):document.createComment(''),
+        h('h3',{style:'margin-bottom:6px'},t.status==='rejected'?'Send your receipt again':'Step 2: Send your receipt'),
+        h('p',{class:'mut',style:'margin-bottom:14px'},wa?'Choose one: upload the receipt here, or send it to us on WhatsApp.':'A clear photo or PDF of the transfer receipt from your bank app.'),
+        h('div',{class:'opt'},wa?h('b',{class:'optt'},ic('receipt',16),'Option 1: Upload it here'):null,uploader(err)),
+        ...(wa?[h('div',{class:'or'},h('span',{},'OR')),h('div',{class:'opt'},h('b',{class:'optt'},ic('wa',16),'Option 2: Send it on WhatsApp'),wa)]:[]),err,c);
+    }else if(t.status==='whatsapp_sent'){
+      const num=waNum(),up=h('div',{class:'hide',style:'margin-top:14px'},uploader(err)),sw=h('button',{class:'btn out sm',type:'button'},'Upload the receipt here instead');sw.onclick=()=>{up.classList.remove('hide');sw.remove()};
+      act.append(h('div',{class:'wait'},h('span',{class:'pulse'}),h('div',{},h('b',{},'Waiting for your WhatsApp receipt'),h('p',{class:'mut'},'Make sure the receipt photo is sent in the chat together with your reference '+t.ref+'. We confirm it and credit your wallet. This page updates by itself.'))),
+        num?h('a',{class:'btn out w',style:'margin-top:14px',href:waLink(t),target:'_blank',rel:'noopener'},ic('wa',17),'Open WhatsApp again'):null,
+        h('div',{style:'margin-top:12px'},sw),up,err,cancelBtn(err));
     }else if(t.status==='proof_uploaded'){
       act.append(h('div',{class:'wait'},h('span',{class:'pulse'}),h('div',{},h('b',{},'Receipt received'),h('p',{class:'mut'},(t.proofName||'Your receipt')+' is waiting for confirmation. This page updates by itself when we confirm it.'))));
     }else if(t.status==='approved'){
       act.append(h('div',{class:'okbox'},ic('check',26),h('div',{},h('b',{},N(t.credited||t.amount)+' has been added to your wallet.'),h('p',{class:'mut'},'Thank you. You can start using your balance now.'))),h('a',{class:'btn',style:'margin-top:14px',href:'#/wallet'},'Go to wallet'));
     }else act.append(h('p',{class:'mut'},'This transfer order was cancelled.'),h('a',{class:'btn',style:'margin-top:12px',href:'#/deposit'},'Start a new one'));
-    const side=h('div',{},h('div',{class:'cd pad'},h('h3',{style:'margin-bottom:8px'},'How it works'),h('ol',{class:'how'},['Send the exact amount to one account.','Press “I have made the transfer”.','Upload a clear photo or PDF of your receipt.','We confirm it and credit your wallet.'].map(x=>h('li',{},x)))),
+    const side=h('div',{},h('div',{class:'cd pad'},h('h3',{style:'margin-bottom:8px'},'How it works'),h('ol',{class:'how'},['Send the exact amount to one account.','Press “I have made the transfer”.','Upload your receipt, or send it to us on WhatsApp.','We confirm it and credit your wallet.'].map(x=>h('li',{},x)))),
       h('div',{class:'cd pad',style:'margin-top:16px'},h('h3',{style:'margin-bottom:6px'},'Need help?'),h('p',{class:'mut',style:'margin-bottom:10px'},'Send your reference and receipt to support if you have a question.'),CF.whatsapp?h('a',{class:'btn out sm',href:'https://wa.me/'+String(CF.whatsapp).replace(/\D/g,'')+'?text='+encodeURIComponent('Hello, my transfer reference is '+t.ref),target:'_blank',rel:'noopener'},'Chat on WhatsApp'):null));
     root.replaceChildren(h('div',{class:'trow'},h('div',{},h('h1',{style:'font-size:24px'},'Complete your payment'),h('p',{class:'mut'},'Reference ',h('b',{class:'mono'},t.ref))),h('div',{class:'sp'},h('span',{class:'badge '+(TSTAT[t.status]||['',''])[1]},(TSTAT[t.status]||[t.status])[0]))),steps,h('div',{class:'g21'},h('div',{},amount,banks,act),side));
   };
@@ -340,7 +369,8 @@ async function transferPage(m,ref){
     if(!r.ok){root.replaceChildren(emptyBox('receipt','Transfer not found',r.msg||''));return}
     draw(r.transfer);
     if(r.transfer.status==='approved'){const me=await api('me');if(me.ok)setBal(me.user.bal)}
-    if(r.transfer.status==='proof_uploaded'||(r.transfer.status==='awaiting_proof'&&false))timer=setTimeout(load,15000)}
+    if(r.transfer.status==='proof_uploaded'||r.transfer.status==='whatsapp_sent')timer=setTimeout(load,15000)}
+  const back=()=>{if(!document.body.contains(root))return document.removeEventListener('visibilitychange',back);if(!document.hidden&&tapped)load()};document.addEventListener('visibilitychange',back);
   load();
 }
 async function transactions(m){
@@ -421,17 +451,45 @@ function aPrices(m){
     t.append(h('tr',{},h('td',{style:'font-weight:600'},s.label),h('td',{class:'mut'},s.group),h('td',{},cost),h('td',{},price),h('td',{},ind),h('td',{},mar),h('td',{},act),h('td',{},lk),h('td',{},sv)))});
   c.append(t);m.append(c);
 }
+/* ===== admin: fund an agent or customer wallet after confirming a receipt that came on WhatsApp ===== */
+function fundDialog(u,done){
+  const op=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''); // one id per dialog: pressing twice or retrying can never credit twice
+  const amt=h('input',{type:'number',min:1,max:1000000,step:1,inputmode:'numeric',placeholder:'e.g. 5000'}),note=h('input',{value:'Receipt confirmed on WhatsApp',maxlength:120}),err=h('div',{class:'msg',role:'alert'});let mm,busy=false;
+  const go=h('button',{class:'btn w'},ic('wallet',17),'Continue');
+  const ask=()=>{const v=Number(amt.value);if(!Number.isInteger(v)||v<1||v>1000000){err.textContent='Enter a whole amount from ₦1 to ₦1,000,000.';return}if(note.value.trim().length<3){err.textContent='Write a short note.';return}err.textContent='';
+    const yes=h('button',{class:'btn'},'Yes, fund wallet'),no=h('button',{class:'btn out'},'No, go back');
+    const cm=h('div',{class:'modal',role:'alertdialog','aria-modal':'true','aria-label':'Confirm funding',style:'z-index:1200'},h('div',{class:'cd pad mbox'},h('h2',{style:'margin-bottom:10px'},'Are you sure?'),h('p',{style:'margin-bottom:6px'},'You are about to add ',h('b',{},N(v)),' to the wallet of ',h('b',{},u.name||u.email),' (',u.email,').'),h('p',{class:'mut'},'The money is added immediately and cannot be undone. Only continue if you have confirmed the payment in your bank account.'),h('div',{style:'margin-top:18px;display:flex;gap:10px;flex-wrap:wrap'},yes,no)));
+    document.body.append(cm);no.onclick=()=>cm.remove();yes.onclick=()=>{cm.remove();run(v)};no.focus()};
+  const run=async v=>{if(busy)return;busy=true;go.disabled=true;const y=await api('admin/wallet/fund',{id:u.id,amount:v,note:note.value,opId:op});busy=false;go.disabled=false;
+    if(y.ok){u.bal=y.bal;mm.remove();toast(y.msg);if(done)done(y)}else err.textContent=y.msg};
+  go.onclick=ask;
+  mm=modal('Fund wallet',h('p',{class:'mut',style:'margin-bottom:12px'},(u.name||u.email)+' · '+u.email+(u.phone?' · '+u.phone:'')),h('div',{class:'fbal'},h('span',{class:'mut'},'Current balance'),h('b',{},N(u.bal))),h('label',{class:'lbl'},'Amount to add (₦)'),h('div',{class:'ig'},ic('wallet',17),amt),h('label',{class:'lbl'},'Note (kept in the record)'),h('div',{class:'ig'},ic('file',17),note),err,go);
+  setTimeout(()=>amt.focus(),50);
+}
+function aFund(m){
+  m.append(crumb(['Dashboard'],['Admin'],['Fund Wallet']),titleRow('wallet','Fund Wallet','Admin'));
+  m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'When a receipt arrives on WhatsApp and you have confirmed the money in your bank account, find the agent or customer here and type the amount to add to their wallet. Every funding is recorded with your note.'));
+  const s=h('input',{placeholder:'Search by name, email or phone',autocomplete:'off','aria-label':'Search users'}),list=h('div',{class:'ulist',style:'margin-top:16px'});
+  const load=async()=>{const q=s.value.trim(),r=await api('admin/users',{q});list.replaceChildren();
+    if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different name, email or phone number.'));return}
+    r.rows.slice(0,60).forEach(u=>{const self=u.email===ME.email,ok=u.active&&!self;
+      list.append(h('div',{class:'cd pad urow'},h('div',{class:'uinfo'},h('b',{},u.name||'No name'),h('span',{class:'mut'},u.email),h('span',{class:'mut'},u.phone||'No phone'),h('div',{class:'ubadges'},h('span',{class:'badge '+(u.agent_status==='approved'?'':'y')},u.agent_status==='approved'?'Agent':'Customer'),u.active?null:h('span',{class:'badge r'},'Suspended'))),
+        h('div',{class:'uact'},h('div',{class:'ubal'},h('small',{class:'mut'},'Balance'),h('b',{},N(u.bal))),h('button',{class:'btn',disabled:ok?null:'',on:{click:()=>fundDialog(u,()=>load())}},ic('plus',16),'Fund wallet'))))})};
+  let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
+  m.append(h('div',{class:'ig',style:'max-width:520px'},ic('search',16),s),list);load();
+}
 function aUsers(m){
   m.append(crumb(['Dashboard'],['Admin'],['Users']),titleRow('users','Users','Admin'));
-  const s=h('input',{placeholder:'Search by name or email',autocomplete:'off'}),list=h('div',{class:'cd pad ov',style:'margin-top:20px'});
+  const s=h('input',{placeholder:'Search by name, email or phone',autocomplete:'off'}),list=h('div',{class:'cd pad ov',style:'margin-top:20px'});
   const load=async()=>{const r=await api('admin/users',{q:s.value});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search.'));return}
     const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
+      const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
       const ag=h('button',{class:'btn out sm',on:{click:async()=>{const x=await api('admin/user/agent',{id:u.id,status:u.agent_status==='approved'?'none':'approved'});toast(x.msg);if(x.ok)load()}}},u.agent_status==='approved'?'Remove agent':'Make agent');
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px'},st,rs,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();
@@ -469,7 +527,7 @@ function aSettings(m){
 }
 async function aTransfers(m){
   m.append(crumb(['Dashboard'],['Admin'],['Bank Transfers']),titleRow('bank','Bank Transfers','Admin'));
-  m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'Customers send money to your account and upload a receipt. Check your bank alert, then approve (the wallet is credited once) or reject with a reason.'));
+  m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'Customers send money to your account, then upload the receipt or send it on WhatsApp. Check your bank alert, then approve (the wallet is credited once) or reject with a reason. To credit someone directly, use Fund Wallet.'));
   const set=h('div',{class:'cd pad',style:'margin-bottom:18px'}),list=h('div',{class:'cd pad ov'});m.append(set,list);
   let filter='review';
   async function drawSettings(){
@@ -485,11 +543,11 @@ async function aTransfers(m){
   async function drawList(){
     const r=await api('admin/transfers');list.replaceChildren();TAB.replaceChildren(...[['review','Needs action'],['all','All']].map(([k,l])=>h('button',{class:'tab'+(filter===k?' on':''),on:{click:()=>{filter=k;drawList()}}},l)));list.append(TAB);
     if(!r.rows)return list.append(h('p',{},r.msg||'Could not load.'));
-    const rows=r.rows.filter(x=>filter==='all'||['proof_uploaded','awaiting_proof'].includes(x.status));
+    const rows=r.rows.filter(x=>filter==='all'||['proof_uploaded','whatsapp_sent','awaiting_proof'].includes(x.status));
     if(!rows.length)return list.append(emptyBox('bank',filter==='all'?'No transfers yet':'Nothing waiting','New transfers appear here when customers upload receipts.'));
     const t=h('table',{class:'tbl'},h('tr',{},['Updated','Customer','Reference','Amount','Status','Receipt',''].map(x=>h('th',{},x))));
-    rows.forEach(x=>{const s=TSTAT[x.status]||[x.status,''],open=['awaiting_transfer','awaiting_proof','proof_uploaded','rejected'].includes(x.status);
-      const rc=x.has_proof?h('a',{href:'/api/admin/transfer/'+x.ref+'/receipt',target:'_blank',rel:'noopener',class:'btn out sm'},ic('receipt',14),'View'):h('span',{class:'mut'},'none');
+    rows.forEach(x=>{const s=TSTAT[x.status]||[x.status,''],open=['awaiting_transfer','awaiting_proof','proof_uploaded','whatsapp_sent','rejected'].includes(x.status),ph=x.phone?'234'+String(x.phone).replace(/\D/g,'').replace(/^0/,''):'';
+      const rc=x.status==='whatsapp_sent'?h('div',{},h('span',{class:'badge y'},ic('wa',13),'WhatsApp'),ph?h('a',{href:'https://wa.me/'+ph+'?text='+encodeURIComponent('Hello, about your payment ref '+x.ref+' (₦'+x.amt+')'),target:'_blank',rel:'noopener',class:'btn out sm',style:'margin-top:6px'},'Open chat'):null):x.has_proof?h('a',{href:'/api/admin/transfer/'+x.ref+'/receipt',target:'_blank',rel:'noopener',class:'btn out sm'},ic('receipt',14),'View'):h('span',{class:'mut'},'none');
       const ap=h('button',{class:'btn sm',on:{click:()=>approve(x)}},'Approve'),rj=h('button',{class:'btn out sm',on:{click:()=>reject(x)}},'Reject');
       t.append(h('tr',{},h('td',{class:'mut'},fmt(x.upd)),h('td',{},x.email||'-'),h('td',{class:'mono'},x.ref),h('td',{style:'font-weight:700'},N(x.status==='approved'&&x.credited?x.credited:x.amt)),h('td',{},h('span',{class:'badge '+s[1]},s[0]),x.dup?h('div',{style:'color:var(--er);font-size:11.5px;margin-top:4px'},'Same receipt as '+x.dup):null),h('td',{},rc),h('td',{style:'white-space:nowrap'},open?[ap,' ',x.status==='rejected'?null:rj]:null)))});
     list.append(t);
@@ -506,7 +564,7 @@ async function aTransfers(m){
       if(!y.ok&&y.dup&&confirm(y.msg+'\n\nApprove anyway?'))y=await api('admin/transfer/approve',{ref:x.ref,amount:Number(amt.value),force:true});
       go.disabled=false;if(y.ok){mm.remove();toast(y.msg);drawList()}else err.textContent=y.msg};
     const img=x.has_proof&&/^image\//.test(x.proof_mime||'')?h('img',{src:'/api/admin/transfer/'+x.ref+'/receipt',alt:'Receipt',class:'rcpt'}):null;
-    mm=modal('Approve '+x.ref,h('p',{class:'mut',style:'margin-bottom:12px'},(x.email||'Customer')+' asked to fund '+N(x.amt)+'. Check your bank alert first.'),img,h('label',{class:'lbl'},'Amount you actually received (₦)'),h('div',{class:'ig'},ic('wallet',17),amt),err,go);
+    mm=modal('Approve '+x.ref,h('p',{class:'mut',style:'margin-bottom:12px'},(x.email||'Customer')+' asked to fund '+N(x.amt)+'. '+(x.status==='whatsapp_sent'?'The receipt was sent on WhatsApp: find it in your chat and check your bank alert first.':'Check your bank alert first.')),img,h('label',{class:'lbl'},'Amount you actually received (₦)'),h('div',{class:'ig'},ic('wallet',17),amt),err,go);
   }
   function reject(x){
     const why=h('textarea',{rows:3,placeholder:'Tell the customer why (they will see this)',maxlength:300}),err=h('div',{class:'msg',role:'alert'});let mm;
@@ -565,6 +623,26 @@ async function agentPage(m){
   c.append(h('p',{class:'mut',style:'margin-bottom:6px'},'Tell us about your business and upload a valid ID. We review every application by hand. Your documents are seen only by our administrator.'),bnL,bnW,phL,phW,adL,adW,h('label',{class:'lbl'},'State *'),h('div',{class:'ig'},ic('globe',17),sel),rgL,rgW,
     h('label',{class:'lbl'},'ID document *'),h('p',{class:'mut',style:'font-size:12.5px;margin:-4px 0 8px'},'NIN slip, voter’s card, driver’s licence, international passport or agent licence. Photo (JPG, PNG, WebP) or PDF, up to 2.5 MB. Make sure it is clear and readable.'),h('div',{class:'ig'},ic('idcard',17),file),msg,go);
 }
+async function agentLinksCard(m){
+  const lk=h('div',{class:'cd pad ov',style:'margin-bottom:20px'},h('h3',{style:'margin:0 0 6px'},'Agent registration links'),h('p',{class:'mut',style:'margin-bottom:14px;max-width:760px'},'Make one link for each person you want as an agent. Whoever registers with it becomes a verified agent at once. A link works for ONE person and ONE time only: after someone registers, it stops working. Send it privately, for example on WhatsApp.'));
+  const url=t=>location.origin+'/app.html?agent='+t,wa=(t,n)=>'https://wa.me/?text='+encodeURIComponent('Hello'+(n?' '+n:'')+', please use this link to register as an agent on DEBONE Digital Hub. It works only once, for you alone, so do not share it:\n'+url(t));
+  const note=h('input',{placeholder:'Agent name, e.g. Mr Ade',maxlength:80,'aria-label':'Agent name'}),days=h('input',{type:'number',min:1,max:90,value:7,'aria-label':'Valid for days',style:'max-width:90px'}),mk=h('button',{class:'btn'},ic('plus',16),'Generate link');
+  const shareBox=(t,n)=>[h('p',{class:'mut',style:'margin-bottom:10px'},'Send this link to '+(n||'the agent')+'. It works once, for one person only.'),h('div',{class:'ig'},ic('badge'),h('input',{readonly:'',value:url(t),'aria-label':'Registration link',on:{click:e=>e.target.select()}}),h('button',{'aria-label':'Copy link',on:{click:()=>copyTxt(url(t))}},ic('copy',16))),h('div',{style:'display:flex;gap:10px;flex-wrap:wrap;margin-top:14px'},h('button',{class:'btn',on:{click:()=>copyTxt(url(t))}},ic('copy',16),'Copy link'),h('a',{class:'btn wa',href:wa(t,n),target:'_blank',rel:'noopener'},ic('wa',16),'Send on WhatsApp'))];
+  mk.onclick=async()=>{mk.disabled=true;const x=await api('admin/agentlink/create',{note:note.value,days:days.value});mk.disabled=false;if(x.ok){const n=note.value.trim();note.value='';modal('Agent link ready',...shareBox(x.token,n));draw()}else toast(x.msg)};
+  lk.append(h('div',{style:'display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px'},h('div',{class:'ig',style:'flex:1;min-width:200px'},ic('user'),note),h('label',{class:'mut'},'Valid for (days)'),days,mk));
+  const list=h('div',{}); lk.append(list);
+  async function draw(){const r=await api('admin/agentlinks');list.replaceChildren();
+    if(!r.ok){list.append(h('p',{class:'msg'},r.msg||'Could not load links.'));return}
+    if(!r.rows.length){list.append(h('p',{class:'mut'},'No links yet. Type the agent’s name above and press Generate link.'));return}
+    const t=h('table',{class:'tbl'},h('tr',{},['For','Created','Expires','Status','Actions'].map(x=>h('th',{},x))));
+    r.rows.forEach(c=>{const used=!!c.used_at,off=!!c.revoked_at,exp=!used&&!off&&c.gone,live=!used&&!off&&!exp;
+      const st=used?h('span',{class:'badge'},'Used by '+(c.used_name||c.used_email||'?')+' · '+fmt(c.used_at)):off?h('span',{class:'badge r'},'Cancelled'):exp?h('span',{class:'badge r'},'Expired'):h('span',{class:'badge y'},'Waiting to be used');
+      const acts=h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'});
+      if(live){const v=h('button',{class:'btn out sm'},'Show link');v.onclick=()=>modal('Agent link',...shareBox(c.token,c.note));const cn=h('button',{class:'btn out sm'},'Cancel');cn.onclick=async()=>{if(!confirm('Cancel this link? The person will no longer be able to register with it.'))return;const x=await api('admin/agentlink/revoke',{token:c.token});toast(x.msg);draw()};acts.append(v,cn)}
+      t.append(h('tr',{},h('td',{},h('b',{},c.note||'—')),h('td',{class:'mut'},fmt(c.created)),h('td',{class:'mut'},c.expires_at?fmt(c.expires_at):'—'),h('td',{},st),h('td',{style:live?'display:flex;gap:8px;flex-wrap:wrap':''},live?acts:'')))});
+    list.append(h('div',{class:'ov'},t))}
+  await draw(); return lk;
+}
 async function aAgents(m){
   m.append(crumb(['Dashboard'],['Admin'],['Agents & Invites']),titleRow('badge','Agents & Invites','Admin'));
   const r=await api('admin/agents');if(!r.ok)return m.append(h('p',{},r.msg));
@@ -584,6 +662,7 @@ async function aAgents(m){
       t.append(h('tr',{},h('td',{class:'mut'},fmt(a.at)),h('td',{},h('div',{},a.name||'—'),h('div',{class:'mut',style:'font-size:12px'},a.email+' · '+a.phone)),h('td',{},h('div',{},a.business),h('div',{class:'mut',style:'font-size:12px'},a.address+(a.regno?' · '+a.regno:''))),h('td',{},a.state),h('td',{},view,a.dup?h('div',{class:'badge r',style:'margin-top:6px'},'repeat image'):null),h('td',{},h('span',{class:'badge '+(a.status==='approved'?'':a.status==='pending'?'y':'r')},a.status),a.reason?h('div',{class:'mut',style:'font-size:12px;margin-top:4px'},a.reason):null),h('td',{},act)))});
     q.append(t)}
   m.append(q);
+  m.append(await agentLinksCard());
   const inv=h('div',{class:'cd pad ov'},h('h3',{style:'margin:0 0 6px'},'Invite codes'),h('p',{class:'mut',style:'margin-bottom:12px'},'A code works once and expires. Send it to the person privately. Only needed when registration is "Invite only".'));
   const note=h('input',{placeholder:'Who is it for? (optional)'}),days=h('input',{type:'number',min:1,max:90,value:7,style:'max-width:90px'}),mk=h('button',{class:'btn'},'Create code');
   mk.onclick=async()=>{const x=await api('admin/invite/create',{note:note.value,days:days.value});if(x.ok){modal('New invite code',h('p',{class:'mut'},'Copy it and send it to the person. It works once.'),h('div',{class:'ig',style:'margin-top:12px'},ic('badge'),h('input',{readonly:'',value:x.code}),h('button',{'aria-label':'Copy',on:{click:()=>copyTxt(x.code)}},ic('copy',16))));render()}else toast(x.msg)};
