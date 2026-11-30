@@ -106,7 +106,7 @@ const indAutoV2 = a => { const [n, d] = a <= 300 ? [2, 1] : a <= 600 ? [17, 10] 
 const indAutoV1 = a => Math.max(Math.ceil(a * 1.5 / 50) * 50, a + 100); // the first version (+50%), only used to upgrade untouched prices
 const indOf = p => Math.max(p.price_ind > 0 ? p.price_ind : indAuto(p.price), p.price, p.cost); // never below the agent price or the provider price
 const agentOf = p => Math.max(p.price, p.cost);
-const priceView = (p, u) => u.admin && p.cost > 0 ? p.cost : u.agent ? agentOf(p) : indOf(p);
+const priceView = (p, u) => (u.admin || u.staff) && p.cost > 0 ? p.cost : u.agent ? agentOf(p) : indOf(p); // the owner (super admin) and staff pay the provider price; agents and customers pay theirs
 /* Verified agents pay the agent price, unverified individuals pay the higher individual price. The admin pays the provider (API) price with no markup. */
 const priceFor = async (k, u) => priceView(await px(k), u); // nobody pays below the provider price
 const bal = async id => (await q('SELECT bal FROM users WHERE id=?', id)).bal;
@@ -318,9 +318,9 @@ app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: 
 const auth = wrap(async (req, res, next) => {
   const u = req.session.uid && await q('SELECT id,name,email,bal,active,totp_on,agent_status,phone FROM users WHERE id=?', req.session.uid);
   if (!u || !u.active) { if (u) req.session.destroy(() => {}); return res.status(401).json({ ok: false, auth: false }); }
-  req.user = { ...u, admin: isAdmin(u.email), agent: isAdmin(u.email) || u.agent_status === 'approved' }; next();
+  req.user = { ...u, admin: isAdmin(u.email), staff: u.agent_status === 'staff' && !isAdmin(u.email), agent: isAdmin(u.email) || u.agent_status === 'approved' || u.agent_status === 'staff' }; next(); // 'staff' = a worker: provider price, no admin pages
 });
-const adminOnly = (req, res, next) => req.user.admin ? next() : res.status(403).json({ ok: false, msg: 'Admins only.' });
+const adminOnly = (req, res, next) => req.user.admin ? next() : res.status(403).json({ ok: false, msg: 'Only the super admin can do this.' });
 
 /* ---------- accounts ---------- */
 /* ---------- agent registration links: made by the admin, one person, one use ---------- */
@@ -394,7 +394,7 @@ app.post('/api/me', auth, wrap(async (req, res) => {
     q("SELECT COALESCE(SUM(CASE WHEN status='credited' THEN amt END),0) funded, -COALESCE(SUM(CASE WHEN status!='credited' THEN amt END),0) spent FROM tx WHERE uid=?", req.user.id),
     q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll()]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
-  res.json({ ok: true, vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin ? 'approved' : req.user.agent_status, agent: req.user.agent }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, pending: pend.n,
+  res.json({ ok: true, vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, pending: pend.n,
     services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost } : {}) })) });
 }));
@@ -450,11 +450,12 @@ app.post('/api/2fa/disable', auth, adminOnly, limit('2fa', 10, 15 * 60e3), wrap(
 const agentView = a => a && ({ id: a.id, business: a.business, phone: a.phone, address: a.address, state: a.state, regno: a.regno, status: a.status, reason: a.reason || '', at: a.at });
 app.post('/api/agent/status', auth, wrap(async (req, res) => {
   const a = await q('SELECT id,business,phone,address,state,regno,status,reason,at FROM agent_apps WHERE uid=? ORDER BY id DESC LIMIT 1', req.user.id);
-  res.json({ ok: true, status: req.user.admin ? 'approved' : req.user.agent_status, app: agentView(a), states: STATES, phone: req.user.phone || '' });
+  res.json({ ok: true, status: req.user.admin || req.user.staff ? 'approved' : req.user.agent_status, app: agentView(a), states: STATES, phone: req.user.phone || '' });
 }));
 const AGENT_DOC_MAX = 2.5 * 1024 * 1024;
 app.post('/api/agent/apply', auth, limit('agent', 15, 60 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   if (req.user.agent) return res.json({ ok: false, msg: 'Your account is already a verified agent.' });
+  if (req.user.staff) return res.json({ ok: false, msg: 'Staff accounts do not need to apply.' });
   if (req.user.agent_status === 'pending') return res.json({ ok: false, msg: 'Your application is already waiting for review.' });
   const business = String(req.body.business || '').trim(), address = String(req.body.address || '').trim(), state = String(req.body.state || ''), regno = String(req.body.regno || '').trim().slice(0, 40), phone = normPhone(req.body.phone);
   if (business.length < 2 || business.length > 80) return res.json({ ok: false, msg: 'Enter your business or shop name.' });
@@ -754,15 +755,29 @@ app.post('/api/admin/agent/decide', adm, wrap(async (req, res) => {
   if (!approve && reason.length < 5) return res.json({ ok: false, msg: 'Tell the applicant briefly why it was rejected.' });
   const done = await tx(async X => {
     if (!(await X.run("UPDATE agent_apps SET status=?,reason=?,decided_by=?,upd=now() WHERE id=? AND status='pending'", approve ? 'approved' : 'rejected', approve ? '' : reason, req.user.email, a.id)).changes) return false;
-    await X.run('UPDATE users SET agent_status=? WHERE id=?', approve ? 'approved' : 'rejected', a.uid); return true;
+    await X.run("UPDATE users SET agent_status=? WHERE id=? AND agent_status<>'staff'", approve ? 'approved' : 'rejected', a.uid); return true;
   });
   if (!done) return res.json({ ok: false, msg: 'This application was already decided.' });
   await audit(req.user.email, approve ? 'approve_agent' : 'reject_agent', '#' + a.id + (approve ? '' : ': ' + reason));
   res.json({ ok: true, msg: approve ? 'Approved. The user can now use agent services.' : 'Rejected. The applicant can apply again.' });
 }));
+/* Staff = the owner's workers. They sign in with their own account, pay the exact provider price and cannot open any admin page. Only the super admin (the ADMIN_EMAIL account) can create or remove them. */
+app.post('/api/admin/user/staff', adm, limit('staff', 40, 60 * 60e3), wrap(async (req, res) => {
+  const u = await q('SELECT id,email,active,agent_status FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
+  if (isAdmin(u.email)) return res.json({ ok: false, msg: 'This is the super admin account.' });
+  if (req.body.staff) {
+    if (!u.active) return res.json({ ok: false, msg: 'This account is suspended. Activate it first.' });
+    await run("UPDATE users SET agent_status='staff' WHERE id=?", u.id); await audit(req.user.email, 'make_staff', u.email);
+    return res.json({ ok: true, msg: u.email + ' is now a staff account. It pays the provider price and has no admin access.' });
+  }
+  if (u.agent_status !== 'staff') return res.json({ ok: false, msg: 'This account is not staff.' });
+  await run("UPDATE users SET agent_status='none' WHERE id=?", u.id); await audit(req.user.email, 'remove_staff', u.email);
+  res.json({ ok: true, msg: 'Staff access removed. The account is now a normal customer.' });
+}));
 app.post('/api/admin/user/agent', adm, wrap(async (req, res) => {
   const u = await q('SELECT id,email FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
   const st = req.body.status === 'approved' ? 'approved' : 'none';
+  if ((await q('SELECT agent_status FROM users WHERE id=?', u.id)).agent_status === 'staff') return res.json({ ok: false, msg: 'This is a staff account. Remove staff first.' });
   await run('UPDATE users SET agent_status=? WHERE id=?', st, u.id); await audit(req.user.email, st === 'approved' ? 'make_agent' : 'revoke_agent', u.email);
   res.json({ ok: true, msg: st === 'approved' ? 'User is now a verified agent.' : 'Agent access removed.' });
 }));

@@ -87,3 +87,7 @@ Tests: `tests/vtu.test.js` (needs `TEST_DATABASE_URL`, like the others).
 ## Bank transfer receipts and admin wallet funding
 - Customers can upload the receipt or send it on WhatsApp (needs your WhatsApp number in Admin -> Support Settings). Admin -> Bank Transfers shows both kinds; approving credits the wallet once.
 - Admin -> Fund Wallet: search an agent or customer by name, email or phone, enter an amount and a note, confirm. It cannot credit twice and cannot fund your own wallet.
+
+## Super admin and staff (workers)
+- **Super admin** = the one account whose email is `ADMIN_EMAIL`. It is the only account that can open any admin page, set prices, fund wallets, approve transfers or make links. Nobody else can ever become super admin from inside the site. **Do not give this login to anyone.** Turn on two-step login for it under Profile Settings.
+- **Staff** = your workers. Give each worker their own account, then in Admin -> Users press **Make staff**. A staff account pays the exact provider price (like the super admin does) but sees no admin page and cannot change prices, wallets, transfers, users or settings. Fund their wallet from Admin -> Fund Wallet. Press **Remove staff** to turn the account back into a normal customer, or **Suspend** to lock it.
