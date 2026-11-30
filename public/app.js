@@ -120,15 +120,18 @@ function buildPages(list){
   const lk=list.filter(s=>s.kind==='lookup').map(s=>({id:s.key,t:s.label,i:LI[s.group]||'file',tab:'Business & ID',keys:[s.key],d:'Fill in the details below to run this check.',crumb:'More Verifications',grp:s.group}));
   PAGES=[...b,...lk].map(p=>({...p,keys:p.keys.filter(k=>SV[k]&&SV[k].active)})).filter(p=>p.keys.length);
 }
+/* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
+   Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
-  ...(ME.admin?[['ADMIN',[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/vtu','Data & Bills Pricing','tag'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']]]]:[]),
+  ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
   ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap']]],
   ...(VTU.navItems().length?[['DATA, TV & BILLS',VTU.navItems()]]:[]),
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['more','More Verifications','idcard']]],
-  ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle'],['requests','My Requests','file']]],
-  ['RESULTS & HELP',[['results','My Results','file'],['guide','Guide & Tour','book']]],
-  ['ACCOUNT & SUPPORT',[['agent','Agent Verification','badge'],['profile','Profile Settings','user'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
+  ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
+  ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
+  ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
 const curView=()=>location.hash.slice(2)||'dashboard';
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
@@ -179,7 +182,7 @@ window.addEventListener('hashchange',render);
 /* ===== dashboard ===== */
 function hero(){
   const eye=h('button',{'aria-label':'Show or hide balance',on:{click:()=>{hideBal=!hideBal;paintBal();eye.replaceChildren(ic(hideBal?'eyeoff':'eye',22))}}},ic(hideBal?'eyeoff':'eye',22));
-  return h('div',{class:'hero'},h('div',{class:'chips'},h('span',{class:'chip'},ic('wallet',14),ME.admin?'Admin wallet':'Main wallet'),h('span',{class:'chip'},ic('shield',14),'Secure account'),h('span',{class:'chip'},ic('sun',14),greet()+', '+(ME.name||ME.email.split('@')[0]))),
+  return h('div',{class:'hero'},h('div',{class:'chips'},h('span',{class:'chip'},ic('wallet',14),ME.admin?'Super admin wallet':ME.staff?'Staff wallet':'Main wallet'),h('span',{class:'chip'},ic('shield',14),'Secure account'),h('span',{class:'chip'},ic('sun',14),greet()+', '+(ME.name||ME.email.split('@')[0]))),
     h('div',{class:'hl'},'AVAILABLE BALANCE'),h('div',{class:'big'},h('span',{class:'balv'},balTxt()),eye),
     h('div',{class:'hf'},h('div',{class:'acct'},ic('shield',16),'Fund securely with Paystack: card, bank transfer or USSD'),
       h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
@@ -188,7 +191,7 @@ const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c
 function dashboard(m){
   const box=h('div',{class:'tiles'});
   const tabs=['All Services','Data & Bills','Identity','NIN Agency','Business & ID',...(ME.admin?['Admin']:[])];
-  const ADM=[['a/overview','Admin Overview','chart'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/agents','Agents & Invites','badge'],['a/users','Users','users'],['a/settings','Support Settings','gear']];
+  const ADM=ADMIN_MENU();
   const draw=()=>{box.replaceChildren();let n=0;const t=tileQ.toLowerCase();
     if(tabSel!=='Admin')VTU.tiles().filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
@@ -200,7 +203,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),guideCard(),agentBanner(),h('div',{class:'cd pad'},tb,box));paintTabs();draw();
+  m.append(hero(),guideCard(),agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -257,7 +260,7 @@ function pageView(m,p){
     pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
   const fc=h('div',{class:'cd'},h('div',{class:'ch'},ic('shield',18),p.t,h('span',{class:'pl2'},async_?'Agency Service':'Instant Verification')),
     h('div',{class:'cb'},h('p',{class:'d'},p.d),tier?[h('label',{class:'lbl'},'Slip type'),h('div',{class:'ig'},ic('tag',17),tier)]:null,nudgeBox,fields,
-      h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin?'Provider price (no markup):':ME.agent?'Agent price:':'Service Fee:'),feeV),
+      h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin||ME.staff?'Provider price (no markup):':ME.agent?'Agent price:':'Service Fee:'),feeV),
       h('div',{class:'sub'},h('span',{},'Prepaid wallet deduction'),h('span',{},'Wallet Balance: ',h('b',{class:'balv'},balTxt()))),msg,go));
   m.append(h('div',{class:'two'},fc,res));
 }
@@ -473,7 +476,7 @@ function aFund(m){
   const load=async()=>{const q=s.value.trim(),r=await api('admin/users',{q});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different name, email or phone number.'));return}
     r.rows.slice(0,60).forEach(u=>{const self=u.email===ME.email,ok=u.active&&!self;
-      list.append(h('div',{class:'cd pad urow'},h('div',{class:'uinfo'},h('b',{},u.name||'No name'),h('span',{class:'mut'},u.email),h('span',{class:'mut'},u.phone||'No phone'),h('div',{class:'ubadges'},h('span',{class:'badge '+(u.agent_status==='approved'?'':'y')},u.agent_status==='approved'?'Agent':'Customer'),u.active?null:h('span',{class:'badge r'},'Suspended'))),
+      list.append(h('div',{class:'cd pad urow'},h('div',{class:'uinfo'},h('b',{},u.name||'No name'),h('span',{class:'mut'},u.email),h('span',{class:'mut'},u.phone||'No phone'),h('div',{class:'ubadges'},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':'y')},u.agent_status==='staff'?'Staff':u.agent_status==='approved'?'Agent':'Customer'),u.active?null:h('span',{class:'badge r'},'Suspended'))),
         h('div',{class:'uact'},h('div',{class:'ubal'},h('small',{class:'mut'},'Balance'),h('b',{},N(u.bal))),h('button',{class:'btn',disabled:ok?null:'',on:{click:()=>fundDialog(u,()=>load())}},ic('plus',16),'Fund wallet'))))})};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:520px'},ic('search',16),s),list);load();
@@ -487,9 +490,11 @@ function aUsers(m){
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
-      const ag=h('button',{class:'btn out sm',on:{click:async()=>{const x=await api('admin/user/agent',{id:u.id,status:u.agent_status==='approved'?'none':'approved'});toast(x.msg);if(x.ok)load()}}},u.agent_status==='approved'?'Remove agent':'Make agent');
+      const stf=u.agent_status==='staff';
+      const sb=!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm(stf?'Remove staff access from '+u.email+'?':'Make '+u.email+' a staff account? It will pay the exact provider price and have no admin access.'))return;const x=await api('admin/user/staff',{id:u.id,staff:!stf});toast(x.msg);if(x.ok)load()}}},stf?'Remove staff':'Make staff'):null;
+      const ag=stf?null:h('button',{class:'btn out sm',on:{click:async()=>{const x=await api('admin/user/agent',{id:u.id,status:u.agent_status==='approved'?'none':'approved'});toast(x.msg);if(x.ok)load()}}},u.agent_status==='approved'?'Remove agent':'Make agent');
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();
@@ -601,7 +606,7 @@ async function aRequests(m){
 
 /* ===== agent verification ===== */
 function agentBanner(){
-  const st=ME.agentStatus||'none';if(ME.admin||st==='approved')return null;
+  const st=ME.agentStatus||'none';if(ME.admin||ME.staff||st==='approved')return null;
   const txt=st==='pending'?['Your agent application is being reviewed','You can keep using every service meanwhile. Agent prices apply as soon as it is approved.']:st==='rejected'?['Your agent application was not approved','Open it to see the reason and apply again.']:['Become a verified agent and pay lower prices','Everyone can use every service. Verified agents get the lower agent price on all of them. Apply once; it takes about 2 minutes.'];
   return h('a',{class:'cd pad banner',href:'#/agent',style:'display:flex;gap:14px;align-items:center;margin-bottom:20px;border-color:var(--y)'},ic('badge',26),h('div',{style:'flex:1'},h('b',{},txt[0]),h('div',{class:'mut',style:'font-size:13px'},txt[1])),h('span',{class:'btn sm'},st==='pending'?'View status':'Open'));
 }
