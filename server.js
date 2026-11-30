@@ -831,6 +831,28 @@ app.post('/api/admin/wallet/fund', adm, limit('wfund', 40, 10 * 60e3), wrap(asyn
   } finally { await freeLock(lk); }
   res.json({ ok: true, bal: await bal(u.id), msg: '₦' + amt.toLocaleString('en-US') + ' was added to ' + (u.name || u.email) + '’s wallet.' });
 }));
+/* ---------- admin takes money back out of a wallet (a funding mistake, a wrong transfer, a refund by cash). Works on any user, including the admin's own wallet ---------- */
+app.post('/api/admin/wallet/deduct', adm, limit('wdeduct', 40, 10 * 60e3), wrap(async (req, res) => {
+  const amt = Number(req.body.amount), id = Number(req.body.id) || 0, op = String(req.body.opId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
+  const note = String(req.body.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!Number.isInteger(amt) || amt < 1 || amt > 1000000) return res.json({ ok: false, msg: 'Enter a whole amount from ₦1 to ₦1,000,000.' });
+  if (op.length < 8) return res.json({ ok: false, msg: 'Please refresh the page and try again.' });
+  if (note.length < 3) return res.json({ ok: false, msg: 'Write a short reason, for example “Funded by mistake”.' });
+  const u = await q('SELECT id,name,email FROM users WHERE id=?', id); if (!u) return res.json({ ok: false, msg: 'User not found.' });
+  const lk = 'wdeduct:' + req.user.id + ':' + op; // the same screen cannot deduct twice (double tap, slow network, retry)
+  if (!(await getLock(lk))) return res.json({ ok: false, msg: 'This deduction is already being processed. Check the user wallet before trying again.' });
+  let short = false;
+  try {
+    if (await q("SELECT 1 x FROM admin_log WHERE action='deduct_wallet' AND detail LIKE ? LIMIT 1", '%[' + op + ']%')) return res.json({ ok: false, msg: 'This deduction was already done. Nothing more was removed.' });
+    await tx(async X => {
+      if (!(await X.run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', amt, u.id, amt)).changes) { short = true; return; } // never goes below zero
+      await log(u.id, 'Wallet deduction (admin: ' + note + ')', -amt, 'credited', X); // negative entry keeps the ledger balanced and lowers "funded"
+      await X.run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', req.user.email, 'deduct_wallet', ('[' + op + '] ' + u.email + ': deducted ' + amt + ' - ' + note).slice(0, 300));
+    });
+  } finally { await freeLock(lk); }
+  if (short) return res.json({ ok: false, msg: 'This wallet has less than ₦' + amt.toLocaleString('en-US') + '. Nothing was deducted.', bal: await bal(u.id) });
+  res.json({ ok: true, bal: await bal(u.id), msg: '₦' + amt.toLocaleString('en-US') + ' was deducted from ' + (u.name || u.email) + '’s wallet.' });
+}));
 app.post('/api/admin/user/status', adm, wrap(async (req, res) => {
   const u = await q('SELECT id,email FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
   if (isAdmin(u.email)) return res.json({ ok: false, msg: 'You cannot suspend the admin account.' });

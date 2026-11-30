@@ -469,15 +469,30 @@ function fundDialog(u,done){
   mm=modal('Fund wallet',h('p',{class:'mut',style:'margin-bottom:12px'},(u.name||u.email)+' · '+u.email+(u.phone?' · '+u.phone:'')),h('div',{class:'fbal'},h('span',{class:'mut'},'Current balance'),h('b',{},N(u.bal))),h('label',{class:'lbl'},'Amount to add (₦)'),h('div',{class:'ig'},ic('wallet',17),amt),h('label',{class:'lbl'},'Note (kept in the record)'),h('div',{class:'ig'},ic('file',17),note),err,go);
   setTimeout(()=>amt.focus(),50);
 }
+/* ===== admin: take money out of a wallet (mistakes, wrong transfers). Works for every user, including yourself ===== */
+function deductDialog(u,done){
+  const op=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+  const amt=h('input',{type:'number',min:1,max:1000000,step:1,inputmode:'numeric',placeholder:'e.g. 5000'}),note=h('input',{placeholder:'e.g. Funded by mistake',maxlength:120}),err=h('div',{class:'msg',role:'alert'});let mm,busy=false;
+  const go=h('button',{class:'btn w'},ic('wallet',17),'Continue');
+  const ask=()=>{const v=Number(amt.value);if(!Number.isInteger(v)||v<1||v>1000000){err.textContent='Enter a whole amount from ₦1 to ₦1,000,000.';return}if(v>u.bal){err.textContent='This wallet only has '+N(u.bal)+'.';return}if(note.value.trim().length<3){err.textContent='Write a short reason.';return}err.textContent='';
+    const yes=h('button',{class:'btn'},'Yes, deduct'),no=h('button',{class:'btn out'},'No, go back');
+    const cm=h('div',{class:'modal',role:'alertdialog','aria-modal':'true','aria-label':'Confirm deduction',style:'z-index:1200'},h('div',{class:'cd pad mbox'},h('h2',{style:'margin-bottom:10px'},'Are you sure?'),h('p',{style:'margin-bottom:6px'},'You are about to remove ',h('b',{},N(v)),' from the wallet of ',h('b',{},u.name||u.email),' (',u.email,').'),h('p',{class:'mut'},'The money is taken out immediately. It is recorded with your reason.'),h('div',{style:'margin-top:18px;display:flex;gap:10px;flex-wrap:wrap'},yes,no)));
+    document.body.append(cm);no.onclick=()=>cm.remove();yes.onclick=()=>{cm.remove();run(v)};no.focus()};
+  const run=async v=>{if(busy)return;busy=true;go.disabled=true;const y=await api('admin/wallet/deduct',{id:u.id,amount:v,note:note.value,opId:op});busy=false;go.disabled=false;
+    if(y.ok){u.bal=y.bal;mm.remove();if(u.email===ME.email)setBal(y.bal);toast(y.msg);if(done)done(y)}else err.textContent=y.msg};
+  go.onclick=ask;
+  mm=modal('Deduct from wallet',h('p',{class:'mut',style:'margin-bottom:12px'},(u.name||u.email)+' · '+u.email+(u.phone?' · '+u.phone:'')),h('div',{class:'fbal'},h('span',{class:'mut'},'Current balance'),h('b',{},N(u.bal))),h('label',{class:'lbl'},'Amount to deduct (₦)'),h('div',{class:'ig'},ic('wallet',17),amt),h('label',{class:'lbl'},'Reason (kept in the record)'),h('div',{class:'ig'},ic('file',17),note),err,go);
+  setTimeout(()=>amt.focus(),50);
+}
 function aFund(m){
-  m.append(crumb(['Dashboard'],['Admin'],['Fund Wallet']),titleRow('wallet','Fund Wallet','Admin'));
-  m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'When a receipt arrives on WhatsApp and you have confirmed the money in your bank account, find the agent or customer here and type the amount to add to their wallet. Every funding is recorded with your note.'));
+  m.append(crumb(['Dashboard'],['Admin'],['Fund Wallet']),titleRow('wallet','Fund or Deduct Wallet','Admin'));
+  m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'Made a mistake? Use Deduct to take money back out of any wallet, including your own. When a receipt arrives on WhatsApp and you have confirmed the money in your bank account, find the agent or customer here and type the amount to add to their wallet. Every funding is recorded with your note.'));
   const s=h('input',{placeholder:'Search by name, email or phone',autocomplete:'off','aria-label':'Search users'}),list=h('div',{class:'ulist',style:'margin-top:16px'});
   const load=async()=>{const q=s.value.trim(),r=await api('admin/users',{q});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different name, email or phone number.'));return}
     r.rows.slice(0,60).forEach(u=>{const self=u.email===ME.email,ok=u.active&&!self;
       list.append(h('div',{class:'cd pad urow'},h('div',{class:'uinfo'},h('b',{},u.name||'No name'),h('span',{class:'mut'},u.email),h('span',{class:'mut'},u.phone||'No phone'),h('div',{class:'ubadges'},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':'y')},u.agent_status==='staff'?'Staff':u.agent_status==='approved'?'Agent':'Customer'),u.active?null:h('span',{class:'badge r'},'Suspended'))),
-        h('div',{class:'uact'},h('div',{class:'ubal'},h('small',{class:'mut'},'Balance'),h('b',{},N(u.bal))),h('button',{class:'btn',disabled:ok?null:'',on:{click:()=>fundDialog(u,()=>load())}},ic('plus',16),'Fund wallet'))))})};
+        h('div',{class:'uact'},h('div',{class:'ubal'},h('small',{class:'mut'},'Balance'),h('b',{},N(u.bal))),h('button',{class:'btn',disabled:ok?null:'',on:{click:()=>fundDialog(u,()=>load())}},ic('plus',16),'Fund wallet'),h('button',{class:'btn out',disabled:u.bal>0?null:'',on:{click:()=>deductDialog(u,()=>load())}},ic('wallet',16),self?'Deduct (mine)':'Deduct'))))})};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:520px'},ic('search',16),s),list);load();
 }
