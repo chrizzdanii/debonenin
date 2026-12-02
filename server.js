@@ -47,6 +47,7 @@ add('phone_regular', 'NIN', 'NIN by phone - Regular', 200, 'nin_by_phone_regular
 add('nin_demo', 'NIN', 'NIN by demographics', 300, 'nin_by_demo.php', { firstname: 'First name', lastname: 'Last name', dob: 'Date of birth (DD-MM-YYYY)', gender: 'Gender (optional)' }, { optional: ['gender'], dobDmy: true, choices: { gender: ['MALE', 'FEMALE'] } });
 add('bvn_premium', 'BVN', 'BVN slip - Premium', 250, 'bvn_premium_slip.php', bvn);
 add('bvn_standard', 'BVN', 'BVN slip - Standard', 200, 'bvn_full_details_slip.php', bvn);
+add('bvn_retrieval', 'BVN', 'BVN retrieval by phone', 700, 'bvn_retrieval.php', { phone: 'Phone number (11 digits)', slip_type: 'Slip type', first_name: 'First name (optional)', last_name: 'Last name (optional)' }, { kind: 'bvnret', status: 'bvn_retrieval_status.php', optional: ['first_name', 'last_name'], choices: { slip_type: [['premium', 'Premium BVN slip (PDF)'], ['full', 'Full Details BVN slip (PDF)'], ['none', 'No slip, details only']] }, rules: { phone: [/^(0\d{10}|\+?234\d{10})$/, 'Phone number must be 11 digits, like 08012345678.', true] } });
 add('ipe', 'NIN agency', 'IPE clearance', 1100, 'ipe.php', { trackingID: 'Tracking ID' }, { kind: 'async', status: 'ipe_status.php', trackRef: true });
 add('validation', 'NIN agency', 'NIN validation', 900, 'validation.php', { nin: 'NIN (11 digits)', error_type: 'Error type' }, { kind: 'async', status: 'validation_status.php', choices: { error_type: [['no_record', 'No Record Found'], ['sim', 'SIM Validation'], ['v.nin_validation', 'V.NIN Validation'], ['update_records', 'Update Records Validation'], ['bank_validation', 'Bank Validation'], ['modification', 'Modification Validation'], ['photo_error', 'Photographic Error']] } });
 add('personalization', 'NIN agency', 'NIN personalisation', 300, 'personalization.php', { tracking_id: 'Enrolment tracking ID' }, { kind: 'async', status: 'personalization_status.php', trackRef: true });
@@ -91,7 +92,7 @@ const isAdmin = e => !!ADMIN && String(e).toLowerCase() === ADMIN;
 const PASS_FEE = E.PASS_PAYSTACK_FEE !== '0';
 const paystackLive = c => !!E.PAYSTACK_SECRET && (c.paystack_on != null ? c.paystack_on === '1' : E.PAYSTACK_ENABLED === '1'); // off unless you switch it on in Admin
 const grossFor = a => { if (!PASS_FEE) return a; let g = Math.ceil(a / 0.985); if (g >= 2500) g = Math.ceil((a + 100) / 0.985); if (g - a > 2000) g = a + 2000; return g; };
-const COST = {nin_premium: 100, nin_standard: 100, nin_regular: 100, nin_vnin: 100, nin_basic: 100, phone_premium: 100, phone_standard: 100, phone_regular: 100, nin_demo: 120, bvn_premium: 80, bvn_standard: 80, ipe: 500, validation: 500, personalization: 140, tin: 270, tin_by_nin: 270, tin_by_phone: 270, tin_by_cac: 270, tcc: 270, business_tax: 270, cac_basic: 230, cac_advance: 360, cac_premium: 1350, scuml: 180, voters_card: 720, drivers_license: 230, passport: 270, plate_number: 180, plate_advance: 230, vin_chassis: 230, bank_account: 90, bank_account_match: 140, bvn_bank_verify: 90, meter_address: 360};  // provider (API) prices in naira
+const COST = {nin_premium: 100, nin_standard: 100, nin_regular: 100, nin_vnin: 100, nin_basic: 100, phone_premium: 100, phone_standard: 100, phone_regular: 100, nin_demo: 120, bvn_premium: 80, bvn_standard: 80, bvn_retrieval: 550, ipe: 500, validation: 500, personalization: 140, tin: 270, tin_by_nin: 270, tin_by_phone: 270, tin_by_cac: 270, tcc: 270, business_tax: 270, cac_basic: 230, cac_advance: 360, cac_premium: 1350, scuml: 180, voters_card: 720, drivers_license: 230, passport: 270, plate_number: 180, plate_advance: 230, vin_chassis: 230, bank_account: 90, bank_account_match: 140, bvn_bank_verify: 90, meter_address: 360};  // provider (API) prices in naira
 const normPhone = p => { p = String(p || '').replace(/[\s\-()]/g, ''); if (/^\+234\d{10}$/.test(p)) p = '0' + p.slice(4); else if (/^234\d{10}$/.test(p)) p = '0' + p.slice(3); return /^0[789]\d{9}$/.test(p) ? p : null; };
 const px = k => q('SELECT price,price_ind,cost,active,agent_only FROM prices WHERE k=?', k);
 /* TWO PRICE LEVELS. "price" = the verified-agent price. "price_ind" = what an unverified individual pays.
@@ -476,6 +477,49 @@ app.post('/api/agent/apply', auth, limit('agent', 15, 60 * 60e3), express.json({
 }));
 
 /* ---------- run a service ---------- */
+/* ---------- BVN retrieval by phone number ----------
+   The provider answers at once in most cases. If nothing is found it refunds us, so we refund the customer too.
+   If the number was already retrieved in the last 30 days, or a request is already running, the provider tells us and we
+   fetch that answer from its free status endpoint, so the customer still gets a result. */
+async function runBvnRet(req, res, base, f, price) {
+  const phone = normPhone(f.phone);
+  if (!phone) { await refund(req.user.id, price); return res.json({ ok: false, msg: 'Enter a valid 11-digit Nigerian mobile number, like 08012345678.', bal: await bal(req.user.id) }); }
+  const slip = f.slip_type || 'none', fn = (f.first_name || '').trim(), ln = (f.last_name || '').trim();
+  const fail = async msg => { await refund(req.user.id, price); await log(req.user.id, base.label, -price, 'charged'); await log(req.user.id, base.label, price, 'refunded'); return res.json({ ok: false, msg: msg + ' You were not charged.', bal: await bal(req.user.id) }); };
+  if (!!fn !== !!ln) { await refund(req.user.id, price); return res.json({ ok: false, msg: 'Enter both the first name and the last name, or leave both empty.', bal: await bal(req.user.id) }); }
+  const body = { phone, ...(slip !== 'none' ? { slip_type: slip } : {}), ...(fn ? { first_name: fn, last_name: ln } : {}) };
+  let r = await vp(base.url, body), d = isObj(r.data) ? r.data : {};
+  const msg = String(r.message || '');
+  if (!r.success && (/last 30 days|already retrieved|already have a request|in progress/i.test(msg))) { // answer already exists or is on its way: read it from the free status endpoint
+    const s2 = await vp(base.status, { phone, ...(slip !== 'none' ? { slip_type: slip } : {}) });
+    if (s2 && s2.success && isObj(s2.data)) { r = s2; d = s2.data; }
+  }
+  const top = String(r.status || '').toLowerCase(), st = String(d.status || '').toLowerCase();
+  if (/insufficient/i.test(msg) || r.response_code === '04') { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); return await fail('This service is temporarily unavailable. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + msg.slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
+  if (r.success && d.bvn && st !== 'failed') {
+    const pdf = pdfOf(r), bvns = Array.isArray(d.bvns) && d.bvns.length > 1 ? d.bvns.join(', ') : null;
+    const data = prune({ first_name: d.first_name, last_name: d.last_name, phone: d.phone || phone, bvn: d.bvn, ...(bvns ? { all_bvns_found: bvns } : {}) });
+    await archive(req.user, base, { out: { phone } }, { success: true, status: 'success', data, pdf_base64: pdf || null }, 'success', price);
+    await log(req.user.id, base.label, -price, 'success');
+    const notice = slip !== 'none' && !pdf ? 'Your BVN was found. The slip could not be made just now. Open this result again from My Results in a few minutes, or contact support.' : undefined;
+    if (notice) await audit('system', 'slip_without_file', base.label + ' for ' + req.user.email);
+    return res.json({ ok: true, data, pdf, notice, bal: await bal(req.user.id) });
+  }
+  if (r.success && st === 'pending') { // rare: the answer is not ready yet. The money stays held and the customer tracks it under My Requests (free to check)
+    const ref = d.transaction_id || ''; 
+    if (!ref) { await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', phone + '|' + slip); await log(req.user.id, base.label, -price, 'submitted'); await audit('system', 'request_without_id', base.label + ' for ' + req.user.email + ': pending with no request id'); return res.json({ ok: true, submitted: true, msg: 'Request submitted and under review. Track it under My Requests.', bal: await bal(req.user.id) }); }
+    await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, String(ref), price, 'pending', phone + '|' + slip);
+    await log(req.user.id, base.label, -price, 'submitted');
+    return res.json({ ok: true, submitted: true, msg: 'Your request is still being processed. Track it under My Requests. Checking is free.', bal: await bal(req.user.id) });
+  }
+  const reason = d.reason || '';
+  if (reason === 'not_found' || /no bvn could be found/i.test(msg)) return await fail('No BVN was found for this phone number.');
+  if (reason === 'name_mismatch') return await fail('The names you entered do not match the record for this number.');
+  if (/paused|too many/i.test(msg)) return await fail('This service is busy right now. Please try again later.');
+  if (reason === 'unavailable' || /unavailable|temporar/i.test(msg) || top === 'error' || !r.success && !msg) return await fail('This service is temporarily unavailable. Please try again later.');
+  console.log(new Date().toISOString(), 'bvn_retrieval reply -> success:', r.success, '| status:', st || top, '| message:', msg.slice(0, 80));
+  return await fail(msg ? 'Could not complete this check.' : 'No reply from the provider.');
+}
 app.post('/api/run', auth, limit('run', 40, 60e3), wrap(async (req, res) => {
   const base = S[req.body.service]; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
@@ -488,6 +532,7 @@ app.post('/api/run', auth, limit('run', 40, 60e3), wrap(async (req, res) => {
   try {
     if (!(await charge(req.user.id, price))) return res.json({ ok: false, msg: 'Not enough balance. Fund your wallet first.', bal: await bal(req.user.id) });
     debited = true;
+    if (base.kind === 'bvnret') { settled = true; return await runBvnRet(req, res, base, v.out, price); }
     const r = await vp(base.url, base.kind === 'lookup' ? { service: base.key, ...v.out } : v.out);
     const st = r.status || 'error', good = okish(r), low = !good && (r.response_code === '04' || /insufficient/i.test(String(r.message || '')));
     if (!good) console.log(new Date().toISOString(), 'provider reply for', base.key, '-> status:', r.status, '| code:', r.response_code, '| message:', String(r.message || '').slice(0, 80), '| fields:', Object.keys(r).join(','));
@@ -529,6 +574,7 @@ async function checkReq(row, force) {
   if (VTU.isVtu(row.svc)) return VTU.check(row, force); // data, TV, electricity and exam-pin orders are checked with their own provider
   const sb = row.svc === 'ipe' ? { trackingID: row.input || row.ref }
     : row.svc === 'validation' ? (/^TKT/i.test(row.ref) ? { ticket_id: row.ref } : { transaction_id: row.ref })
+    : row.svc === 'bvn_retrieval' ? { transaction_id: row.ref, ...(String(row.input).split('|')[1] && String(row.input).split('|')[1] !== 'none' ? { slip_type: String(row.input).split('|')[1] } : {}) }
     : row.ref === row.input ? { tracking_id: row.ref } : { transaction_id: row.ref };
   if (Date.now() < providerBusyUntil) return { status: 'pending', msg: 'The provider is busy right now. Your request is safe. Check again in a few minutes.' };
   if (!force && checkedAgo(row) < COOLDOWN) return { status: 'pending', msg: 'Checked a moment ago and still processing. Results rarely change within minutes; check again shortly.' };
@@ -544,6 +590,7 @@ async function checkReq(row, force) {
   }
   if ((['completed', 'complete', 'success', 'successful', 'done'].includes(s) && (pdf || hasData)) || (!s && pdf)) { // completed only when a real result arrives
     const out = { data: prune(scrub(d || {})), photo: photoOf(r) || null, pdf: pdf || null };
+    if (row.svc === 'bvn_retrieval') out.data = prune({ phone: d && d.phone || String(row.input).split('|')[0], bvn: d && d.bvn, ...(d && Array.isArray(d.bvns) && d.bvns.length > 1 ? { all_bvns_found: d.bvns.join(', ') } : {}) });
     if ((await run("UPDATE reqs SET status='completed',result=? WHERE id=? AND status='pending'", JSON.stringify(out), row.id)).changes) {
       try { const u = (await q('SELECT id,email FROM users WHERE id=?', row.uid)) || { id: row.uid, email: '' }; await archive(u, { key: row.svc, label: row.label }, { out: {} }, { pdf_base64: pdf || null, ...r }, 'completed', row.price); } catch {}
     }

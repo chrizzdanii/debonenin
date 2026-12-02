@@ -241,6 +241,7 @@ customer: { title: 'For customers', sections: [
     '**NIN slips and NIN by phone:** get the NIN record and slip from the 11-digit NIN or from the phone number linked to it.',
     '**NIN by demographics:** find a NIN using first name, last name, date of birth (DD-MM-YYYY) and, if you want, gender.',
     '**BVN slips:** get a BVN record from an 11-digit BVN.',
+    '**BVN Retrieval by Phone:** type a phone number and get the BVN linked to it. Pick Premium or Full Details to also download the slip as a PDF. If no BVN is found, you are not charged.',
     '**Tax and TIN:** check a TIN, get a TIN with a NIN, phone or RC number, check a Tax Clearance Certificate or a business tax number.',
     '**CAC:** search a company or business name by RC or BN number. Choose the registration type: RC, BN, IT, LP or LLP. “With directors” and “Premium” give more detail. SCUML checks a SCUML number.',
     '**ID documents:** voter’s card (PVC), driver’s licence and international passport. You type the number and the other details asked.',
