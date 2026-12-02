@@ -46,8 +46,8 @@ window.VTU = (() => {
     box.append(card(x.data), h('p', { class: 'mut', style: 'font-size:12.5px;margin:-6px 20px 18px' }, 'Saved in ', h('a', { href: '#/results', style: 'color:var(--y);font-weight:700' }, 'My Results'), ' for 30 days.'));
   }
   const resultBox = (title, hint) => { const body = h('div'), res = h('div', { class: 'cd' }, h('div', { class: 'ch r' }, ic('check', 18), title), body); body.append(emptyBox('file', 'Your receipt will appear here', hint)); return { res, body }; };
-  const buy = async (btn, msg, body, rb) => { btn.disabled = true; msg.className = 'msg'; msg.textContent = ''; const x = await api('vtu/buy', body); btn.disabled = false; if (x.bal != null) setBal(x.bal);
-    if (!x.ok) { msg.textContent = x.msg || 'Something went wrong.'; return false; } show(rb.body, x); if (x.submitted) CF.pending = (CF.pending || 0) + 1; return true; };
+  const buy = async (btn, msg, body, rb) => { btn.disabled = true; msg.className = 'msg'; msg.textContent = ''; const pr = progressBox('Processing your order…', ['Confirming your payment…', 'Sending to the network…', 'Waiting for confirmation…', 'Preparing your receipt…']); const prev = [...rb.body.childNodes]; rb.body.replaceChildren(pr); const x = await api('vtu/buy', body); btn.disabled = false; if (x.bal != null) setBal(x.bal);
+    if (!x.ok) { pr.stop(); rb.body.replaceChildren(...prev); msg.textContent = x.msg || 'Something went wrong.'; return false; } await pr.finish(); show(rb.body, x); if (x.submitted) CF.pending = (CF.pending || 0) + 1; return true; };
   const planGrid = (plans, cur, pick) => h('div', { class: 'pgrid' }, plans.map(p => h('button', { type: 'button', class: 'plan' + (cur && cur.id === p.id ? ' on' : ''), on: { click: () => pick(p) } }, h('b', {}, p.name), p.validity ? h('small', {}, p.validity) : null, h('span', {}, N(p.price)))));
 
   /* ---------- Buy Data ---------- */

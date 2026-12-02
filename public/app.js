@@ -164,7 +164,7 @@ const setBal=n=>{ME.bal=n;paintBal()};
 const balTxt=()=>hideBal?'₦ ••••••':N(ME.bal);
 const paintBal=()=>document.querySelectorAll('.balv').forEach(e=>e.textContent=balTxt());
 const crumb=(...p)=>h('div',{class:'crumb'},p.map((x,i)=>[i?' / ':'',i===p.length-1?h('b',{},x[0]):h('a',{href:x[1]||'#/dashboard'},x[0])]));
-const titleRow=(icn,t,pill,...extra)=>h('div',{class:'trow'},h('div',{class:'tav'},ic(icn,18)),h('h1',{},t),pill?h('span',{class:'pill'},pill):null,h('div',{class:'sp'},extra));
+const titleRow=(icn,t,pill,...extra)=>h('div',{class:'trow'},h('div',{class:'tav'},ic(icn,18)),h('h1',{},t),pill?h('span',{class:'pill'},pill):null,h('div',{class:'sp'},extra,backBtn()));
 const emptyBox=(i,t,s)=>h('div',{class:'empty'},h('div',{class:'ci'},ic(i,36)),h('b',{},t),h('span',{},s));
 
 /* ===== router ===== */
@@ -214,6 +214,20 @@ function more(m){
   m.append(c);
 }
 
+/* ===== progress bar shown while a request is running, and back button ===== */
+function progressBox(title,steps){
+  steps=steps||['Connecting securely…','Contacting the provider…','Fetching the record…','Preparing your result…'];
+  const fill=h('i'),pct=h('b',{},'0%'),sub=h('span',{class:'mut'},steps[0]);
+  const el=h('div',{class:'prog',role:'status','aria-live':'polite'},h('div',{class:'pt'},title||'Please wait…'),h('div',{class:'pbar'},fill),h('div',{class:'prow'},sub,pct),h('p',{class:'mut pn'},'Please keep this page open. This usually takes a few seconds.'));
+  let v=0;const set=n=>{fill.style.width=n+'%';pct.textContent=Math.round(n)+'%'};
+  const t=setInterval(()=>{if(!el.isConnected&&v>0){clearInterval(t);return}v+=(94-v)*0.05;set(v);sub.textContent=steps[Math.min(steps.length-1,Math.floor(v/(94/steps.length)))]},250);
+  el.stop=()=>clearInterval(t);
+  el.finish=()=>new Promise(r=>{clearInterval(t);set(100);sub.textContent='Done';setTimeout(r,450)});
+  return el;
+}
+let NAVN=0;addEventListener('hashchange',()=>NAVN++);
+const backBtn=()=>h('button',{class:'btn out sm backb',type:'button',on:{click:()=>{if(NAVN>0)history.back();else location.hash='#/dashboard'}}},'← Back');
+
 /* ===== service page ===== */
 function fmtVal(v,lab){ // nested records are shown as tidy labelled lines, never as JSON
   if(v===null||v===undefined)return '';
@@ -255,10 +269,11 @@ function pageView(m,p){
   const go=h('button',{class:'btn w'},ic('search',17),async_?'Submit Request':'Verify Now');
   go.onclick=async()=>{go.disabled=true;msg.className='msg';msg.textContent='';
     const f={};Object.keys(inputs).forEach(k=>{const v=inputs[k].value.trim(),m=inputs[k].map;f[k]=m&&v in m?m[v]:v});
+    const pr=progressBox(async_?'Submitting your request…':'Verifying…');resBody.replaceChildren(pr);res.scrollIntoView({behavior:'smooth',block:'nearest'});
     const x=await api('run',{service:cur.key,f});go.disabled=false;
     if(x.bal!=null){setBal(x.bal)}
-    if(!x.ok){msg.textContent=x.msg||'Something went wrong.';return}
-    pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
+    if(!x.ok){pr.stop();emptyR();msg.textContent=x.msg||'Something went wrong.';return}
+    await pr.finish();pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
   const fc=h('div',{class:'cd'},h('div',{class:'ch'},ic('shield',18),p.t,h('span',{class:'pl2'},async_?'Agency Service':'Instant Verification')),
     h('div',{class:'cb'},h('p',{class:'d'},p.d),tier?[h('label',{class:'lbl'},'Slip type'),h('div',{class:'ig'},ic('tag',17),tier)]:null,nudgeBox,fields,
       h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin||ME.staff?'Provider price (no markup):':ME.agent?'Agent price:':'Service Fee:'),feeV),
@@ -269,7 +284,7 @@ function pageView(m,p){
 /* ===== wallet / deposit / transactions / requests / profile ===== */
 function wallet(m){
   const eye=h('button',{class:'btn out',on:{click:()=>{hideBal=!hideBal;paintBal();eye.lastChild.textContent=hideBal?'Show Balances':'Hide Balances'}}},ic('eye',16),h('span',{},hideBal?'Show Balances':'Hide Balances'));
-  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},eye,h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
+  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
   m.append(h('p',{class:'mut',style:'margin:-14px 0 22px'},'Manage your funds, spending and wallet history.'));
   const card=h('div',{class:'wc'},h('div',{style:'display:flex;align-items:center;gap:12px'},h('div',{class:'chipc'}),h('span',{class:'badge y'},CF.paystack?'PAYSTACK READY':'PAYMENTS OFF')),
     h('div',{class:'hl'},'TOTAL AVAILABLE FUNDS'),h('div',{class:'big'},h('span',{class:'balv'},balTxt())),

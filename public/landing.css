@@ -79,7 +79,7 @@ h1,h2,h3,.brand b{font-family:"Bricolage Grotesque",Figtree,system-ui,sans-serif
 noscript+*{}.no-js .r{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.r{opacity:1;transform:none}}
 @media (max-width:960px){.hg,.ag,.cmp,.two,.steps,.trio{grid-template-columns:1fr}.bento,.bento.four{grid-template-columns:1fr 1fr}.bc:first-child{grid-column:span 2}.fg{grid-template-columns:1fr 1fr}.vis{height:320px}
- .burger{display:grid}#menu{position:absolute;top:68px;left:0;right:0;background:var(--bg);border-bottom:1px solid var(--line);flex-direction:column;padding:10px 20px 16px;display:none}#menu.open{display:flex}.lnk{display:none}.hero{padding:56px 0 64px}.sec{padding:68px 0}}
+ .burger{display:grid}#menu{position:absolute;top:68px;left:0;right:0;background:var(--bg);border-bottom:1px solid var(--line);flex-direction:column;padding:10px 20px 16px;display:none}#menu.open{display:flex}.lnk{display:inline-flex;align-items:center;padding:8px 14px;border:1.5px solid var(--line);border-radius:10px;font-size:14px}.hero{padding:56px 0 64px}.sec{padding:68px 0}}
 @media (max-width:560px){.bento,.bento.four,.fg{grid-template-columns:1fr}.bc:first-child{grid-column:auto}.tiles{grid-template-columns:1fr}.f2{left:0}}
 .bento:not(.four) .bc:last-child{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:22px}
 .bento:not(.four) .bc:last-child .bi{grid-row:span 2}.bento:not(.four) .bc:last-child h3{align-self:end}.bento:not(.four) .bc:last-child p{align-self:start}.bento:not(.four) .bc:last-child .go{grid-row:span 2;grid-column:3}
@@ -92,7 +92,9 @@ img,svg,video{max-width:100%}
 a,button,.btn,.ico{touch-action:manipulation}
 @media (max-width:400px){
   .nav-r{gap:6px}.nav-r .btn.sm{padding:8px 11px;font-size:13px}.nav-r .btn.sm svg{display:none}
-  .brand small{display:none}.ico{width:42px;height:42px}
+  .brand small{display:none}.ico{width:40px;height:40px}.lnk{padding:7px 10px;font-size:13px}.nav-in{gap:8px}.brand b{font-size:17px}.brand img{width:32px;height:32px}
+}
+@media (max-width:480px){#theme{display:none}
 }
 @media (max-width:900px){
   .nav{padding-top:env(safe-area-inset-top)}

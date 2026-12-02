@@ -329,3 +329,11 @@ a,button,.btn,.tile,[role=button],label,select,summary{touch-action:manipulation
 /* plain number boxes (for example "Valid for days") match the other fields */
 input[type=number]:not(.ig input){height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card2);color:var(--txt);font:inherit}
 input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offset:1px}
+
+/* progress bar while a request runs, and back button */
+.prog{padding:34px 22px;text-align:center}.prog .pt{font-weight:800;font-size:16px;margin-bottom:16px}
+.pbar{height:12px;border-radius:999px;background:var(--yt);overflow:hidden;border:1px solid var(--line)}
+.pbar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--y),var(--y2));transition:width .3s ease;background-size:200% 100%;animation:pbs 1.2s linear infinite}
+@keyframes pbs{0%{background-position:0 0}100%{background-position:-200% 0}}
+.prog .prow{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px}.prog .prow b{color:var(--y)}.prog .pn{font-size:12px;margin-top:14px}
+.backb{white-space:nowrap}
