@@ -159,8 +159,9 @@ module.exports = function mountPro(ctx) {
     if (!mail.ready()) return res.json({ ok: false, msg: 'Email is not switched on yet.' });
     if ((await q('SELECT email_verified v FROM users WHERE id=?', req.user.id)).v) return res.json({ ok: true, msg: 'Your email is already confirmed.' });
     const t = await makeToken(req.user.id, 'verify', 3 * 24 * 60), m = mail.layout({ title: 'Confirm your email', intro: 'Tap the button to confirm this email address for your DEBONE Digital Hub account.', button: { label: 'Confirm my email', url: site(req) + '/app.html?verify=' + t }, note: 'The link works for 3 days.' });
-    const r = await soon(mail.send({ to: req.user.email, subject: 'Confirm your DEBONE email', html: m.html, text: m.text }));
-    res.json(r.ok ? { ok: true, msg: 'Sent. Check your inbox and spam folder.' } : { ok: false, msg: 'We could not send the email right now. Please try again in a few minutes.' });
+    const r = await mail.send({ to: req.user.email, subject: 'Confirm your DEBONE email', html: m.html, text: m.text }); // the customer asked for it, so wait for the real answer
+    const why = isAdmin(req.user.email) && r.err ? ' Reason: ' + r.err + ' ' + Mailer.hint(r.err) : '';
+    res.json(r.ok ? { ok: true, msg: 'Sent. Check your inbox and spam folder.' } : { ok: false, msg: 'We could not send the email right now. Please try again in a few minutes.' + why });
   }));
 
   /* ---------- notifications ---------- */
@@ -299,7 +300,7 @@ module.exports = function mountPro(ctx) {
     if (!mail.ready()) return res.json({ ok: false, msg: 'No email service is set up yet. Add BREVO_API_KEY (or RESEND_API_KEY) and MAIL_FROM in Vercel, then redeploy.' });
     const m = mail.layout({ title: 'Email is working', intro: 'This is a test email from your DEBONE Digital Hub admin page.', lines: ['Receipts, reset links and notices will reach your customers the same way.'] });
     const r = await mail.send({ to: req.user.email, subject: 'DEBONE test email', html: m.html, text: m.text });
-    res.json(r.ok ? { ok: true, msg: 'Sent to ' + req.user.email + '. Check your inbox and spam folder.' } : { ok: false, msg: 'The email service refused it: ' + (r.err || 'unknown reason') });
+    res.json(r.ok ? { ok: true, msg: 'Sent to ' + req.user.email + '. Check your inbox and spam folder.' } : { ok: false, msg: 'The email service refused it: ' + (r.err || 'unknown reason') + ' ' + Mailer.hint(r.err || '') });
   }));
   app.post('/api/admin/backup', adm, limit('backup', 4, 60 * 60e3), wrap(async (req, res) => {
     const ok = await ready(), cap = 'LIMIT 200000';
