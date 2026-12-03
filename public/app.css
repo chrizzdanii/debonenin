@@ -355,3 +355,10 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 .rstp.done i{background:var(--ok,#0f9d6b);border-color:var(--ok,#0f9d6b);color:#fff}
 .rsline{flex:1;height:2px;background:var(--line);border-radius:2px}
 @media (max-width:900px){.auth.reg .l h1,.auth.reg .l .pill{display:none}}
+
+/* desktop: keep the left banner fixed in view while the long sign-up form scrolls */
+@media (min-width:901px){
+  .auth .l{position:sticky;top:0;align-self:start;height:100vh;height:100dvh;overflow:hidden}
+  .auth .r{align-self:start;min-height:100vh;min-height:100dvh}
+}
+@media (min-width:901px) and (max-height:720px){.auth .l{gap:12px;padding-top:28px;padding-bottom:28px}.auth .l .fcard{display:none}.auth h1{font-size:36px}}
