@@ -16,7 +16,7 @@ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'
 tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
 check:'<path d="M5 12l4 4 10-10"/>',circle:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-5"/>',
 bank:'<path d="M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18"/>',
-idcard:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c0-2 6-2 6 0M14 10h4M14 14h4"/>',
+pin:'<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',idcard:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c0-2 6-2 6 0M14 10h4M14 14h4"/>',
 user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
 users:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5 7-5s7 1.5 7 5M16 5a3.5 3.5 0 0 1 0 7M22 20c0-3-2-4.5-4-5"/>',
 car:'<path d="M4 16v-4l2-5h12l2 5v4zM4 16v2M20 16v2M4 12h16"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
@@ -79,18 +79,42 @@ async function authView(){
   const eye=h('button',{type:'button','aria-label':'Show or hide password',on:{click:()=>{pass.type=pass.type==='password'?'text':'password'}}},ic('eye'));
   const msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn w'},'Sign in to account'),title=h('h2',{},'Welcome back'),sub=h('p',{class:'mut'},'Enter your credentials to securely access your account dashboard.');
   const phone=h('input',{type:'tel',placeholder:'08012345678',autocomplete:'tel',inputmode:'numeric',maxlength:16}),invite=h('input',{placeholder:'DV-XXXXXXXX',autocomplete:'off',maxlength:20}),trap=h('input',{name:'website',tabindex:'-1',autocomplete:'off','aria-hidden':'true',style:'position:absolute;left:-9999px;opacity:0;height:0;width:0'});
+  /* account type: customer or agent. Agents give their business details and ID right here, and are approved by hand. */
+  let acct='customer',agFile=null,agName='';
+  const bz=h('input',{placeholder:'e.g. Chidi Digital Centre',autocomplete:'organization',maxlength:80}),adr=h('input',{placeholder:'Street, town',autocomplete:'street-address',maxlength:160}),reg_no=h('input',{placeholder:'Optional',autocomplete:'off',maxlength:40});
+  const stSel=h('select',{},h('option',{value:''},'Choose your state'),(pub.states||[]).map(x=>h('option',{value:x},x)));
+  const idIn=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf'}),idNote=h('p',{class:'mut',style:'font-size:12.5px;margin-top:6px'},'');
+  idIn.onchange=()=>{agFile=null;agName='';idNote.textContent='';const x=idIn.files[0];if(!x)return;if(x.size>2.5*1024*1024){idNote.textContent='That file is larger than 2.5 MB. Choose a smaller photo or PDF.';idIn.value='';return}agName=x.name;const fr=new FileReader();fr.onload=()=>{agFile=fr.result;idNote.textContent='Selected: '+x.name};fr.readAsDataURL(x)};
+  const agAgree=h('input',{type:'checkbox'});
+  const agS=h('div',{class:'hide agS'},
+    h('div',{class:'areq'},h('b',{},'What you need to register as an agent'),h('ul',{},h('li',{},'A clear ID: NIN slip, voter’s card, driver’s licence, international passport or agent licence (JPG, PNG, WebP or PDF, up to 2.5 MB)'),h('li',{},'Your business or shop name and address, and your state'),h('li',{},'An active phone number (the mobile number above)'),h('li',{},'Optional: your agent licence or CAC number')),h('p',{},'We check every application by hand, usually within 24 hours. Until you are approved you can use every service at the customer price. Agent prices apply automatically once approved.')),
+    h('label',{class:'lbl'},'Business or shop name *'),h('div',{class:'ig'},ic('brief',17),bz),
+    h('label',{class:'lbl'},'Business address *'),h('div',{class:'ig'},ic('building',17),adr),
+    h('label',{class:'lbl'},'State *'),h('div',{class:'ig'},ic('pin',17),stSel),
+    h('label',{class:'lbl'},'Agent licence or CAC number'),h('div',{class:'ig'},ic('file',17),reg_no),
+    h('label',{class:'lbl'},'Valid ID document *'),h('div',{class:'ig'},ic('idcard',17),idIn),idNote,
+    h('label',{style:'display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--mut);margin-top:14px'},agAgree,h('span',{},'I confirm the details and ID I provide are genuine and belong to me. I understand an agent account can be removed if they are false, and that my ID is seen only by the administrator.')));
+  const updBtn=()=>{go.textContent=!reg?'Sign in to account':agOk?'Create agent account':acct==='agent'?'Submit and create agent account':'Create account'};
+  const mkType=(k,ico,t,d)=>{const b=h('button',{type:'button',class:'atype'+(k==='customer'?' on':''),'aria-pressed':String(k==='customer')},ic(ico,22),h('b',{},t),h('span',{},d));b.onclick=()=>setType(k);return b};
+  const tC=mkType('customer','user','Customer','Verify for yourself at standard prices.'),tA=mkType('agent','badge','Agent','Serve your own clients at lower prices. Needs approval.');
+  const setType=k=>{acct=k;tC.classList.toggle('on',k==='customer');tA.classList.toggle('on',k==='agent');tC.setAttribute('aria-pressed',String(k==='customer'));tA.setAttribute('aria-pressed',String(k==='agent'));agS.classList.toggle('hide',k!=='agent');updBtn();msg.textContent=''};
+  const typeW=h('div',{},h('label',{class:'lbl'},'I am registering as'),h('div',{class:'atypes',role:'group','aria-label':'Account type'},tC,tA));
   const nmW=h('div',{class:'hide'},h('label',{class:'lbl'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Mobile number'),h('div',{class:'ig'},ic('phone'),phone),pub.regMode==='invite'&&!AGT?[h('label',{class:'lbl'},'Invite code'),h('div',{class:'ig'},ic('badge'),invite),h('p',{class:'mut',style:'font-size:12px;margin-top:6px'},'Registration is by invitation. Ask us for a code.')]:null,trap);
+  const acW=h('div',{class:'hide'},typeW,agS);
   const agree=h('input',{type:'checkbox'});
   const agW=h('label',{class:'hide',style:'display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--mut);margin-top:14px'},agree,h('span',{},'I agree to the ',h('a',{href:'#',style:'color:var(--y)',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),' and will only verify details with the owner’s consent.'));
   const sw=h('a',{href:'#',style:'color:var(--y);font-weight:700'},'Create one now'),q=h('span',{class:'mut'},"Don't have an account? ");
   if(pub.regMode==='closed'){sw.classList.add('hide');q.textContent='New registrations are closed right now. Please contact support.'}
-  sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';title.textContent=reg?'Create account':'Welcome back';go.textContent=reg?'Create account':'Sign in to account';q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent=''};
-  if(/[?&]signup/.test(location.search)&&pub.regMode!=='closed')sw.onclick({preventDefault(){}});
+  sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);acW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';title.textContent=reg?'Create account':'Welcome back';updBtn();q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent=''};
+  if(/[?&](signup|type=agent)/.test(location.search)&&pub.regMode!=='closed'){sw.onclick({preventDefault(){}});if(/[?&]type=agent/.test(location.search))setType('agent')}
   if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
-    if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';go.textContent='Create agent account'}
+    if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';go.textContent='Create agent account';typeW.classList.add('hide');agS.classList.add('hide');acct='customer'}
     else{agNote.textContent=lk.msg;agNote.classList.remove('hide')}}
   const code=h('input',{placeholder:'123456',inputmode:'numeric',autocomplete:'one-time-code',maxlength:7}),codeW=h('div',{class:'hide'},h('label',{class:'lbl'},'Authenticator code'),h('div',{class:'ig'},ic('shield'),code));
-  const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value});go.disabled=false;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot()}else{if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
+  const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}
+    const isAg=reg&&acct==='agent'&&!agOk;
+    if(isAg){const e=bz.value.trim().length<2?'Enter your business or shop name.':adr.value.trim().length<5?'Enter your business address.':!stSel.value?'Choose your state.':!agFile?(idIn.files[0]?'Your ID is still loading. Wait a moment and try again.':'Upload a clear photo or PDF of a valid ID.'):!agAgree.checked?'Please confirm that your agent details and ID are genuine.':'';if(e){msg.textContent=e;return}}
+    go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value,...(isAg?{accountType:'agent',business:bz.value,address:adr.value,state:stSel.value,regno:reg_no.value,dataUrl:agFile,docName:agName,agentAgree:agAgree.checked}:{})});go.disabled=false;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot();if(r.agentPending)setTimeout(()=>toast('Account created. Your agent application is under review.'),700)}else{if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
   go.onclick=submit;pass.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});code.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
   const fc=(i,t,d)=>h('div',{class:'fcard'},ic(i,20),h('div',{},h('b',{},t),h('span',{},d)));
   root.replaceChildren(h('div',{class:'auth'},
@@ -101,7 +125,7 @@ async function authView(){
       h('small',{class:'mut'},'© 2026 DEBONE PHOTOS. All rights reserved.')),
     h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),title,sub,agNote,nmW,
       h('label',{class:'lbl'},'Email address'),h('div',{class:'ig'},ic('mail'),email),
-      h('label',{class:'lbl'},'Password'),h('div',{class:'ig'},ic('lock'),pass,eye),agW,codeW,msg,go,
+      h('label',{class:'lbl'},'Password'),h('div',{class:'ig'},ic('lock'),pass,eye),acW,agW,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
       h('p',{style:'text-align:center;margin-top:10px;font-size:12.5px'},h('a',{href:'#',class:'mut',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),pub.whatsapp?[' · ',h('a',{class:'mut',href:'https://wa.me/'+pub.whatsapp,target:'_blank',rel:'noopener'},'Forgot password? Contact support')]:null)))));
 }
@@ -656,7 +680,7 @@ async function agentPage(m){
   const sel=h('select',{},h('option',{value:''},'Choose your state'),r.states.map(x=>h('option',{value:x},x))),file=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf'}),msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn w'},'Submit application');
   let data=null,name='';file.onchange=()=>{msg.textContent='';data=null;const x=file.files[0];if(!x)return;if(x.size>2.5*1024*1024){msg.textContent='That file is larger than 2.5 MB. Choose a smaller photo or PDF.';file.value='';return}name=x.name;const fr=new FileReader();fr.onload=()=>{data=fr.result};fr.readAsDataURL(x)};
   go.onclick=async()=>{go.disabled=true;msg.textContent='';const x=await api('agent/apply',{business:bn.value,phone:ph.value,address:ad.value,state:sel.value,regno:rg.value,dataUrl:data,name});go.disabled=false;if(x.ok){toast('Application submitted');render()}else msg.textContent=x.msg};
-  c.append(h('p',{class:'mut',style:'margin-bottom:6px'},'Tell us about your business and upload a valid ID. We review every application by hand. Your documents are seen only by our administrator.'),bnL,bnW,phL,phW,adL,adW,h('label',{class:'lbl'},'State *'),h('div',{class:'ig'},ic('globe',17),sel),rgL,rgW,
+  c.append(h('p',{class:'mut',style:'margin-bottom:6px'},'Tell us about your business and upload a valid ID. We review every application by hand. Your documents are seen only by our administrator.'),bnL,bnW,phL,phW,adL,adW,h('label',{class:'lbl'},'State *'),h('div',{class:'ig'},ic('pin',17),sel),rgL,rgW,
     h('label',{class:'lbl'},'ID document *'),h('p',{class:'mut',style:'font-size:12.5px;margin:-4px 0 8px'},'NIN slip, voter’s card, driver’s licence, international passport or agent licence. Photo (JPG, PNG, WebP) or PDF, up to 2.5 MB. Make sure it is clear and readable.'),h('div',{class:'ig'},ic('idcard',17),file),msg,go);
 }
 async function agentLinksCard(m){

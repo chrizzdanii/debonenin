@@ -337,3 +337,12 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 @keyframes pbs{0%{background-position:0 0}100%{background-position:-200% 0}}
 .prog .prow{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px}.prog .prow b{color:var(--y)}.prog .pn{font-size:12px;margin-top:14px}
 .backb{white-space:nowrap}
+
+/* account type choice and agent sign-up */
+.atypes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
+.atype{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px;border:1.5px solid var(--line);border-radius:14px;background:var(--card,#fff);color:inherit;cursor:pointer;font:inherit}
+.atype b{font-size:15px}.atype span{font-size:12px;color:var(--mut);line-height:1.35}.atype svg{color:var(--y)}
+.atype.on{border-color:var(--y);background:var(--yt);box-shadow:0 0 0 3px rgba(98,33,194,.12)}
+.areq{margin:10px 0 4px;padding:14px;border-radius:14px;border:1px dashed var(--y);background:var(--yt);font-size:13px}
+.areq ul{margin:8px 0 8px 18px;padding:0;display:grid;gap:4px}.areq p{margin:0;color:var(--mut)}
+@media (max-width:360px){.atypes{grid-template-columns:1fr}}

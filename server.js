@@ -312,7 +312,7 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
-app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos are parsed later, only for logged-in users
+app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos are parsed later, only for logged-in users
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
@@ -333,7 +333,7 @@ async function linkState(tok) { // 'ok' | 'used' | 'expired' | 'revoked' | 'inva
 }
 const LINK_MSG = { used: 'This registration link has already been used. Each link works for one person only. Please ask for a new link.', expired: 'This registration link has expired. Please ask for a new link.', revoked: 'This registration link was cancelled. Please ask for a new link.', invalid: 'This registration link is not valid. Please check that you copied all of it, or ask for a new link.' };
 app.post('/api/agentlink/check', limit('alchk', 40, 10 * 60e3), wrap(async (req, res) => { const st = await linkState(linkTok(req.body.token)); res.json({ ok: true, valid: st === 'ok', msg: st === 'ok' ? '' : LINK_MSG[st] }); }));
-app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => {
+app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   if (req.body.website) return res.json({ ok: false, msg: 'Could not create the account.' }); // hidden trap field: only bots fill it in
   const c = await cfgAll(), mode = c.reg_mode || 'open', ltok = linkTok(req.body.agentToken);
   if (ltok) { const st = await linkState(ltok); if (st !== 'ok') return res.json({ ok: false, msg: LINK_MSG[st] }); } // never quietly register someone as a normal customer when they came from an agent link
@@ -344,6 +344,12 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => 
   if (pass.length < 8 || pass.length > 100) return res.json({ ok: false, msg: 'Password must be 8 to 100 characters.' });
   if (!phone) return res.json({ ok: false, msg: 'Enter a valid Nigerian mobile number, for example 08012345678.' });
   if (!req.body.agree) return res.json({ ok: false, msg: 'Please accept the Terms & Privacy to continue.' });
+  const wantsAgent = req.body.accountType === 'agent' && !ltok && !isAdmin(email); // someone holding an agent link is already approved, and the admin needs no application
+  let ap = null;
+  if (wantsAgent) { // every agent requirement is checked BEFORE the account exists, so a half-finished agent sign-up never leaves a stray account
+    if (!req.body.agentAgree) return res.json({ ok: false, msg: 'Please confirm that your agent details and ID are genuine.' });
+    ap = parseAgentApp({ ...req.body, name: req.body.docName }, phone); if (ap.err) return res.json({ ok: false, msg: ap.err });
+  }
   const needInvite = !bypass && mode === 'invite';
   if (needInvite && !invite) return res.json({ ok: false, msg: 'You need an invite code from us to register. Please contact support to get one.' });
   if (await q('SELECT 1 x FROM users WHERE email=?', email)) return res.json({ ok: false, msg: 'That email already has an account.' });
@@ -353,6 +359,11 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => 
     id = await tx(async X => {
       const r = await X.run('INSERT INTO users(name,email,pass,phone,agreed_at,created) VALUES(?,?,?,?,now(),now()) RETURNING id', String(req.body.name || '').trim().slice(0, 80), email, hash, phone);
       if (needInvite) { const u = await X.run('UPDATE invites SET used_by=?,used_at=now() WHERE code=? AND used_by IS NULL AND (expires_at IS NULL OR expires_at > now())', r.rows[0].id, invite); if (!u.changes) throw Object.assign(new Error('invite'), { bad: true }); } // a code works once
+      if (ap) {
+        await X.run('INSERT INTO agent_apps(uid,business,phone,address,state,regno,doc,doc_name,doc_mime,doc_hash,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)', r.rows[0].id, ap.business, ap.phone, ap.address, ap.state, ap.regno, ap.buf, ap.name, ap.mime, ap.hash, 'pending');
+        await X.run("UPDATE users SET agent_status='pending' WHERE id=?", r.rows[0].id);
+        await X.run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', 'system', 'agent_application', (email + ': ' + ap.business + ' (applied at sign-up)').slice(0, 300));
+      }
       if (ltok) { // the link is used up in the SAME step that creates the account: two people can never share one link
         const u = await X.run("UPDATE agent_links SET used_by=?,used_at=now() WHERE token=? AND used_by IS NULL AND used_at IS NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())", r.rows[0].id, ltok); if (!u.changes) throw Object.assign(new Error('link'), { badLink: true });
         await X.run("UPDATE users SET agent_status='approved' WHERE id=?", r.rows[0].id);
@@ -366,7 +377,7 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), wrap(async (req, res) => 
     if (e.code === '23505') return res.json({ ok: false, msg: /phone/.test(String(e.constraint || e.detail)) ? 'That phone number is already registered.' : 'That email already has an account.' });
     throw e;
   }
-  await regen(req); req.session.uid = id; res.json({ ok: true });
+  await regen(req); req.session.uid = id; res.json({ ok: true, agentPending: !!ap });
 }));
 const DUMMY = bcrypt.hashSync('x', 10);
 app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
@@ -388,7 +399,7 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => req.session.destroy(() => res.clearCookie('dv.sid').json({ ok: true })));
-app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open' }); }));
+app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', states: STATES }); }));
 const bankAccounts = c => [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })).filter(b => b.bank && b.number);
 app.post('/api/me', auth, wrap(async (req, res) => {
   const [rows, t, pend, c] = await Promise.all([all('SELECT k,price,price_ind,cost,active,agent_only FROM prices'),
@@ -454,25 +465,30 @@ app.post('/api/agent/status', auth, wrap(async (req, res) => {
   res.json({ ok: true, status: req.user.admin || req.user.staff ? 'approved' : req.user.agent_status, app: agentView(a), states: STATES, phone: req.user.phone || '' });
 }));
 const AGENT_DOC_MAX = 2.5 * 1024 * 1024;
+/* One set of rules for agent applications, used by the sign-up form and by the Agent Verification page. */
+function parseAgentApp(b, phone) {
+  const business = String(b.business || '').trim(), address = String(b.address || '').trim(), state = String(b.state || ''), regno = String(b.regno || '').trim().slice(0, 40);
+  if (business.length < 2 || business.length > 80) return { err: 'Enter your business or shop name.' };
+  if (!phone) return { err: 'Enter a valid Nigerian mobile number we can reach you on.' };
+  if (address.length < 5 || address.length > 160) return { err: 'Enter your business address.' };
+  if (!STATES.includes(state)) return { err: 'Choose your state.' };
+  const m = /^data:(image\/jpeg|image\/png|image\/webp|application\/pdf);base64,([A-Za-z0-9+\/=]+)$/.exec(String(b.dataUrl || ''));
+  if (!m) return { err: 'Upload a clear photo (JPG, PNG or WebP) or PDF of a valid ID: NIN slip, voter’s card, driver’s licence, passport or your agent licence.' };
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > AGENT_DOC_MAX) return { err: 'The document is larger than 2.5 MB. Please upload a smaller photo or PDF.' };
+  if (buf.length < 200 || !MAGIC[m[1]](buf)) return { err: 'That file is not a valid image or PDF.' };
+  return { business, address, state, regno, phone, buf, mime: m[1], name: String(b.name || 'document').replace(/[^\w.\- ]/g, '').slice(0, 80) || 'document', hash: crypto.createHash('sha256').update(buf).digest('hex') };
+}
 app.post('/api/agent/apply', auth, limit('agent', 15, 60 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   if (req.user.agent) return res.json({ ok: false, msg: 'Your account is already a verified agent.' });
   if (req.user.staff) return res.json({ ok: false, msg: 'Staff accounts do not need to apply.' });
   if (req.user.agent_status === 'pending') return res.json({ ok: false, msg: 'Your application is already waiting for review.' });
-  const business = String(req.body.business || '').trim(), address = String(req.body.address || '').trim(), state = String(req.body.state || ''), regno = String(req.body.regno || '').trim().slice(0, 40), phone = normPhone(req.body.phone);
-  if (business.length < 2 || business.length > 80) return res.json({ ok: false, msg: 'Enter your business or shop name.' });
-  if (!phone) return res.json({ ok: false, msg: 'Enter a valid Nigerian mobile number we can reach you on.' });
-  if (address.length < 5 || address.length > 160) return res.json({ ok: false, msg: 'Enter your business address.' });
-  if (!STATES.includes(state)) return res.json({ ok: false, msg: 'Choose your state.' });
-  const m = /^data:(image\/jpeg|image\/png|image\/webp|application\/pdf);base64,([A-Za-z0-9+\/=]+)$/.exec(String(req.body.dataUrl || ''));
-  if (!m) return res.json({ ok: false, msg: 'Upload a clear photo (JPG, PNG or WebP) or PDF of a valid ID: NIN slip, voter’s card, driver’s licence, passport or your agent licence.' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > AGENT_DOC_MAX) return res.json({ ok: false, msg: 'The document is larger than 2.5 MB. Please upload a smaller photo or PDF.' });
-  if (buf.length < 200 || !MAGIC[m[1]](buf)) return res.json({ ok: false, msg: 'That file is not a valid image or PDF.' });
+  const ap = parseAgentApp(req.body, normPhone(req.body.phone)); if (ap.err) return res.json({ ok: false, msg: ap.err });
   await tx(async X => {
-    await X.run('INSERT INTO agent_apps(uid,business,phone,address,state,regno,doc,doc_name,doc_mime,doc_hash,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)', req.user.id, business, phone, address, state, regno, buf, String(req.body.name || 'document').replace(/[^\w.\- ]/g, '').slice(0, 80) || 'document', m[1], crypto.createHash('sha256').update(buf).digest('hex'), 'pending');
+    await X.run('INSERT INTO agent_apps(uid,business,phone,address,state,regno,doc,doc_name,doc_mime,doc_hash,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)', req.user.id, ap.business, ap.phone, ap.address, ap.state, ap.regno, ap.buf, ap.name, ap.mime, ap.hash, 'pending');
     await X.run("UPDATE users SET agent_status='pending' WHERE id=?", req.user.id);
   });
-  await audit('system', 'agent_application', req.user.email + ': ' + business);
+  await audit('system', 'agent_application', req.user.email + ': ' + ap.business);
   res.json({ ok: true, status: 'pending' });
 }));
 
