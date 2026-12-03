@@ -47,6 +47,26 @@
     {
       "source": "/vehicle-and-id-verification",
       "destination": "/vehicle-and-id-verification.html"
+    },
+    {
+      "source": "/guides",
+      "destination": "/guides.html"
+    },
+    {
+      "source": "/how-to-verify-nin-with-phone-number",
+      "destination": "/how-to-verify-nin-with-phone-number.html"
+    },
+    {
+      "source": "/nin-slip-types-explained",
+      "destination": "/nin-slip-types-explained.html"
+    },
+    {
+      "source": "/what-is-ipe-clearance",
+      "destination": "/what-is-ipe-clearance.html"
+    },
+    {
+      "source": "/how-to-check-bvn",
+      "destination": "/how-to-check-bvn.html"
     }
   ],
   "headers": [

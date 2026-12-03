@@ -101,3 +101,5 @@ a,button,.btn,.ico{touch-action:manipulation}
   .wrap,.narrow{margin-left:max(20px,env(safe-area-inset-left));margin-right:max(20px,env(safe-area-inset-right))}
   footer{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 }
+
+.prose h2{font-size:26px;margin:32px 0 12px}.prose p,.prose li{color:var(--mut);line-height:1.7;margin:0 0 12px}.prose ol,.prose ul{padding-left:22px;margin:0 0 16px}.prose li{display:list-item;padding:2px 0}.prose a,.relg a{text-decoration:underline}.relg{padding:0}
