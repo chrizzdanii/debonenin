@@ -1,3 +1,31 @@
+# v13 update (professional features) - READ THIS FIRST
+
+New: forgot password by email, email confirmation and notices, in-app notifications (bell), support tickets, receipts and statements, refer and earn, two-step login for everyone, download / delete my account, announcements and maintenance mode, error alerts by email, a System page with a health check, and a data backup download. Everything is built into the same site: no new service has to be paid for except email (free plan is enough).
+
+**1. Database (once).** In Supabase open SQL Editor, paste the whole of `supabase/4-pro-features.sql` and press Run. It is safe to run twice and never deletes anything. Until you run it the site works as before and the new features say "being set up".
+
+**2. Email (so reset links, receipts and notices can be sent).** Free option that needs no domain:
+1. Create a free account at brevo.com.
+2. In Brevo go to Senders, Domains and add your own email address as a sender, then open the confirmation email Brevo sends you.
+3. In Brevo go to SMTP & API, API keys, create a key and copy it.
+4. In Vercel, Settings, Environment Variables add: `BREVO_API_KEY` = the key, and `MAIL_FROM` = `DEBONE Digital Hub <the-sender-email-you-confirmed>`. Redeploy.
+5. Sign in as admin, open **System & Backup** and press **Send me a test email**.
+(You may use Resend instead: set `RESEND_API_KEY` and a `MAIL_FROM` on a domain you verified there.) Also make sure `BASE_URL` is your real https address, because reset and confirmation links are built from it. If no email key is set, the site simply does not send email and the sign-in page keeps the old "Contact support" line.
+
+**3. Copy the changed files to GitHub** (the whole project folder works too): `server.js`, `easyaccess.js`, `pro.js` (new), `mailer.js` (new), `public/app.js`, `public/pro.js` (new), `public/app.css`, `public/app.html`, `public/404.html` (new), `public/guide-qa.js`, `supabase/4-pro-features.sql` (new), `tests/`.
+
+**4. After deploying, check Admin -> System & Backup.** Every line should say Ready. Each "Fix" line tells you which setting to add in Vercel.
+
+**Good to know**
+- **Maintenance mode** (Admin -> Announcements): customers cannot place paid orders, funding and viewing stay open, and you can still test. Switch it off when done.
+- **Referral bonus** is OFF (0) until you set an amount in Admin -> Announcements. It is paid once, after the invited person completes their first paid order.
+- **Backups:** Admin -> System & Backup -> Download full backup gives a private JSON file (no passwords, no ID documents). Also keep Supabase backups on (Project Settings, Database, Backups). Download a backup before any big change.
+- **Two-step login** is now available to every user (Security & Account). If a customer loses their phone, in the SQL Editor run: `update users set totp_on=0, totp_secret=null where email='THEIR_EMAIL';`
+- **Deleting an account** keeps wallet and payment records but removes name, email, phone, saved results and ID documents. The email address can then be used again.
+- **Error alerts:** if something breaks you receive at most one email every 15 minutes, and the last errors are listed on the System page.
+
+---
+
 # v12 update (balanced agent prices)
 Agent prices rebalanced: IPE clearance N1,500 -> N1,100, NIN validation N800 -> N900, BVN + bank match N250 -> N200. Only prices still at the old default move (once); customer prices follow if automatic. Anything you typed in Admin -> Set Prices is untouched.
 

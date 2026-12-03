@@ -42,8 +42,8 @@ test('changing a password signs out the other devices', async () => {
   assert.equal((await call('ann', 'profile', { current: 'secret123', pass: 'newsecret456' })).ok, true);
   assert.equal((await call('ann2', 'me')).status, 401); assert.equal((await call('ann', 'me')).status, 200);
 });
-test('admin two-step login: needs a code, rejects wrong and reused codes', async () => {
-  assert.equal((await call('ann', '2fa/setup')).status, 403); // customers cannot use it
+test('two-step login: needs a code, rejects wrong and reused codes', async () => {
+  assert.equal((await call('ann', '2fa/setup')).ok, true); // every customer can set it up now (not only the admin)
   const s = await call('admin', '2fa/setup'); assert.ok(/^[A-Z2-7]{32}$/.test(s.secret)); assert.match(s.url, /^otpauth:\/\/totp\//);
   assert.equal((await call('admin', '2fa/enable', { code: '000000' })).ok, false);
   assert.equal((await call('admin', '2fa/enable', { code: codeAt(s.secret, nowStep()) })).ok, true);

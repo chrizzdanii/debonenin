@@ -108,6 +108,7 @@ async function authView(){
   const who=h('p',{class:'mut',style:'font-size:13px;margin:0 0 12px'}),backS=h('button',{type:'button',class:'btn out sm',style:'margin-bottom:12px',on:{click:()=>{step=1;msg.textContent='';paint()}}},'← Back to account details');
   const s2W=h('div',{class:'hide'},backS,who,agS);
   const stp=(n,t)=>h('div',{class:'rstp'},h('i',{},String(n)),h('span',{},t)),sp1=stp(1,'Account'),sp2=stp(2,'Agent details'),stepper=h('div',{class:'rsteps hide',role:'group','aria-label':'Sign-up progress'},sp1,h('div',{class:'rsline'}),sp2);
+  const fgt=h('p',{class:'fgt'+(pub.mailOn?'':' hide')},h('a',{href:'#',on:{click:e=>{e.preventDefault();PRO.forgot(email.value)}}},'Forgot your password?'));
   function paint(){
     const ag=reg&&acct==='agent'&&!agOk;if(!ag)step=1;
     title.textContent=!reg?'Welcome back':agOk?'Agent registration':ag&&step===2?'Agent application':'Create account';
@@ -116,6 +117,7 @@ async function authView(){
     s1W.classList.toggle('hide',step===2);s2W.classList.toggle('hide',step!==2);stepper.classList.toggle('hide',!ag);
     sp1.className='rstp'+(step===1?' on':' done');sp1.firstChild.textContent=step===1?'1':'✓';sp2.className='rstp'+(step===2?' on':'');
     who.textContent=step===2?'Applying as '+(name.value.trim()||email.value.trim())+' · '+phone.value.trim():'';
+    fgt.classList.toggle('hide',reg||!pub.mailOn);
     const a=root.querySelector('.auth');if(a)a.classList.toggle('reg',reg);
   }
   const sw=h('a',{href:'#',style:'color:var(--y);font-weight:700'},'Create one now'),q=h('span',{class:'mut'},"Don't have an account? ");
@@ -130,7 +132,7 @@ async function authView(){
     const isAg=reg&&acct==='agent'&&!agOk;
     if(isAg&&step===1){const e1=name.value.trim().length<2?'Enter your full name.':!/^(0\d{10}|\+?234\d{10})$/.test(phone.value.replace(/[\s-]/g,''))?'Enter a valid Nigerian mobile number, for example 08012345678.':!/^\S+@\S+\.\S+$/.test(email.value.trim())?'Enter a valid email address.':pass.value.length<8?'Password must be at least 8 characters.':'';if(e1){msg.textContent=e1;return}msg.textContent='';step=2;paint();window.scrollTo({top:0,behavior:'smooth'});return}
     if(isAg){const e=bz.value.trim().length<2?'Enter your business or shop name.':adr.value.trim().length<5?'Enter your business address.':!stSel.value?'Choose your state.':!agFile?(idIn.files[0]?'Your ID is still loading. Wait a moment and try again.':'Upload a clear photo or PDF of a valid ID.'):!agAgree.checked?'Please confirm that your agent details and ID are genuine.':'';if(e){msg.textContent=e;return}}
-    go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value,...(isAg?{accountType:'agent',business:bz.value,address:adr.value,state:stSel.value,regno:reg_no.value,dataUrl:agFile,docName:agName,agentAgree:agAgree.checked}:{})});go.disabled=false;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot();if(r.agentPending)setTimeout(()=>toast('Account created. Your agent application is under review.'),700)}else{if(isAg&&/email|phone number|password|invite|registration|Terms/i.test(r.msg||'')){step=1;paint()}if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
+    go.disabled=true;const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value,ref:(new URLSearchParams(location.search).get('ref')||''),...(isAg?{accountType:'agent',business:bz.value,address:adr.value,state:stSel.value,regno:reg_no.value,dataUrl:agFile,docName:agName,agentAgree:agAgree.checked}:{})});go.disabled=false;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot();if(r.agentPending)setTimeout(()=>toast('Account created. Your agent application is under review.'),700)}else{if(isAg&&/email|phone number|password|invite|registration|Terms/i.test(r.msg||'')){step=1;paint()}if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
   [agree,agAgree,stSel].forEach(x=>x.addEventListener('change',()=>{msg.textContent=''}));[name,phone,email,pass,bz,adr,reg_no].forEach(x=>x.addEventListener('input',()=>{msg.textContent=''}));
   go.onclick=submit;pass.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});code.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
   const fc=(i,t,d)=>h('div',{class:'fcard'},ic(i,20),h('div',{},h('b',{},t),h('span',{},d)));
@@ -140,9 +142,10 @@ async function authView(){
       h('h1',{},'Fast and secure agency services and verifications'),
       fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
       h('small',{class:'mut'},'© 2026 DEBONE PHOTOS. All rights reserved.')),
-    h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),title,sub,agNote,stepper,s1W,s2W,codeW,msg,go,
+    h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),PRO.noticeBar(pub),title,sub,agNote,stepper,s1W,s2W,fgt,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
-      h('p',{style:'text-align:center;margin-top:10px;font-size:12.5px'},h('a',{href:'#',class:'mut',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),pub.whatsapp?[' · ',h('a',{class:'mut',href:'https://wa.me/'+pub.whatsapp,target:'_blank',rel:'noopener'},'Forgot password? Contact support')]:null)))));
+      h('p',{style:'text-align:center;margin-top:10px;font-size:12.5px'},h('a',{href:'#',class:'mut',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),pub.whatsapp?[' · ',h('a',{class:'mut',href:'https://wa.me/'+pub.whatsapp,target:'_blank',rel:'noopener'},(pub.mailOn?'Need help? Contact support':'Forgot password? Contact support'))]:null)))));
+  const rt=new URLSearchParams(location.search).get('reset');if(rt)PRO.resetModal(rt);
 }
 /* ===== pages & navigation ===== */
 const LI={'Tax & TIN':'receipt','CAC':'building','ID documents':'idcard','Vehicle':'car','Bank & meter':'bank'};
@@ -162,7 +165,7 @@ function buildPages(list){
 }
 /* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
-const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear']];
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
@@ -171,7 +174,7 @@ const NAV=()=>[
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
-  ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
+  ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
 const curView=()=>location.hash.slice(2)||'dashboard';
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
@@ -186,7 +189,7 @@ function toggleSide(){const a=$('#app');if(innerWidth<=900)a.classList.toggle('o
 function topbar(){
   const inp=h('input',{placeholder:'Search services, NIN, BVN, wallet…',autocomplete:'off'}),dd=h('div',{class:'dd hide'});
   const find=()=>{const t=inp.value.trim().toLowerCase();dd.replaceChildren();if(!t){dd.classList.add('hide');return}
-    const all=[...PAGES.map(p=>[p.id,p.t,p.i]),['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap'],['requests','My Requests','file'],['results','My Results','file'],['guide','Guide & Tour','book'],['agent','Agent Verification','badge'],['profile','Profile Settings','user']].filter(x=>x[1].toLowerCase().includes(t)).slice(0,7);
+    const all=[...PAGES.map(p=>[p.id,p.t,p.i]),['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap'],['requests','My Requests','file'],['results','My Results','file'],['guide','Guide & Tour','book'],['agent','Agent Verification','badge'],['profile','Profile Settings','user'],['security','Security & Account','shield'],['support','Support Tickets','help'],['referrals','Refer & Earn','gift']].filter(x=>x[1].toLowerCase().includes(t)).slice(0,7);
     all.forEach(([v,l,i])=>dd.append(h('a',{href:'#/'+v,on:{click:()=>{inp.value='';dd.classList.add('hide')}}},ic(i,16),l)));
     if(!all.length)dd.append(h('div',{class:'mut',style:'padding:12px 14px'},'No matching service.'));dd.classList.remove('hide')};
   inp.addEventListener('input',find);inp.addEventListener('keydown',e=>{if(e.key==='Enter'){const a=dd.querySelector('a');if(a)a.click()}});
@@ -196,9 +199,9 @@ function topbar(){
   return h('div',{class:'tbar'},h('button',{class:'sq','aria-label':'Toggle menu',on:{click:toggleSide}},ic('panel',19)),h('div',{class:'srch'},h('div',{class:'ig'},ic('search',17),inp,h('kbd',{},'Ctrl K')),dd),
     h('button',{class:'sq','aria-label':'Take a tour',title:'Take a tour',on:{click:()=>startTour(ME.admin?'admin':'customer')}},ic('help',19)),
     h('button',{class:'sq','aria-label':'Switch light or dark mode',on:{click:flipTheme},html:'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}),
-    h('a',{class:'sq',href:'#/requests','aria-label':'Requests',style:'position:relative'},ic('bell',19),CF.pending?h('i',{class:'dot'}):null),uc);
+    PRO.bell(),uc);
 }
-function shell(){root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
+function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
 const setBal=n=>{ME.bal=n;paintBal()};
 const balTxt=()=>hideBal?'₦ ••••••':N(ME.bal);
 const paintBal=()=>document.querySelectorAll('.balv').forEach(e=>e.textContent=balTxt());
@@ -213,7 +216,8 @@ function render(){
   const p=PAGES.find(x=>x.id===v);
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
-  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings};
+  if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
+  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -577,7 +581,7 @@ function twofaCard(m){
     if(CF.twofa){
       const pw=h('input',{type:'password',placeholder:'Your password',autocomplete:'current-password'}),cd=h('input',{placeholder:'6-digit code',inputmode:'numeric',maxlength:7,autocomplete:'off'}),b=h('button',{class:'btn out'},'Turn off');
       b.onclick=async()=>{const x=await api('2fa/disable',{pass:pw.value,code:cd.value});if(x.ok){CF.twofa=false;toast(x.msg);draw()}else msg.textContent=x.msg};
-      c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Signing in as admin needs your password and a 6-digit code from your authenticator app.'),h('div',{class:'ig'},ic('lock'),pw),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('shield'),cd),msg,b);return;
+      c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Signing in needs your password and a 6-digit code from your authenticator app.'),h('div',{class:'ig'},ic('lock'),pw),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('shield'),cd),msg,b);return;
     }
     const b=h('button',{class:'btn'},'Set up two-step login');
     b.onclick=async()=>{const x=await api('2fa/setup');if(!x.ok){msg.textContent=x.msg;return}
@@ -587,7 +591,7 @@ function twofaCard(m){
         h('div',{class:'ig'},ic('lock'),h('input',{readonly:'',value:x.secret.match(/.{1,4}/g).join(' ')}),h('button',{'aria-label':'Copy key',on:{click:()=>copyTxt(x.secret)}},ic('copy',16))),
         h('p',{class:'mut',style:'margin:10px 0'},'On your phone: ',h('a',{href:x.url,style:'color:var(--y)'},'open in authenticator app')),
         h('label',{class:'lbl'},'Code from the app'),h('div',{class:'ig'},ic('shield'),cd),m2,go)};
-    c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Adds a 6-digit code from your phone to the admin sign-in. Strongly recommended: it protects wallets and customer data even if your password leaks. Keep a safe note of your setup key in case you lose your phone.'),msg,b);
+    c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Adds a 6-digit code from your phone to your sign-in. Strongly recommended: it protects your wallet and data even if your password leaks. Keep a safe note of your setup key in case you lose your phone.'),msg,b);
   };draw();
 }
 function aSettings(m){
@@ -751,7 +755,7 @@ async function aAgents(m){
 
 /* ===== boot ===== */
 async function boot(){
-  guideInit();
+  guideInit();await PRO.handleVerify();
   const r=await api('me');
   if(!r.ok){ME=null;return authView()}
   ME=r.user;CF=r;buildPages(r.services);shell();

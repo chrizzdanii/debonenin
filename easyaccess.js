@@ -197,7 +197,7 @@ module.exports = function install(c) {
   }
 
   /* ---------- buy ---------- */
-  app.post('/api/vtu/buy', auth, limit('vtubuy', 20, 60e3), wrap(async (req, res) => {
+  app.post('/api/vtu/buy', auth, c.gate || ((req, res, next) => next()), limit('vtubuy', 20, 60e3), wrap(async (req, res) => {
     const b = req.body || {}, kind = String(b.kind || ''), u = req.user, g = await cfg();
     if (!['data', 'tv', 'electricity', 'exam'].includes(kind)) return res.json({ ok: false, msg: 'Unknown service.' });
     if (!g.on[kind]) return res.json({ ok: false, msg: 'This service is switched off right now.' });

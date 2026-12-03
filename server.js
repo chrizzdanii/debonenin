@@ -113,7 +113,9 @@ const priceFor = async (k, u) => priceView(await px(k), u); // nobody pays below
 const bal = async id => (await q('SELECT bal FROM users WHERE id=?', id)).bal;
 const charge = async (id, n) => (await run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n)).changes === 1;
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
-const log = (uid, svc, amt, status, X = D) => X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status);
+let PRO = null; // the professional-features module (pro.js), mounted below
+const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
+const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
 let LINKS_OK = false; // true once the agent_links table exists
 const audit = (admin, action, detail) => run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', admin, action, String(detail || '').slice(0, 300)).catch(() => {});
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -141,6 +143,7 @@ async function init() {
   if ((await getSet('ledger_base')) == null) await setSet('ledger_base', String((await q('SELECT COALESCE(SUM(bal),0) n FROM users')).n - (await q('SELECT COALESCE(SUM(amt),0) n FROM tx')).n)); // lets old data start balanced
   try { await q('SELECT agent_status, phone FROM users LIMIT 1'); await q('SELECT agent_only, price_ind FROM prices LIMIT 1'); await q('SELECT 1 x FROM agent_apps LIMIT 1'); await q('SELECT 1 x FROM invites LIMIT 1'); }
   catch (e) { throw new Error('The database is missing the newest tables. In Supabase run supabase/1-schema.sql and then supabase/2-app-user.sql again. (' + e.message + ')'); }
+  if (PRO && !(await PRO.check())) console.warn('Professional features (password reset, notifications, tickets, referrals) are OFF: run supabase/4-pro-features.sql in Supabase to turn them on.');
   try { await q('SELECT 1 x FROM agent_links LIMIT 1'); LINKS_OK = true; } catch { console.warn('Agent registration links are OFF: run supabase/3-agent-links.sql in Supabase to turn them on.'); }
   if ((await getSet('ind_price_v1')) == null) { await run('UPDATE prices SET price_ind = CASE WHEN price_ind = 0 THEN GREATEST(CEIL(price * 1.5 / 50.0)::int * 50, price + 100) ELSE price_ind END'); await setSet('ind_price_v1', '1'); } // one-time: give every service a visible individual price (you can change each one in Admin -> Set Prices)
   if ((await getSet('ind_price_v2')) == null) { // one-time: move individual prices that were still on the first automatic formula (+50%) to the new tiered one. Prices you typed yourself are left alone.
@@ -377,7 +380,8 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
     if (e.code === '23505') return res.json({ ok: false, msg: /phone/.test(String(e.constraint || e.detail)) ? 'That phone number is already registered.' : 'That email already has an account.' });
     throw e;
   }
-  await regen(req); req.session.uid = id; res.json({ ok: true, agentPending: !!ap });
+  await regen(req); req.session.uid = id; if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
+  res.json({ ok: true, agentPending: !!ap });
 }));
 const DUMMY = bcrypt.hashSync('x', 10);
 app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
@@ -399,14 +403,14 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => req.session.destroy(() => res.clearCookie('dv.sid').json({ ok: true })));
-app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', states: STATES }); }));
+app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', states: STATES, ...(PRO ? await PRO.publicInfo() : {}) }); }));
 const bankAccounts = c => [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })).filter(b => b.bank && b.number);
 app.post('/api/me', auth, wrap(async (req, res) => {
   const [rows, t, pend, c] = await Promise.all([all('SELECT k,price,price_ind,cost,active,agent_only FROM prices'),
     q("SELECT COALESCE(SUM(CASE WHEN status='credited' THEN amt END),0) funded, -COALESCE(SUM(CASE WHEN status!='credited' THEN amt END),0) spent FROM tx WHERE uid=?", req.user.id),
     q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll()]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
-  res.json({ ok: true, vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, pending: pend.n,
+  res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, pending: pend.n,
     services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost } : {}) })) });
 }));
@@ -418,10 +422,11 @@ app.post('/api/profile', auth, wrap(async (req, res) => {
     if (String(req.body.pass).length < 8 || String(req.body.pass).length > 100) return res.json({ ok: false, msg: 'New password must be 8 to 100 characters.' });
     await run('UPDATE users SET pass=? WHERE id=?', await bcrypt.hash(String(req.body.pass), 10), req.user.id);
     await killSessions(req.user.id, req.sessionID); // signs out every other device
+    if (PRO) await PRO.onPasswordChanged(req.user.id);
   }
   res.json({ ok: true, msg: 'Saved.' });
 }));
-app.post('/api/history', auth, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT svc,amt,status,at FROM tx WHERE uid=? ORDER BY id DESC LIMIT 200', req.user.id) })));
+app.post('/api/history', auth, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT id,svc,amt,status,at FROM tx WHERE uid=? ORDER BY id DESC LIMIT 200', req.user.id) })));
 
 /* ---------- admin two-step login setup ---------- */
 /* ---------- my results: a customer's own saved results, kept 30 days. Opening or downloading one never costs anything (no provider call, no charge).
@@ -435,26 +440,26 @@ app.post('/api/results/get', auth, limit('resget', 60, 60e3), wrap(async (req, r
   res.json({ ok: true, id: r.id, at: r.at, label: r.label, data: info, photo: r.photo, pdf: r.pdf });
 }));
 app.post('/api/results/delete', auth, wrap(async (req, res) => { const n = (await run('DELETE FROM results WHERE id=? AND uid=?', Number(req.body.id) || 0, req.user.id)).changes; res.json(n ? { ok: true, msg: 'Deleted. It cannot be recovered.' } : { ok: false, msg: 'Result not found.' }); }));
-app.post('/api/2fa/setup', auth, adminOnly, wrap(async (req, res) => {
+app.post('/api/2fa/setup', auth, wrap(async (req, res) => {
   if (req.user.totp_on) return res.json({ ok: false, msg: 'Two-step login is already on.' });
   const secret = b32enc(crypto.randomBytes(20));
   await run('UPDATE users SET totp_secret=?,totp_last=0 WHERE id=?', secret, req.user.id);
   res.json({ ok: true, secret, url: 'otpauth://totp/DEBONE:' + encodeURIComponent(req.user.email) + '?secret=' + secret + '&issuer=DEBONE&digits=6&period=30' });
 }));
-app.post('/api/2fa/enable', auth, adminOnly, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => {
+app.post('/api/2fa/enable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => {
   const u = await q('SELECT totp_secret,totp_on FROM users WHERE id=?', req.user.id);
   if (u.totp_on || !u.totp_secret) return res.json({ ok: false, msg: 'Start the setup first.' });
   const st = totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), 0);
   if (!st) return res.json({ ok: false, msg: 'That code is wrong. Check the time on your phone and try again.' });
-  await run('UPDATE users SET totp_on=1,totp_last=? WHERE id=?', st, req.user.id); await audit(req.user.email, '2fa_enabled', 'admin two-step login turned on');
+  await run('UPDATE users SET totp_on=1,totp_last=? WHERE id=?', st, req.user.id); await audit(req.user.email, '2fa_enabled', 'two-step login turned on');
   res.json({ ok: true, msg: 'Two-step login is on. You will need a code every time you sign in.' });
 }));
-app.post('/api/2fa/disable', auth, adminOnly, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => {
+app.post('/api/2fa/disable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => {
   const u = await q('SELECT pass,totp_secret,totp_on,totp_last FROM users WHERE id=?', req.user.id);
   if (!u.totp_on) return res.json({ ok: false, msg: 'Two-step login is not on.' });
   if (!(await bcrypt.compare(String(req.body.pass || ''), u.pass))) return res.json({ ok: false, msg: 'Your password is wrong.' });
   if (!totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), u.totp_last)) return res.json({ ok: false, msg: 'That code is wrong or expired.' });
-  await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', req.user.id); await audit(req.user.email, '2fa_disabled', 'admin two-step login turned off');
+  await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', req.user.id); await audit(req.user.email, '2fa_disabled', 'two-step login turned off');
   res.json({ ok: true, msg: 'Two-step login is off.' });
 }));
 
@@ -536,7 +541,7 @@ async function runBvnRet(req, res, base, f, price) {
   console.log(new Date().toISOString(), 'bvn_retrieval reply -> success:', r.success, '| status:', st || top, '| message:', msg.slice(0, 80));
   return await fail(msg ? 'Could not complete this check.' : 'No reply from the provider.');
 }
-app.post('/api/run', auth, limit('run', 40, 60e3), wrap(async (req, res) => {
+app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res) => {
   const base = S[req.body.service]; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
   if (!pr0.active) return res.json({ ok: false, msg: 'This service is switched off right now.' });
@@ -702,7 +707,8 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 }));
 
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
-VTU = require('./easyaccess.js')({ app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E });
+VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E });
+PRO = require('./pro.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -822,6 +828,7 @@ app.post('/api/admin/agent/decide', adm, wrap(async (req, res) => {
   });
   if (!done) return res.json({ ok: false, msg: 'This application was already decided.' });
   await audit(req.user.email, approve ? 'approve_agent' : 'reject_agent', '#' + a.id + (approve ? '' : ': ' + reason));
+  if (PRO) await PRO.onAgentDecision(a.uid, approve, reason);
   res.json({ ok: true, msg: approve ? 'Approved. The user can now use agent services.' : 'Rejected. The applicant can apply again.' });
 }));
 /* Staff = the owner's workers. They sign in with their own account, pay the exact provider price and cannot open any admin page. Only the super admin (the ADMIN_EMAIL account) can create or remove them. */
@@ -968,12 +975,13 @@ async function jobs() {
 }
 
 if (!ON_VERCEL) app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })); // on Vercel the files in /public are served by Vercel itself
+app.use((req, res) => req.path.startsWith('/api') ? res.status(404).json({ ok: false, msg: 'Not found.' }) : res.status(404).sendFile(path.join(__dirname, 'public', '404.html'))); // unknown address: a branded page instead of a bare error
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed' || err.status === 400) return res.status(400).json({ ok: false, msg: 'Bad request.' });
   if (err.type === 'entity.too.large') return res.status(413).json({ ok: false, msg: 'That file is too large.' });
-  console.error(new Date().toISOString(), err.message); res.status(500).json({ ok: false, msg: 'Something went wrong. Please try again.' });
+  console.error(new Date().toISOString(), err.message); if (PRO) PRO.captureError(err, req); res.status(500).json({ ok: false, msg: 'Something went wrong. Please try again.' });
 });
-process.on('unhandledRejection', e => console.error('unhandled', e && e.message));
+process.on('unhandledRejection', e => { console.error('unhandled', e && e.message); if (PRO) PRO.captureError(e); });
 module.exports = app;
 
 if (require.main === module) { // running on your own computer: npm start

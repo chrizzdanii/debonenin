@@ -9,7 +9,7 @@ exports.newDb = async (opts = {}) => {
   await admin.connect(); await admin.query('CREATE DATABASE ' + name);
   const u = new URL(ADMIN_URL); u.pathname = '/' + name;
   const c = new Client({ connectionString: u.toString() }); await c.connect();
-  for (const f of ['1-schema.sql', '2-app-user.sql']) await c.query(fs.readFileSync(path.join(__dirname, '..', 'supabase', f), 'utf8'));
+  for (const f of ['1-schema.sql', '2-app-user.sql', '4-pro-features.sql']) await c.query(fs.readFileSync(path.join(__dirname, '..', 'supabase', f), 'utf8'));
   if (opts.autoApprove !== false) await c.query(`create or replace function dv_test_approve() returns trigger language plpgsql as $$ begin new.agent_status := 'approved'; return new; end $$;
     create trigger dv_test_approve before insert on users for each row execute function dv_test_approve();`); // test databases start with every user already a verified agent, so older tests are unaffected
   const app = new URL(u.toString()); app.username = 'dv_app'; app.password = 'CHANGE_THIS_PASSWORD'; // tests run the website as the restricted user
