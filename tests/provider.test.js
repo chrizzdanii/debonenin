@@ -15,6 +15,7 @@ const REPLY = {
   '55555555551': { status: 'success', message: 'PDF generated successfully', pdf_base64: 'JVBERi0=', nin_details: { firstname: 'PHONE', lastname: 'USER', nin: '12345678901' } },
   '55555555552': { status: 'success', message: 'PDF generated successfully', pdf_base64: 'JVBERi0=', firstname: 'FLAT', lastname: 'REPLY' },
   '77777777771': { success: true, message: 'NIN Premium slip (by phone) generated successfully', transaction_id: 'abc', user_data: { status: 'success', response_code: '00', user_data: { response_code: '00', response: [{ firstname: 'SALAHA', surname: 'DANLAMI', middlename: '', gender: 'Female', telephoneno: '', nin: '82386599003', birthdate: '19-03-1991', photo: '/9j/' + 'A'.repeat(400), birthcountry: 'Nigeria', signature: '', trackingId: '' }] }, matches: 1, records: [{ nin: '82386599003', firstname: 'SALAHA', surname: 'DANLAMI', page: 1 }], message: 'PDF generated successfully', pdf_base64: 'JVBERi0xLjcKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZw==' } },
+  '88888888881': { status: 'success', message: 'PDF generated successfully', pdf_base64: 'JVBERi0=', user_data: { firstname: '***', surname: '***', middlename: '***', gender: '', birthdate: '***', nin: '88888888881' } },
   '44444444444': { status: 'error', message: 'Record not found' },
   '55555555555': { status: 'error', response_code: '04', message: 'Insufficient balance' },
 };
@@ -42,6 +43,10 @@ test('reply using success:true is a success', async () => {
 });
 test('record not found is refunded', async () => {
   const b = await bal(), r = await run('44444444444'); assert.equal(r.ok, false); assert.equal((await bal()), b);
+});
+test('masked / empty slip: money is held for review (not refunded), no slip, hidden from My Results', async () => {
+  const b = await bal(), r = await run('88888888881'); assert.equal(r.ok, true); assert.equal(r.submitted, true); assert.ok(!r.pdf); assert.equal((await bal()), b - 300);
+  assert.equal((await call('results/list')).rows.some(z => z.hint === '...8881'), false);
 });
 test('provider out of balance is refunded with a friendly message', async () => {
   const b = await bal(), r = await run('55555555555'); assert.equal(r.ok, false); assert.match(r.msg, /temporarily unavailable/); assert.equal((await bal()), b);

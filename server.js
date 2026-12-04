@@ -211,6 +211,11 @@ const findRecs = (o, d = 0) => { // first list of person records anywhere in the
 };
 const findKey = (o, key, d = 0) => { if (d > 6 || !o || typeof o !== 'object') return null; for (const [k, v] of Object.entries(o)) { if (k === key && typeof v === 'string' && v.length > 200) return v.replace(/^data:image\/\w+;base64,/, ''); const f = findKey(v, key, d + 1); if (f) return f; } return null; };
 const photoOf = r => findKey(r, 'photo');
+/* A slip is "hollow" when the provider sends a PDF but every identity field (name, date of birth, gender) is empty or masked
+   ("***", "-", "N/A"). Customers complained about such slips (only the NIN and photo visible). We refund instead of charging. */
+const isMasked = v => v == null || /^([\s*\-\u2013\u2014_.]*|n\/?a|null|none|undefined)$/i.test(String(v).trim());
+const IDENT = ['firstname', 'first_name', 'surname', 'lastname', 'last_name', 'middlename', 'middle_name', 'birthdate', 'dob', 'date_of_birth', 'gender'];
+const isHollow = (base, r) => { if (base.kind !== 'slip') return false; const d = dataOf(r), ks = IDENT.filter(k => k in d); return ks.length > 0 && ks.every(k => isMasked(d[k])); };
 const prune = o => { if (!isObj(o)) return o; const out = {}; for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined && k !== 'page' && !(Array.isArray(v) && !v.length)) out[k] = v; return out; };
 const dataOf = r => { const recs = findRecs(r); if (recs) return prune(scrub(recs[0])); return prune(dataOf0(r)); };
 const dataOf0 = r => { // find the person's details wherever the provider put them
@@ -557,8 +562,17 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
     const r = await vp(base.url, base.kind === 'lookup' ? { service: base.key, ...v.out } : v.out);
     const st = r.status || 'error', good = okish(r), low = !good && (r.response_code === '04' || /insufficient/i.test(String(r.message || '')));
     if (!good) console.log(new Date().toISOString(), 'provider reply for', base.key, '-> status:', r.status, '| code:', r.response_code, '| message:', String(r.message || '').slice(0, 80), '| fields:', Object.keys(r).join(','));
-    if (good || pdfOf(r) || /success/i.test(String(r.message || ''))) await archive(req.user, base, v, r, good ? 'success' : 'needs review', price);
+    const hollow = isHollow(base, r); // masked / empty slip: kept for the admin only, never shown to the customer
+    // async requests (personalisation, IPE, validation) are only saved when they COMPLETE (see checkReq); saving the 'pending' submit reply made a fake "Record found" result appear in My Results
+    if (base.kind !== 'async' && (good || pdfOf(r) || /success/i.test(String(r.message || '')))) await archive(req.user, base, v, r, good && !hollow ? 'success' : 'needs review', price);
     const fail = async msg => { settled = true; await refund(req.user.id, price); await log(req.user.id, base.label, -price, 'charged'); await log(req.user.id, base.label, price, 'refunded'); return res.json({ ok: false, msg, bal: await bal(req.user.id) }); };
+    if (hollow && good) { // masked / empty slip: the provider already charged us, so do NOT refund automatically. Hold the money and flag it; the admin refunds the customer (Admin -> Requests) once the provider has refunded us or sent a good slip.
+      settled = true;
+      await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', Object.values(v.out)[0] || '');
+      await log(req.user.id, base.label, -price, 'submitted');
+      await audit('system', 'hollow_slip', base.label + ' for ' + req.user.email + ': provider returned a masked or empty record. Money held for review; ask the provider for a refund, then refund the customer under Requests.');
+      return res.json({ ok: true, submitted: true, msg: 'The record for this NIN came back with its details hidden, so we are checking it with our provider. Your payment is safe and held. Track it under My Requests; we will send a good slip or return your money.', bal: await bal(req.user.id) });
+    }
     const down = !good && !low && (['02', '03', '07', '09'].includes(String(r.response_code)) || /rate limit|temporarily unavailable|switched off/i.test(String(r.message || '')));
     if (down) { await audit('system', 'provider_unavailable', base.label + ': code ' + (r.response_code || '-') + ' ' + String(r.message || '').slice(0, 120)); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code).slice(0, 120) + '"]' : '')); }
     if (low) { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code || 'insufficient balance').slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
