@@ -35,7 +35,7 @@ test('only the super admin can create or remove staff, and never for the super a
 });
 
 test('staff cannot open ANY admin feature', async () => {
-  const routes = ['admin/stats', 'admin/payments', 'admin/pay/recheck', 'admin/requests', 'admin/req/check', 'admin/req/refund', 'admin/transfers', 'admin/transfer/approve', 'admin/transfer/reject', 'admin/bank', 'admin/bank/save', 'admin/paystack', 'admin/results', 'admin/result', 'admin/result/delete', 'admin/agents', 'admin/agent/decide', 'admin/user/staff', 'admin/user/agent', 'admin/regmode', 'admin/agentlinks', 'admin/agentlink/create', 'admin/agentlink/revoke', 'admin/invites', 'admin/invite/create', 'admin/invite/delete', 'admin/users', 'admin/wallet/fund', 'admin/wallet/deduct', 'admin/user/status', 'admin/user/reset', 'admin/price', 'admin/settings', 'admin/vtu/get', 'admin/vtu/save', 'admin/vtu/refresh', 'admin/vtu/balance', 'admin/vtu/query', 'admin/req/complete', 'guide/admin'];
+  const routes = ['admin/stats', 'admin/payments', 'admin/pay/recheck', 'admin/requests', 'admin/req/check', 'admin/req/refund', 'admin/transfers', 'admin/p2p', 'admin/p2p/save', 'admin/transfer/approve', 'admin/transfer/reject', 'admin/bank', 'admin/bank/save', 'admin/paystack', 'admin/results', 'admin/result', 'admin/result/delete', 'admin/agents', 'admin/agent/decide', 'admin/user/staff', 'admin/user/agent', 'admin/regmode', 'admin/agentlinks', 'admin/agentlink/create', 'admin/agentlink/revoke', 'admin/invites', 'admin/invite/create', 'admin/invite/delete', 'admin/users', 'admin/wallet/fund', 'admin/wallet/deduct', 'admin/user/status', 'admin/user/reset', 'admin/price', 'admin/settings', 'admin/vtu/get', 'admin/vtu/save', 'admin/vtu/refresh', 'admin/vtu/balance', 'admin/vtu/query', 'admin/req/complete', 'guide/admin'];
   for (const r of routes) { const x = await call('worker', r, { id: 1, amount: 100, note: 'abc', opId: 'abcdefgh1234', ref: 'DT-X', token: 'x', status: 'approved', staff: false }); assert.equal(x.status, 403, r + ' should be blocked for staff'); }
   const bal0 = (await db.q("SELECT bal FROM users WHERE email='worker@test.com'"))[0].bal;
   assert.equal((await call('worker', 'admin/wallet/fund', { id: await uid('worker@test.com'), amount: 5000, note: 'give myself money', opId: 'abcdefgh1234' })).status, 403);
@@ -69,4 +69,38 @@ test('a suspended account cannot be made staff', async () => {
   const c = await uid('cust@test.com'); await call('admin', 'admin/user/status', { id: c, active: false });
   assert.equal((await call('admin', 'admin/user/staff', { id: c, staff: true })).ok, false);
   await call('admin', 'admin/user/status', { id: c, active: true });
+});
+
+const relog = async () => { // earlier tests changed these accounts (suspended, staff removed), which signs them out: start clean
+  await call('admin', 'admin/user/staff', { id: await uid('worker@test.com'), staff: true });
+  for (const [w, e] of [['worker', 'worker@test.com'], ['cust', 'cust@test.com']]) assert.equal((await call(w, 'login', { email: e, pass: 'secret123' })).ok, true);
+};
+test('the admin can raise or lower the staff price per service; empty or 0 goes back to the provider price; nobody else is affected', async () => {
+  await relog();
+  const me = async who => (await call(who, 'me')).services.find(s => s.key === KEY);
+  const KEY = (await call('admin', 'me')).services.find(s => s.cost > 0 && s.sell > s.cost).key;
+  const before = { adm: await me('admin'), stf: await me('worker'), agt: await me('agent'), cus: await me('cust') };
+  assert.equal(before.stf.price, before.adm.cost); assert.equal(before.adm.sellStaff, 0);
+  const save = (priceStaff) => call('admin', 'admin/price', { key: KEY, price: before.adm.sell, priceInd: before.adm.sellInd, cost: before.adm.cost, active: true, priceStaff });
+  // only the admin can change it
+  assert.equal((await call('worker', 'admin/price', { key: KEY, price: 1, cost: 1, active: true, priceStaff: 1 })).status, 403);
+  assert.equal((await save(before.adm.cost + 200)).ok, true);                         // increase
+  assert.equal((await me('worker')).price, before.adm.cost + 200); assert.equal((await me('admin')).sellStaff, before.adm.cost + 200); assert.equal((await me('admin')).staffPrice, before.adm.cost + 200);
+  assert.equal((await save(Math.max(1, before.adm.cost - 50))).ok, true);             // reduce (below provider price: the owner's choice)
+  assert.equal((await me('worker')).price, Math.max(1, before.adm.cost - 50));
+  for (const bad of [-5, 'abc', 1e9, 5.5 * 1e9]) assert.equal((await save(bad)).ok, false, 'bad staff price ' + bad);
+  assert.equal((await me('worker')).price, Math.max(1, before.adm.cost - 50));        // a refused save changes nothing
+  assert.equal((await me('agent')).price, before.agt.price); assert.equal((await me('cust')).price, before.cus.price); assert.equal((await me('admin')).price, before.adm.price); // others untouched
+  // a second service keeps its own staff price (the two saves never overwrite each other)
+  const k2 = (await call('admin', 'me')).services.find(s => s.cost > 0 && s.key !== KEY);
+  assert.equal((await call('admin', 'admin/price', { key: k2.key, price: k2.sell, priceInd: k2.sellInd, cost: k2.cost, active: true, priceStaff: k2.cost + 77 })).ok, true);
+  assert.equal((await me('worker')).price, Math.max(1, before.adm.cost - 50)); assert.equal((await call('worker', 'me')).services.find(s => s.key === k2.key).price, k2.cost + 77);
+  assert.equal((await call('admin', 'admin/price', { key: k2.key, price: k2.sell, priceInd: k2.sellInd, cost: k2.cost, active: true, priceStaff: '' })).ok, true); // empty = provider price again
+  assert.equal((await call('worker', 'me')).services.find(s => s.key === k2.key).price, k2.cost);
+  assert.equal((await save(0)).ok, true); assert.equal((await me('worker')).price, before.adm.cost);
+  // saving the other prices without a staff field leaves the staff price alone
+  assert.equal((await save(before.adm.cost + 30)).ok, true);
+  assert.equal((await call('admin', 'admin/price', { key: KEY, price: before.adm.sell, priceInd: before.adm.sellInd, cost: before.adm.cost, active: true })).ok, true);
+  assert.equal((await me('worker')).price, before.adm.cost + 30);
+  assert.equal((await save(0)).ok, true);
 });

@@ -50,7 +50,7 @@ test('new accounts are unverified but can use every service, at the individual p
   await db.x("UPDATE users SET bal=2000 WHERE email='ann@test.com'");
 });
 test('lookup services also work for unverified users at the individual price', async () => {
-  const r = await call('ann', 'run', { service: 'cac_basic', f: { rc_number: '123456', company_type: 'RC' } }); assert.equal(r.ok, true); assert.equal(await bal('ann'), 2000 - 1050); // agent 400 -> customer 1100 (x2.7)
+  const r = await call('ann', 'run', { service: 'cac_basic', f: { rc_number: '123456', company_type: 'RC' } }); assert.equal(r.ok, true); assert.equal(await bal('ann'), 2000 - 1100); // agent 400 -> customer 1100 (x2.7)
   await db.x("UPDATE users SET bal=2000 WHERE email='ann@test.com'");
 });
 test('the admin sets the individual price per service, and it can never be below the agent price', async () => {
@@ -131,4 +131,17 @@ test('invite-only registration: a code works once, expires, and is created by th
 test('a failed invite does not leave a half-made account behind', async () => {
   await call('boss', 'admin/regmode', { mode: 'invite' }); await reg('ghost', { invite: 'DV-ZZZZZZZZ' });
   assert.equal((await db.q("SELECT COUNT(*)::int n FROM users WHERE email='ghost@test.com'"))[0].n, 0); await call('boss', 'admin/regmode', { mode: 'open' });
+});
+
+test('a real order by staff is charged the staff price the admin set (provider price when none is set)', async () => {
+  assert.equal((await reg('stf')).ok, true); const id = (await db.q("SELECT id FROM users WHERE email='stf@test.com'"))[0].id;
+  assert.equal((await call('boss', 'admin/user/staff', { id, staff: true })).ok, true);
+  const s0 = (await call('boss', 'me')).services.find(x => x.key === 'nin_premium'); assert.ok(s0.cost > 0);
+  const order = async () => { await db.x("UPDATE users SET bal=5000 WHERE email='stf@test.com'"); const r = await call('stf', 'run', { service: 'nin_premium', f: { nin: '12345678901' } }); assert.equal(r.ok, true); return 5000 - (await bal('stf')); };
+  assert.equal(await order(), s0.cost);                                                         // no staff price set: the provider price
+  const save = v => call('boss', 'admin/price', { key: 'nin_premium', price: s0.sell, priceInd: s0.sellInd, cost: s0.cost, active: true, priceStaff: v });
+  assert.equal((await save(s0.cost + 250)).ok, true); assert.equal(await order(), s0.cost + 250); // raised
+  assert.equal((await save(s0.cost - 20)).ok, true); assert.equal(await order(), s0.cost - 20);   // lowered
+  assert.equal((await svc('stf', 'nin_premium')).price, s0.cost - 20);
+  assert.equal((await save(0)).ok, true); assert.equal(await order(), s0.cost);                   // back to the provider price
 });

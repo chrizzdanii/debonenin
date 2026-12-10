@@ -390,3 +390,15 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 .dvnote{font-size:12.5px;margin:14px 0 0}
 #printArea{display:none}
 @media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important;padding:0;color:#000}#printArea .dvr{border:1.5px solid #999;background:#fff;color:#000}#printArea .mut,#printArea .dvh span,#printArea .dvrow span{color:#444!important}#printArea table{width:100%;border-collapse:collapse;font-size:12px}#printArea th,#printArea td{border-bottom:1px solid #ccc;padding:6px;text-align:left}}
+
+/* ===== send money (user to user) ===== */
+.rcp{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--inp);margin-top:6px}
+.rcp .av2{width:44px;height:44px;border-radius:50%;background:var(--y);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px;flex:none}
+.rcp b{display:block;word-break:break-word}.rcp span{color:var(--mut);font-size:12.5px;word-break:break-all}.rcp .btn{margin-left:auto;flex:none}
+.rchips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.rchip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:999px;padding:7px 14px 7px 8px;font-weight:600;font-size:13px}
+.rchip:hover{border-color:var(--y);background:var(--yt)}.rchip i{width:24px;height:24px;border-radius:50%;background:var(--yt);color:var(--y);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800}
+.rchip:not(:has(i)){padding:7px 14px}
+.hl2{font-size:11.5px;letter-spacing:.06em;font-weight:700;color:var(--mut)}.bigb{font-size:30px;font-weight:800;margin:6px 0 12px}
+.ramt{text-align:center;font-size:34px;font-weight:800;margin:6px 0 14px}.ramt.in{color:var(--ok)}
+.okc{text-align:center}.okc .tick{width:68px;height:68px;border-radius:50%;background:var(--okt);color:var(--ok);display:grid;place-items:center;margin:4px auto 12px}.okc .rowk{text-align:left}

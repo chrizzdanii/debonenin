@@ -1,3 +1,6 @@
+/* Safety net: the browser's append() turns an empty value (null / undefined / false) into the visible words "null", "undefined" or "false".
+   Skip empty values instead, so a section that has nothing to show can never print a stray word on any page. */
+(()=>{const clean=a=>a.filter(x=>x!=null&&x!==false);for(const k of['append','prepend','replaceChildren'])for(const P of[Element.prototype,DocumentFragment.prototype]){const o=P[k];if(o)P[k]=function(...a){return o.apply(this,clean(a))}}})();
 const $=s=>document.querySelector(s);
 const h=(t,a,...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a||{})){if(x==='on'){for(const[n,f]of Object.entries(v))e.addEventListener(n,f)}else if(x==='class')e.className=v;else if(x==='html')e.innerHTML=v;else if(v!==false&&v!=null)e.setAttribute(x,v)}k.flat(9).forEach(c=>{if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)))});return e};
 /* static icon set (inline SVG paths, no user data) */
@@ -30,7 +33,7 @@ badge:'<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="10" 
 demo:'<path d="M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17c1-3 8-3 9 0"/>',
 receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',building:'<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/>',
 chart:'<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>',arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
-down:'<path d="M12 4v12M6 12l6 6 6-6"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cap:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>'};
+down:'<path d="M12 4v12M6 12l6 6 6-6"/>',send:'<path d="M21 3L3 10.5l7 3 3 7z"/><path d="M10 13.5L21 3"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cap:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>'};
 const logoEl=()=>{const d=h('div',{class:'logo'},'D'),im=h('img',{src:'/logo.png',alt:'DEBONE'});im.onload=()=>d.replaceChildren(im);return d};
 try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch{}
 const flipTheme=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch{}};
@@ -165,11 +168,11 @@ function buildPages(list){
 }
 /* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
-const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
-  ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap']]],
+  ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['send','Send Money','send'],['transactions','Transactions','swap']]],
   ...(VTU.navItems().length?[['DATA, TV & BILLS',VTU.navItems()]]:[]),
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
@@ -189,7 +192,7 @@ function toggleSide(){const a=$('#app');if(innerWidth<=900)a.classList.toggle('o
 function topbar(){
   const inp=h('input',{placeholder:'Search services, NIN, BVN, wallet…',autocomplete:'off'}),dd=h('div',{class:'dd hide'});
   const find=()=>{const t=inp.value.trim().toLowerCase();dd.replaceChildren();if(!t){dd.classList.add('hide');return}
-    const all=[...PAGES.map(p=>[p.id,p.t,p.i]),['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['transactions','Transactions','swap'],['requests','My Requests','file'],['results','My Results','file'],['guide','Guide & Tour','book'],['agent','Agent Verification','badge'],['profile','Profile Settings','user'],['security','Security & Account','shield'],['support','Support Tickets','help'],['referrals','Refer & Earn','gift']].filter(x=>x[1].toLowerCase().includes(t)).slice(0,7);
+    const all=[...PAGES.map(p=>[p.id,p.t,p.i]),['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['send','Send Money','send'],['transactions','Transactions','swap'],['requests','My Requests','file'],['results','My Results','file'],['guide','Guide & Tour','book'],['agent','Agent Verification','badge'],['profile','Profile Settings','user'],['security','Security & Account','shield'],['support','Support Tickets','help'],['referrals','Refer & Earn','gift']].filter(x=>x[1].toLowerCase().includes(t)).slice(0,7);
     all.forEach(([v,l,i])=>dd.append(h('a',{href:'#/'+v,on:{click:()=>{inp.value='';dd.classList.add('hide')}}},ic(i,16),l)));
     if(!all.length)dd.append(h('div',{class:'mut',style:'padding:12px 14px'},'No matching service.'));dd.classList.remove('hide')};
   inp.addEventListener('input',find);inp.addEventListener('keydown',e=>{if(e.key==='Enter'){const a=dd.querySelector('a');if(a)a.click()}});
@@ -217,7 +220,7 @@ function render(){
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
-  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
+  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -229,7 +232,7 @@ function hero(){
   return h('div',{class:'hero'},h('div',{class:'chips'},h('span',{class:'chip'},ic('wallet',14),ME.admin?'Super admin wallet':ME.staff?'Staff wallet':'Main wallet'),h('span',{class:'chip'},ic('shield',14),'Secure account'),h('span',{class:'chip'},ic('sun',14),greet()+', '+(ME.name||ME.email.split('@')[0]))),
     h('div',{class:'hl'},'AVAILABLE BALANCE'),h('div',{class:'big'},h('span',{class:'balv'},balTxt()),eye),
     h('div',{class:'hf'},h('div',{class:'acct'},ic('shield',16),'Fund securely with Paystack: card, bank transfer or USSD'),
-      h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
+      h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/send'},ic('send',15),'Send Money'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
 }
 const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c'+(n%5)},ic(i,24),hot&&!lock?h('i',{class:'hot'},'HOT'):null,lock?h('i',{class:'hot lk'},'AGENTS'):null),h('span',{},t));
 function dashboard(m){
@@ -239,7 +242,7 @@ function dashboard(m){
   const draw=()=>{box.replaceChildren();let n=0;const t=tileQ.toLowerCase();
     if(tabSel!=='Admin')VTU.tiles().filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
-    if(tabSel==='All Services'&&'history fund wallet'.includes(t)){box.append(tile('Fund Wallet','plus',1,'#/deposit',n++),tile('History','clock',0,'#/transactions',n++))}
+    if(tabSel==='All Services'){[['Fund Wallet','plus',1,'#/deposit','fund wallet deposit'],['Send Money','send',1,'#/send','send money transfer wallet'],['History','clock',0,'#/transactions','history transactions']].filter(a=>(a[0]+' '+a[4]).toLowerCase().includes(t)).forEach(a=>box.append(tile(a[0],a[1],a[2],a[3],n++)))}
     if(ME.admin&&(tabSel==='Admin'||tabSel==='All Services'))ADM.filter(a=>a[1].toLowerCase().includes(t)).forEach(a=>box.append(tile(a[1],a[2],0,'#/'+a[0],n++)));
     if(!box.children.length)box.append(h('p',{class:'mut'},'No service matches your search.'))};
   const tb=h('div',{class:'tabs'});
@@ -247,7 +250,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),guideCard(),agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
+  m.append(hero(),guideCard()||'',agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -319,7 +322,7 @@ function pageView(m,p){
     await pr.finish();pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
   const fc=h('div',{class:'cd'},h('div',{class:'ch'},ic('shield',18),p.t,h('span',{class:'pl2'},async_?'Agency Service':'Instant Verification')),
     h('div',{class:'cb'},h('p',{class:'d'},p.d),tier?[h('label',{class:'lbl'},'Slip type'),h('div',{class:'ig'},ic('tag',17),tier)]:null,nudgeBox,fields,
-      h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin||ME.staff?'Provider price (no markup):':ME.agent?'Agent price:':'Service Fee:'),feeV),
+      h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin?'Provider price (no markup):':ME.staff?'Staff price:':ME.agent?'Agent price:':'Service Fee:'),feeV),
       h('div',{class:'sub'},h('span',{},'Prepaid wallet deduction'),h('span',{},'Wallet Balance: ',h('b',{class:'balv'},balTxt()))),msg,go));
   m.append(h('div',{class:'two'},fc,res));
 }
@@ -327,7 +330,7 @@ function pageView(m,p){
 /* ===== wallet / deposit / transactions / requests / profile ===== */
 function wallet(m){
   const eye=h('button',{class:'btn out',on:{click:()=>{hideBal=!hideBal;paintBal();eye.lastChild.textContent=hideBal?'Show Balances':'Hide Balances'}}},ic('eye',16),h('span',{},hideBal?'Show Balances':'Hide Balances'));
-  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
+  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn out',href:'#/send'},ic('send',16),'Send Money'),h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
   m.append(h('p',{class:'mut',style:'margin:-14px 0 22px'},'Manage your funds, spending and wallet history.'));
   const card=h('div',{class:'wc'},h('div',{style:'display:flex;align-items:center;gap:12px'},h('div',{class:'chipc'}),h('span',{class:'badge y'},CF.paystack?'PAYSTACK READY':'PAYMENTS OFF')),
     h('div',{class:'hl'},'TOTAL AVAILABLE FUNDS'),h('div',{class:'big'},h('span',{class:'balv'},balTxt())),
@@ -501,16 +504,17 @@ async function aResults(m){
 }
 function aPrices(m){
   m.append(crumb(['Dashboard'],['Admin'],['Set Prices']),titleRow('tag','Set Prices','Admin'));
-  m.append(h('p',{class:'mut',style:'margin:-8px 0 18px;max-width:780px'},'Provider price is what the API charges you. Your admin account always pays this exact price, with no markup. Customer price is what other users pay. Switch a service off to hide it.'));
+  m.append(h('p',{class:'mut',style:'margin:-8px 0 18px;max-width:780px'},'Provider price is what the API charges you. Your admin account always pays this exact price, with no markup. Agent price and Individual price are what agents and customers pay. Staff price is what your staff accounts pay: leave it empty (or 0) and staff pay the provider price. Switch a service off to hide it.'));
   const missing=Object.values(SV).filter(s=>!s.cost).length;
   const sync=h('button',{class:'btn out',on:{click:async()=>{sync.disabled=true;const x=await api('admin/sync-prices');sync.disabled=false;toast(x.msg);const r=await api('me');if(r.ok){CF=r;ME=r.user;buildPages(r.services);render()}}}},ic('swap',15),'Sync provider prices');
   m.append(h('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px'},sync,missing?h('span',{class:'badge r'},missing+' services have no provider price yet'):h('span',{class:'badge'},'All provider prices set')));
-  const c=h('div',{class:'cd pad ov'}),t=h('table',{class:'tbl'},h('tr',{},['Service','Group','Provider price','Agent price','Individual price','Margin (agent / individual)','Active','Agents only',''].map(x=>h('th',{},x))));
-  Object.values(SV).forEach(s=>{const cost=h('input',{type:'number',min:0,value:s.cost||0,'aria-label':'Provider price'}),price=h('input',{type:'number',min:0,value:s.sell,'aria-label':'Agent price'}),ind=h('input',{type:'number',min:0,value:s.sellInd,'aria-label':'Individual price'}),mar=h('b',{}),act=h('button',{class:'sw'+(s.active?' on':''),'aria-label':'Active',on:{click:()=>{s.active=!s.active;act.classList.toggle('on',s.active)}}}),sv=h('button',{class:'btn out sm'},'Save');
+  const c=h('div',{class:'cd pad ov'}),t=h('table',{class:'tbl'},h('tr',{},['Service','Group','Provider price','Staff price','Agent price','Individual price','Margin (agent / individual)','Active','Agents only',''].map(x=>h('th',{},x))));
+  Object.values(SV).forEach(s=>{const cost=h('input',{type:'number',min:0,value:s.cost||0,'aria-label':'Provider price'}),price=h('input',{type:'number',min:0,value:s.sell,'aria-label':'Agent price'}),ind=h('input',{type:'number',min:0,value:s.sellInd,'aria-label':'Individual price'}),stf=h('input',{type:'number',min:0,step:1,value:s.sellStaff||'',placeholder:s.cost?String(s.cost):'provider','aria-label':'Staff price (empty = provider price)'}),mar=h('b',{}),act=h('button',{class:'sw'+(s.active?' on':''),'aria-label':'Active',on:{click:()=>{s.active=!s.active;act.classList.toggle('on',s.active)}}}),sv=h('button',{class:'btn out sm'},'Save');
     const lk=h('button',{class:'sw'+(s.agentOnly?' on':''),'aria-label':'Agents only',on:{click:()=>{s.agentOnly=!s.agentOnly;lk.classList.toggle('on',s.agentOnly)}}});
     const calc=()=>{if(!(+cost.value)){mar.textContent='—';mar.style.color='var(--mut)';return}const d=(+price.value||0)-(+cost.value||0),d2=(+ind.value||0)-(+cost.value||0);mar.textContent=(d>=0?'':'-')+N(Math.abs(d))+' / '+(d2>=0?'':'-')+N(Math.abs(d2));mar.style.color=d>=0&&(+ind.value||0)>=(+price.value||0)?'var(--ok)':'var(--er)'};calc();cost.oninput=price.oninput=ind.oninput=calc;
-    sv.onclick=async()=>{const x=await api('admin/price',{key:s.key,price:price.value,priceInd:ind.value,cost:cost.value,active:s.active,agentOnly:!!s.agentOnly});if(x.ok){s.sell=+price.value;s.sellInd=Math.max(+ind.value||0,s.sell);s.cost=+cost.value;s.agentPrice=Math.max(s.sell,s.cost);s.price=s.cost>0?s.cost:s.sell;buildPages(Object.values(SV));toast(s.label+' saved')}else toast(x.msg)};
-    t.append(h('tr',{},h('td',{style:'font-weight:600'},s.label),h('td',{class:'mut'},s.group),h('td',{},cost),h('td',{},price),h('td',{},ind),h('td',{},mar),h('td',{},act),h('td',{},lk),h('td',{},sv)))});
+    sv.onclick=async()=>{const sp=Math.floor(+stf.value||0);if(sp>0&&+cost.value>0&&sp<+cost.value&&!confirm('The staff price ('+N(sp)+') is below the provider price ('+N(+cost.value)+'). You will lose '+N(+cost.value-sp)+' on every staff order of '+s.label+'. Save it anyway?'))return;
+      const x=await api('admin/price',{key:s.key,price:price.value,priceInd:ind.value,priceStaff:stf.value,cost:cost.value,active:s.active,agentOnly:!!s.agentOnly});if(x.ok){s.sellStaff=sp>0?sp:0;s.sell=+price.value;s.sellInd=Math.max(+ind.value||0,s.sell);s.cost=+cost.value;s.agentPrice=Math.max(s.sell,s.cost);s.price=s.cost>0?s.cost:s.sell;s.staffPrice=s.sellStaff>0?s.sellStaff:(s.cost>0?s.cost:s.agentPrice);buildPages(Object.values(SV));toast(s.label+' saved')}else toast(x.msg)};
+    t.append(h('tr',{},h('td',{style:'font-weight:600'},s.label),h('td',{class:'mut'},s.group),h('td',{},cost),h('td',{},stf),h('td',{},price),h('td',{},ind),h('td',{},mar),h('td',{},act),h('td',{},lk),h('td',{},sv)))});
   c.append(t);m.append(c);
 }
 /* ===== admin: fund an agent or customer wallet after confirming a receipt that came on WhatsApp ===== */
@@ -565,10 +569,11 @@ function aUsers(m){
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
       const stf=u.agent_status==='staff';
-      const sb=!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm(stf?'Remove staff access from '+u.email+'?':'Make '+u.email+' a staff account? It will pay the exact provider price and have no admin access.'))return;const x=await api('admin/user/staff',{id:u.id,staff:!stf});toast(x.msg);if(x.ok)load()}}},stf?'Remove staff':'Make staff'):null;
+      const sb=!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm(stf?'Remove staff access from '+u.email+'?':'Make '+u.email+' a staff account? It pays the staff price (the provider price unless you set one under Set Prices) and has no admin access.'))return;const x=await api('admin/user/staff',{id:u.id,staff:!stf});toast(x.msg);if(x.ok)load()}}},stf?'Remove staff':'Make staff'):null;
       const ag=stf?null:h('button',{class:'btn out sm',on:{click:async()=>{const x=await api('admin/user/agent',{id:u.id,status:u.agent_status==='approved'?'none':'approved'});toast(x.msg);if(x.ok)load()}}},u.agent_status==='approved'?'Remove agent':'Make agent');
+      const t2=u.totp_on&&!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Turn off two-step login for '+u.email+'?\n\nOnly do this after you have confirmed it is really the owner (registered email, phone number, recent transactions). The user will be signed out on every device and notified.'))return;const x=await api('admin/user/2fa-reset',{id:u.id});toast(x.msg);if(x.ok)load()}}},'Reset 2-step'):null;
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,sb,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();

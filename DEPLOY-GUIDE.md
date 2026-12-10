@@ -4,6 +4,8 @@ New: forgot password by email, email confirmation and notices, in-app notificati
 
 **1. Database (once).** In Supabase open SQL Editor, paste the whole of `supabase/4-pro-features.sql` and press Run. It is safe to run twice and never deletes anything. Until you run it the site works as before and the new features say "being set up".
 
+**1b. Send Money between users (once).** In Supabase SQL Editor run `supabase/5-wallet-transfers.sql` the same way. Until you do, the Send Money page says "being set up" and nothing else changes. Then new files to copy: `wallet-transfer.js` (new), `public/send.js` (new), plus the changed `server.js`, `pro.js`, `easyaccess.js`, `public/app.js`, `public/app.css`, `public/app.html`, `public/vtu.js`. Admin -> **User Transfers** shows every transfer, lets you set the per-transfer and daily limits, and switch the feature off.
+
 **2. Email (so reset links, receipts and notices can be sent).** Free option that needs no domain:
 1. Create a free account at brevo.com.
 2. In Brevo go to Senders, Domains and add your own email address as a sender, then open the confirmation email Brevo sends you.

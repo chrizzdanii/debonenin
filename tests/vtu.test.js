@@ -159,3 +159,25 @@ test('admin controls: prices, individual not below agent, switch a service off, 
 test('the API key is only ever sent as a Bearer header, and a missing key makes the services unavailable (not broken)', async () => {
   assert.ok(calls.every(c => c.auth === 'Bearer testkey'));
 });
+
+test('staff data price: same as the agent price until the admin sets a staff profit; validated; charged on a real order; others unaffected', async () => {
+  await reg('wk'); const wid = (await db.q("SELECT id FROM users WHERE email='wk@test.com'"))[0].id; await db.x('UPDATE users SET bal=20000 WHERE id=?', wid);
+  assert.equal((await call('boss', 'admin/user/staff', { id: wid, staff: true })).ok, true);
+  const price = async who => (await call(who, 'vtu/catalog')).data[0].types.find(t => t.key === 'cg').plans.find(p => p.id === '46').price;
+  const g = await call('boss', 'admin/vtu/get'), on = { data: 1, tv: 1, electricity: 1, exam: 1 };
+  const mk = over => Object.fromEntries(g.groups.map(x => [x.key, { ap: x.ap, af: x.af, ip: x.ip, if: x.if, ...(x.key === 'data_mtn' ? over : {}) }]));
+  const base = { ap: 5, af: 0, ip: 10, if: 0 };
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk(base) })).ok, true);
+  const agent = await price('agent'); assert.equal(agent, 420); assert.equal(await price('wk'), agent);                  // nothing set: staff pay what agents pay (unchanged behaviour)
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, sp: 0, sf: 0 }) })).ok, true); assert.equal(await price('wk'), 400); // 0 and 0: exactly the provider cost
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, sp: 2, sf: 15 }) })).ok, true); assert.equal(await price('wk'), 400 + 8 + 15); // 2% + N15
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, sp: '', sf: 30 }) })).ok, true); assert.equal(await price('wk'), 430);            // one empty box counts as 0
+  for (const bad of [{ sp: -1, sf: 0 }, { sp: 51, sf: 0 }, { sp: 'x', sf: 0 }, { sp: 1, sf: 1.5 }, { sp: 1, sf: 100001 }]) assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, ...bad }) })).ok, false, JSON.stringify(bad));
+  assert.equal(await price('wk'), 430);                                                                                    // a refused save changes nothing
+  assert.equal(await price('agent'), 420); assert.equal(await price('ind'), 440); assert.equal(await price('boss'), 400); // everyone else untouched
+  assert.equal((await call('wk', 'admin/vtu/save', { on, m: mk(base) })).status, 403);
+  const b0 = await bal('wk'), r = await data('wk', '08011111111'); assert.equal(r.ok, true, r.msg); assert.equal(b0 - (await bal('wk')), 430); // the real order is charged the staff price
+  const back = (await call('boss', 'admin/vtu/get')).groups.find(x => x.key === 'data_mtn'); assert.equal(back.sp, 0); assert.equal(back.sf, 30);
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, sp: '', sf: '' }) })).ok, true); assert.equal(await price('wk'), 420);          // both empty: back to the agent price
+  assert.equal((await call('boss', 'admin/vtu/get')).groups.find(x => x.key === 'data_mtn').sp, null);
+});

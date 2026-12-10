@@ -107,13 +107,19 @@ const indAutoV2 = a => { const [n, d] = a <= 300 ? [2, 1] : a <= 600 ? [17, 10] 
 const indAutoV1 = a => Math.max(Math.ceil(a * 1.5 / 50) * 50, a + 100); // the first version (+50%), only used to upgrade untouched prices
 const indOf = p => Math.max(p.price_ind > 0 ? p.price_ind : indAuto(p.price), p.price, p.cost); // never below the agent price or the provider price
 const agentOf = p => Math.max(p.price, p.cost);
-const priceView = (p, u) => (u.admin || u.staff) && p.cost > 0 ? p.cost : u.agent ? agentOf(p) : indOf(p); // the owner (super admin) and staff pay the provider price; agents and customers pay theirs
-/* Verified agents pay the agent price, unverified individuals pay the higher individual price. The admin pays the provider (API) price with no markup. */
-const priceFor = async (k, u) => priceView(await px(k), u); // nobody pays below the provider price
+/* STAFF PRICE: the owner can give each service its own price for staff (Admin -> Set Prices). It is stored in the settings table as {"service_key": naira}.
+   No staff price set (or 0) = staff pay the exact provider price, as before. */
+const staffPrices = async () => { try { const m = JSON.parse((await getSet('staff_prices')) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } };
+const staffSet = (m, k) => { const n = Math.floor(Number(m && m[k])); return Number.isFinite(n) && n > 0 ? n : 0; };
+const staffOf = (p, sp) => sp > 0 ? sp : p.cost > 0 ? p.cost : agentOf(p); // the owner's staff price, otherwise the provider price (or the agent price when the provider price is not known yet)
+const priceView = (p, u, sp = 0) => u.admin && p.cost > 0 ? p.cost : u.staff ? staffOf(p, sp) : u.agent ? agentOf(p) : indOf(p); // the owner pays the provider price; staff pay the staff price; agents and customers pay theirs
+/* Verified agents pay the agent price, unverified individuals pay the higher individual price, staff pay the staff price. The admin pays the provider (API) price with no markup. */
+const priceFor = async (k, u) => priceView(await px(k), u, u.staff ? staffSet(await staffPrices(), k) : 0);
 const bal = async id => (await q('SELECT bal FROM users WHERE id=?', id)).bal;
 const charge = async (id, n) => (await run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n)).changes === 1;
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
 let PRO = null; // the professional-features module (pro.js), mounted below
+let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
 const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
 let LINKS_OK = false; // true once the agent_links table exists
@@ -144,6 +150,7 @@ async function init() {
   try { await q('SELECT agent_status, phone FROM users LIMIT 1'); await q('SELECT agent_only, price_ind FROM prices LIMIT 1'); await q('SELECT 1 x FROM agent_apps LIMIT 1'); await q('SELECT 1 x FROM invites LIMIT 1'); }
   catch (e) { throw new Error('The database is missing the newest tables. In Supabase run supabase/1-schema.sql and then supabase/2-app-user.sql again. (' + e.message + ')'); }
   if (PRO && !(await PRO.check())) console.warn('Professional features (password reset, notifications, tickets, referrals) are OFF: run supabase/4-pro-features.sql in Supabase to turn them on.');
+  if (WT && !(await WT.check())) console.warn('Sending money between users is OFF: run supabase/5-wallet-transfers.sql in Supabase to turn it on.');
   try { await q('SELECT 1 x FROM agent_links LIMIT 1'); LINKS_OK = true; } catch { console.warn('Agent registration links are OFF: run supabase/3-agent-links.sql in Supabase to turn them on.'); }
   if ((await getSet('ind_price_v1')) == null) { await run('UPDATE prices SET price_ind = CASE WHEN price_ind = 0 THEN GREATEST(CEIL(price * 1.5 / 50.0)::int * 50, price + 100) ELSE price_ind END'); await setSet('ind_price_v1', '1'); } // one-time: give every service a visible individual price (you can change each one in Admin -> Set Prices)
   if ((await getSet('ind_price_v2')) == null) { // one-time: move individual prices that were still on the first automatic formula (+50%) to the new tiered one. Prices you typed yourself are left alone.
@@ -411,13 +418,13 @@ app.post('/api/logout', (req, res) => req.session.destroy(() => res.clearCookie(
 app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', states: STATES, ...(PRO ? await PRO.publicInfo() : {}) }); }));
 const bankAccounts = c => [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })).filter(b => b.bank && b.number);
 app.post('/api/me', auth, wrap(async (req, res) => {
-  const [rows, t, pend, c] = await Promise.all([all('SELECT k,price,price_ind,cost,active,agent_only FROM prices'),
+  const [rows, t, pend, c, SP] = await Promise.all([all('SELECT k,price,price_ind,cost,active,agent_only FROM prices'),
     q("SELECT COALESCE(SUM(CASE WHEN status='credited' THEN amt END),0) funded, -COALESCE(SUM(CASE WHEN status!='credited' THEN amt END),0) spent FROM tx WHERE uid=?", req.user.id),
-    q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll()]);
+    q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll(), req.user.staff || req.user.admin ? staffPrices() : {}]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
   res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, pending: pend.n,
-    services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
-      ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost } : {}) })) });
+    services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
+      ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost, sellStaff: staffSet(SP, sv.key), staffPrice: staffOf(P[sv.key], staffSet(SP, sv.key)) } : {}) })) });
 }));
 app.post('/api/profile', auth, wrap(async (req, res) => {
   if (req.body.name != null) await run('UPDATE users SET name=? WHERE id=?', String(req.body.name).trim().slice(0, 80), req.user.id);
@@ -723,6 +730,7 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
 VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E });
 PRO = require('./pro.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
+WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO }); // send money to another user by email or phone: see wallet-transfer.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -895,7 +903,20 @@ app.post('/api/admin/invite/create', adm, limit('invite', 30, 60 * 60e3), wrap(a
 app.post('/api/admin/invite/delete', adm, wrap(async (req, res) => { await run('DELETE FROM invites WHERE code=? AND used_by IS NULL', String(req.body.code || '')); res.json({ ok: true }); }));
 app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const s = '%' + String(req.body.q || '').trim().toLowerCase() + '%';
-  res.json({ ok: true, rows: await all("SELECT id,name,email,phone,agent_status,bal,active FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
+  res.json({ ok: true, rows: await all("SELECT id,name,email,phone,agent_status,bal,active,totp_on FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
+}));
+/* ---------- admin turns off a user's two-step login (lost phone). Check the person's identity first. The user is signed out everywhere and told by notice and email. ---------- */
+app.post('/api/admin/user/2fa-reset', adm, limit('2fareset', 20, 60 * 60e3), wrap(async (req, res) => {
+  const u = await q('SELECT id,email,name,totp_on FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
+  if (isAdmin(u.email)) return res.json({ ok: false, msg: 'This is the super admin account. Change its two-step login under Support Settings.' });
+  if (!u.totp_on) return res.json({ ok: false, msg: 'This user does not have two-step login on.' });
+  await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', u.id); await killSessions(u.id);
+  await audit(req.user.email, 'reset_2fa', u.email);
+  try {
+    if (PRO && PRO.notify) await PRO.notify(u.id, 'security', 'Two-step login was turned off', 'Support turned off two-step login on your account after your request. Sign in with your password and set it up again under Profile Settings. If you did not ask for this, change your password and contact support now.', '#/profile');
+    if (PRO && PRO.mail && PRO.mail.ready()) { const m = PRO.mail.layout({ title: 'Two-step login turned off', intro: 'Support turned off two-step login on your DEBONE account after your request.', lines: ['Sign in with your password, then set it up again on your new phone.', 'If you did not ask for this, change your password and contact support immediately.'] }); await Promise.race([PRO.mail.send({ to: u.email, subject: 'Two-step login turned off on your account', html: m.html, text: m.text }), new Promise(r => setTimeout(r, 4000))]); }
+  } catch (e) { console.error('2fa reset notice', e.message); }
+  res.json({ ok: true, msg: 'Two-step login is off for ' + u.email + ' and they were signed out everywhere. They can sign in with their password and set it up again.' });
 }));
 /* ---------- admin funds a wallet directly (agent or customer) after confirming a receipt that came by WhatsApp ---------- */
 app.post('/api/admin/wallet/fund', adm, limit('wfund', 40, 10 * 60e3), wrap(async (req, res) => {
@@ -950,12 +971,18 @@ app.post('/api/admin/user/reset', adm, wrap(async (req, res) => {
   res.json({ ok: true, temp, msg: 'Temporary password set. Share it with the user privately.' });
 }));
 app.post('/api/admin/price', adm, wrap(async (req, res) => {
-  const { key, price, priceInd, cost, active, agentOnly } = req.body, p = Math.floor(Number(price)), c = Math.floor(Number(cost) || 0), pi = priceInd == null || priceInd === '' ? 0 : Math.floor(Number(priceInd));
-  if (!S[key] || !(p >= 0) || !(c >= 0) || !(pi >= 0)) return res.json({ ok: false, msg: 'Enter valid amounts.' });
+  const { key, price, priceInd, priceStaff, cost, active, agentOnly } = req.body, p = Math.floor(Number(price)), c = Math.floor(Number(cost) || 0), pi = priceInd == null || priceInd === '' ? 0 : Math.floor(Number(priceInd));
+  const setStaff = priceStaff !== undefined, ps = priceStaff == null || priceStaff === '' ? 0 : Math.floor(Number(priceStaff)); // staff price: empty or 0 = staff pay the provider price
+  if (!S[key] || !(p >= 0) || !(c >= 0) || !(pi >= 0) || (setStaff && !(ps >= 0 && ps <= 10000000))) return res.json({ ok: false, msg: 'Enter valid amounts.' });
   if (c > 0 && p < c) return res.json({ ok: false, msg: 'Agent price cannot be lower than the provider price (' + c + ').' });
   if (pi > 0 && pi < p) return res.json({ ok: false, msg: 'Individual price cannot be lower than the agent price (' + p + '). Individuals must pay more than agents.' });
-  await run('UPDATE prices SET price=?,price_ind=?,cost=?,active=?,agent_only=COALESCE(?::int,agent_only) WHERE k=?', p, pi, c, active ? 1 : 0, agentOnly == null ? null : (agentOnly ? 1 : 0), key); await audit(req.user.email, 'set_price', `${key}: agent ${p}, individual ${pi || 'auto'}, provider ${c}, ${active ? 'on' : 'off'}${agentOnly == null ? '' : agentOnly ? ', agents only' : ', open to all'}`);
-  res.json({ ok: true, msg: 'Saved.' });
+  await run('UPDATE prices SET price=?,price_ind=?,cost=?,active=?,agent_only=COALESCE(?::int,agent_only) WHERE k=?', p, pi, c, active ? 1 : 0, agentOnly == null ? null : (agentOnly ? 1 : 0), key);
+  if (setStaff) { // one atomic statement, so two quick saves can never overwrite each other
+    if (ps > 0) await run(`INSERT INTO settings(k,v) VALUES('staff_prices',?) ON CONFLICT(k) DO UPDATE SET v=(COALESCE(NULLIF(settings.v,''),'{}')::jsonb || excluded.v::jsonb)::text`, JSON.stringify({ [key]: ps }));
+    else await run(`UPDATE settings SET v=(COALESCE(NULLIF(v,''),'{}')::jsonb - ?::text)::text WHERE k='staff_prices'`, key);
+  }
+  await audit(req.user.email, 'set_price', `${key}: agent ${p}, individual ${pi || 'auto'}, provider ${c}, ${active ? 'on' : 'off'}${agentOnly == null ? '' : agentOnly ? ', agents only' : ', open to all'}${setStaff ? ', staff ' + (ps || 'provider price') : ''}`);
+  res.json({ ok: true, msg: 'Saved.', ...(setStaff ? { staffPrice: ps } : {}) });
 }));
 app.post('/api/admin/sync-prices', adm, wrap(async (req, res) => {
   const r = await vp('lookup.php', { service: 'list' });

@@ -249,6 +249,7 @@ module.exports = function mountPro(ctx) {
     const out = { exported_at: new Date().toISOString(), profile: await q('SELECT id,name,email,phone,created,agent_status' + (ok ? ',email_verified,ref_code' : '') + ' FROM users WHERE id=?', id),
       wallet_history: await all('SELECT id,svc,amt,status,at FROM tx WHERE uid=? ORDER BY id', id), requests: await all('SELECT id,label,price,status,at FROM reqs WHERE uid=? ORDER BY id', id),
       funding_transfers: await all('SELECT ref,amt,credited,status,at FROM transfers WHERE uid=? ORDER BY id', id), card_payments: await all('SELECT ref,amt,status,at FROM pay WHERE uid=? ORDER BY at', id),
+      wallet_to_wallet_transfers: await all('SELECT ref,CASE WHEN from_uid=? THEN \'sent\' ELSE \'received\' END AS direction,amt,note,at FROM wallet_transfers WHERE from_uid=? OR to_uid=? ORDER BY id', id, id, id).catch(() => []),
       agent_application: await all('SELECT business,phone,address,state,regno,status,at FROM agent_apps WHERE uid=? ORDER BY id', id), note: 'Verification results are kept for 30 days and then deleted automatically. Open My Results to download any you still need.' };
     if (ok) { out.support_tickets = []; for (const t of await all('SELECT id,subject,category,status,at FROM tickets WHERE uid=? ORDER BY id', id)) out.support_tickets.push({ ...t, messages: await all('SELECT staff,body,at FROM ticket_msgs WHERE tid=? ORDER BY id', t.id) }); }
     res.json({ ok: true, data: out });
@@ -309,6 +310,7 @@ module.exports = function mountPro(ctx) {
       requests: await all('SELECT id,uid,svc,label,ref,price,status,input,at FROM reqs ORDER BY id ' + cap), bank_transfers: await all('SELECT ref,uid,amt,credited,status,reason,decided_by,at FROM transfers ORDER BY id ' + cap),
       prices: await all('SELECT * FROM prices ORDER BY k'), agent_applications: await all('SELECT id,uid,business,phone,address,state,regno,status,reason,decided_by,at FROM agent_apps ORDER BY id ' + cap),
       settings: await all("SELECT k,v FROM settings WHERE k NOT IN ('secret') AND k NOT LIKE '%key%' AND k NOT LIKE '%secret%' AND k NOT LIKE '%token%'"), admin_log: await all('SELECT id,at,admin,action,detail FROM admin_log ORDER BY id DESC LIMIT 5000') };
+    data.wallet_to_wallet_transfers = await all('SELECT ref,from_uid,to_uid,amt,note,at FROM wallet_transfers ORDER BY id ' + cap).catch(() => []);
     if (ok) { data.tickets = await all('SELECT * FROM tickets ORDER BY id ' + cap); data.ticket_messages = await all('SELECT * FROM ticket_msgs ORDER BY id ' + cap); }
     await audit(req.user.email, 'backup_downloaded', Object.entries(data).filter(([, v]) => Array.isArray(v)).map(([k, v]) => k + ':' + v.length).join(' '));
     res.json({ ok: true, data });

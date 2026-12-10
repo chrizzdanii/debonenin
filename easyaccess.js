@@ -96,7 +96,7 @@ module.exports = function install(c) {
   const plansOf = t => PLANS.p[t] || [];
   const findPlan = (types, id) => { for (const t of types) { const x = plansOf(t).find(p => p.id === String(id)); if (x) return { ...x, type: t }; } return null; };
 
-  /* ---------- prices: provider price + your profit. Agents pay less than individuals; the admin pays the provider price. ---------- */
+  /* ---------- prices: provider price + your profit. Agents pay less than individuals; staff pay the staff price (agent price unless you set a staff profit); the admin pays the provider price. ---------- */
   const DEFM = g => g.startsWith('data_') ? { ap: 3, af: 0, ip: 8, if: 0 } : g.startsWith('tv_') || g === 'electricity' ? { ap: 0, af: 50, ip: 0, if: 100 } : { ap: 0, af: 50, ip: 0, if: 150 };
   async function cfg() {
     let d = {}; try { d = JSON.parse((await getSet('vtu_cfg')) || '{}'); } catch {}
@@ -105,7 +105,9 @@ module.exports = function install(c) {
     return { on, m };
   }
   const margin = (cost, m, agent) => cost + Math.ceil(cost * (agent ? m.ap : m.ip) / 100) + (agent ? m.af : m.if);
-  const priceFor = (cost, m, u) => u.admin ? cost : u.agent ? margin(cost, m, true) : Math.max(margin(cost, m, false), margin(cost, m, true));
+  /* STAFF price: the owner can set a staff profit (percent + naira) per group. Left empty = staff pay the same as agents, which is how it worked before. */
+  const staffMargin = (cost, m) => m.sp == null && m.sf == null ? margin(cost, m, true) : cost + Math.ceil(cost * (m.sp || 0) / 100) + (m.sf || 0);
+  const priceFor = (cost, m, u) => u.admin ? cost : u.staff ? staffMargin(cost, m) : u.agent ? margin(cost, m, true) : Math.max(margin(cost, m, false), margin(cost, m, true));
   const N = n => '₦' + Number(n).toLocaleString('en-NG');
 
   /* ---------- reading what the customer typed ---------- */
@@ -280,13 +282,18 @@ module.exports = function install(c) {
     else if (s === 'tv') n[g] = plansOf(TV[Object.keys(TV).find(k => 'tv_' + TV[k][0].toLowerCase() === g)][1]).length;
     else if (s === 'exam') { const p = plansOf(EXAM[Object.keys(EXAM).find(k => 'exam_' + EXAM[k][0].toLowerCase() === g)][1])[0]; n[g] = p ? p.price : 0; } } return n; };
   app.post('/api/admin/vtu/get', adm, wrap(async (req, res) => { const [g] = await Promise.all([cfg(), ensurePlans()]);
-    res.json({ ok: true, diag: (await getSet('ea_plans_err')) || '', key: !!E.EA_API_KEY, mode: EA_MODE, guard: GUARD, webhookKey: !!E.EA_WEBHOOK_KEY, on: g.on, groups: GROUPS.map(([k, label, svc]) => ({ key: k, label, svc, ...g.m[k] })), counts: counts(), plansAt: PLANS.at || 0, discos: discos(), extraDiscos: DISCOS_BASE.length < discos().length }); }));
+    res.json({ ok: true, diag: (await getSet('ea_plans_err')) || '', key: !!E.EA_API_KEY, mode: EA_MODE, guard: GUARD, webhookKey: !!E.EA_WEBHOOK_KEY, on: g.on, groups: GROUPS.map(([k, label, svc]) => ({ key: k, label, svc, ...g.m[k], sp: g.m[k].sp == null ? null : g.m[k].sp, sf: g.m[k].sf == null ? null : g.m[k].sf })), counts: counts(), plansAt: PLANS.at || 0, discos: discos(), extraDiscos: DISCOS_BASE.length < discos().length }); }));
   app.post('/api/admin/vtu/save', adm, wrap(async (req, res) => {
     const on = {}, m = {}, bi = req.body || {};
     for (const s of ['data', 'tv', 'electricity', 'exam']) on[s] = (bi.on || {})[s] ? 1 : 0;
+    const blank = z => z === '' || z == null;
     for (const [g] of GROUPS) { const x = (bi.m || {})[g] || {}, v = { ap: Number(x.ap), af: Math.floor(Number(x.af)), ip: Number(x.ip), if: Math.floor(Number(x.if)) };
       if (![v.ap, v.ip].every(z => z >= 0 && z <= 50) || ![v.af, v.if].every(z => Number.isInteger(z) && z >= 0 && z <= 100000)) return res.json({ ok: false, msg: 'Enter valid amounts for ' + g + ' (percent 0 to 50, naira whole numbers).' });
       if (v.ip < v.ap || v.if < v.af) return res.json({ ok: false, msg: 'Customer profit cannot be lower than agent profit (' + g + '). Individuals must pay more than agents.' });
+      if (!(blank(x.sp) && blank(x.sf))) { // staff profit: both empty = staff pay what agents pay; otherwise an empty box counts as 0
+        const sp = blank(x.sp) ? 0 : Number(x.sp), sf = blank(x.sf) ? 0 : Number(x.sf);
+        if (!(sp >= 0 && sp <= 50) || !Number.isInteger(sf) || sf < 0 || sf > 100000) return res.json({ ok: false, msg: 'Enter a valid staff profit for ' + g + ' (percent 0 to 50, naira whole numbers), or leave both staff boxes empty.' });
+        v.sp = sp; v.sf = sf; }
       m[g] = v; }
     await setSet('vtu_cfg', JSON.stringify({ on, m })); await audit(req.user.email, 'vtu_prices', Object.entries(on).map(([k, v]) => k + ':' + (v ? 'on' : 'off')).join(' '));
     res.json({ ok: true, msg: 'Saved.' });

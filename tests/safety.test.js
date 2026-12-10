@@ -55,7 +55,7 @@ test('a normal slip is charged; a provider failure is refunded', async () => {
 });
 test('agency request accepted WITHOUT a request id keeps the money and goes to review (no silent loss)', async () => {
   await fund('cust', 5000); const b = await bal('cust'), r = await call('cust', 'run', { service: 'validation', f: { nin: '12345678901', error_type: 'sim' } });
-  assert.equal(r.ok, true); assert.equal(await bal('cust'), b - 800);
+  assert.equal(r.ok, true); assert.equal(await bal('cust'), b - 900);
   const row = (await dbq("SELECT id,status FROM reqs WHERE ref='REVIEW'"))[0]; assert.equal(row.status, 'review');
   assert.equal((await call('admin', 'admin/requests')).rows.find(x => x.id === row.id).status, 'review');
   assert.equal((await call('admin', 'admin/req/refund', { id: row.id })).ok, true); assert.equal(await bal('cust'), b);
