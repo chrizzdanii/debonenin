@@ -395,6 +395,20 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
   await regen(req); req.session.uid = id; if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
   res.json({ ok: true, agentPending: !!ap });
 }));
+/* ---------- two-step login recovery codes (needs supabase/6-recovery-codes.sql; until then two-step login works as before) ---------- */
+const RC = { ok: false, at: 0 };
+async function rcReady() { if (RC.ok) return true; if (Date.now() - RC.at < 30000) return false; RC.at = Date.now(); try { await q('SELECT 1 x FROM recovery_codes LIMIT 1'); RC.ok = true; } catch { RC.ok = false; } return RC.ok; }
+const rcNorm = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const isRecoveryShape = c => /^[A-Z2-7]{10}$/.test(rcNorm(c)) && !/^\d{6}$/.test(String(c).replace(/\s/g, ''));
+const rcHash = (uid, c) => crypto.createHash('sha256').update('rc:' + uid + ':' + rcNorm(c)).digest('hex');
+async function rcUse(uid, c) { if (!(await rcReady())) return false; return (await run('UPDATE recovery_codes SET used_at=now() WHERE uid=? AND hash=? AND used_at IS NULL', uid, rcHash(uid, c))).changes === 1; }
+async function rcLeft(uid) { if (!(await rcReady())) return 0; return (await q('SELECT COUNT(*) n FROM recovery_codes WHERE uid=? AND used_at IS NULL', uid)).n; }
+async function rcMake(uid) { // replaces any old codes with 8 new ones; the plain codes are returned ONCE and never stored
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', codes = [];
+  while (codes.length < 8) { const b = crypto.randomBytes(10); let c = ''; for (let i = 0; i < 10; i++) c += A[b[i] % 32]; if (!codes.includes(c)) codes.push(c); }
+  await tx(async X => { await X.run('DELETE FROM recovery_codes WHERE uid=?', uid); for (const c of codes) await X.run('INSERT INTO recovery_codes(uid,hash) VALUES(?,?)', uid, rcHash(uid, c)); });
+  return codes.map(c => c.slice(0, 5) + '-' + c.slice(5));
+}
 const DUMMY = bcrypt.hashSync('x', 10);
 app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
@@ -405,10 +419,17 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
   if (!u.active) return res.json({ ok: false, msg: 'This account has been suspended. Contact support.' });
   if (u.totp_on) {
     const code = String(req.body.code || '').replace(/\s/g, '');
-    if (!code) return res.json({ ok: false, needCode: true, msg: 'Enter the 6-digit code from your authenticator app.' });
-    const st = totpCheck(u.totp_secret, code, u.totp_last);
-    if (!st) return res.json({ ok: false, needCode: true, msg: 'That code is wrong or has expired. Try the next code.' });
-    await run('UPDATE users SET totp_last=? WHERE id=?', st, u.id);
+    if (!code) return res.json({ ok: false, needCode: true, msg: 'Enter the 6-digit code from your authenticator app. If you lost your phone, enter one of your recovery codes instead.' });
+    if (isRecoveryShape(code)) { // a one-time recovery code (for someone who lost their phone) works instead of the authenticator code, once
+      if (!(await rcUse(u.id, code))) return res.json({ ok: false, needCode: true, msg: 'That recovery code is wrong or was already used.' });
+      const left = await rcLeft(u.id);
+      try { if (PRO) await PRO.notify(u.id, 'security', 'Recovery code used', 'A recovery code was used to sign in to your account. You have ' + left + ' left. If this was not you, change your password now.', '#/profile'); } catch {}
+      await audit(u.email, '2fa_recovery_login', 'signed in with a recovery code, ' + left + ' left');
+    } else {
+      const st = totpCheck(u.totp_secret, code, u.totp_last);
+      if (!st) return res.json({ ok: false, needCode: true, msg: 'That code is wrong or has expired. Try the next code.' });
+      await run('UPDATE users SET totp_last=? WHERE id=?', st, u.id);
+    }
   }
   await regen(req); req.session.uid = u.id;
   if (isAdmin(u.email)) req.session.cookie.maxAge = 12 * 36e5; // admin sessions end after 12 hours
@@ -464,15 +485,32 @@ app.post('/api/2fa/enable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, 
   const st = totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), 0);
   if (!st) return res.json({ ok: false, msg: 'That code is wrong. Check the time on your phone and try again.' });
   await run('UPDATE users SET totp_on=1,totp_last=? WHERE id=?', st, req.user.id); await audit(req.user.email, '2fa_enabled', 'two-step login turned on');
-  res.json({ ok: true, msg: 'Two-step login is on. You will need a code every time you sign in.' });
+  let codes = null; try { if (await rcReady()) codes = await rcMake(req.user.id); } catch (e) { console.error('recovery codes', e.message); }
+  res.json({ ok: true, codes, msg: 'Two-step login is on. You will need a code every time you sign in.' });
 }));
 app.post('/api/2fa/disable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => {
   const u = await q('SELECT pass,totp_secret,totp_on,totp_last FROM users WHERE id=?', req.user.id);
   if (!u.totp_on) return res.json({ ok: false, msg: 'Two-step login is not on.' });
   if (!(await bcrypt.compare(String(req.body.pass || ''), u.pass))) return res.json({ ok: false, msg: 'Your password is wrong.' });
-  if (!totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), u.totp_last)) return res.json({ ok: false, msg: 'That code is wrong or expired.' });
+  const dc = String(req.body.code || '').replace(/\s/g, '');
+  if (isRecoveryShape(dc)) { if (!(await rcUse(req.user.id, dc))) return res.json({ ok: false, msg: 'That recovery code is wrong or was already used.' }); }
+  else if (!totpCheck(u.totp_secret, dc, u.totp_last)) return res.json({ ok: false, msg: 'That code is wrong or expired.' });
   await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', req.user.id); await audit(req.user.email, '2fa_disabled', 'two-step login turned off');
+  try { if (await rcReady()) await run('DELETE FROM recovery_codes WHERE uid=?', req.user.id); } catch {}
   res.json({ ok: true, msg: 'Two-step login is off.' });
+}));
+
+app.post('/api/2fa/recovery/status', auth, wrap(async (req, res) => res.json({ ok: true, ready: await rcReady(), on: !!req.user.totp_on, left: req.user.totp_on ? await rcLeft(req.user.id) : 0 })));
+app.post('/api/2fa/recovery/new', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, res) => { // a fresh set of 8 codes; the old ones stop working. Needs the password and a current authenticator code
+  if (!(await rcReady())) return res.json({ ok: false, msg: 'Recovery codes are being set up. Please try again later.' });
+  const u = await q('SELECT pass,totp_secret,totp_on,totp_last FROM users WHERE id=?', req.user.id);
+  if (!u.totp_on) return res.json({ ok: false, msg: 'Turn on two-step login first.' });
+  if (typeof req.body.pass !== 'string' || !(await bcrypt.compare(req.body.pass, u.pass))) return res.json({ ok: false, msg: 'Your password is wrong.' });
+  const st = totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), u.totp_last);
+  if (!st) return res.json({ ok: false, msg: 'That authenticator code is wrong or expired.' });
+  if (!(await run('UPDATE users SET totp_last=? WHERE id=? AND totp_last<?', st, req.user.id, st)).changes) return res.json({ ok: false, msg: 'That code was just used. Wait for the next code.' });
+  const codes = await rcMake(req.user.id); await audit(req.user.email, '2fa_recovery_new', 'new recovery codes made');
+  res.json({ ok: true, codes, msg: 'New recovery codes made. The old ones no longer work.' });
 }));
 
 /* ---------- agent verification ---------- */
@@ -554,7 +592,7 @@ async function runBvnRet(req, res, base, f, price) {
   return await fail(msg ? 'Could not complete this check.' : 'No reply from the provider.');
 }
 app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res) => {
-  const base = S[req.body.service]; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
+  const base = Object.prototype.hasOwnProperty.call(S, String(req.body.service)) ? S[req.body.service] : null; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
   if (!pr0.active) return res.json({ ok: false, msg: 'This service is switched off right now.' });
   if (pr0.agent_only && !req.user.agent) return res.json({ ok: false, locked: true, msg: 'This service is currently restricted to verified agents. Apply under Agent Verification to use it.' });
@@ -730,7 +768,7 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
 VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E });
 PRO = require('./pro.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
-WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO }); // send money to another user by email or phone: see wallet-transfer.js
+WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -769,7 +807,8 @@ app.post('/api/transfer/proof', auth, limit('tproof', 10, 10 * 60e3), express.js
   if (buf.length > MAX_PROOF) return res.json({ ok: false, msg: 'The receipt is larger than 2.5 MB. Please upload a smaller photo or PDF.' });
   if (buf.length < 200 || !MAGIC[m[1]](buf)) return res.json({ ok: false, msg: 'That file is not a valid receipt image or PDF.' });
   const hash = crypto.createHash('sha256').update(buf).digest('hex'), ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[m[1]];
-  await run("UPDATE transfers SET status='proof_uploaded',reason='',proof=?,proof_mime=?,proof_name=?,proof_hash=?,upd=now() WHERE id=?", buf, m[1], String(req.body.name || 'receipt.' + ext).replace(/[^\w.\- ]/g, '').slice(0, 80) || 'receipt.' + ext, hash, t.id);
+  const up = await run("UPDATE transfers SET status='proof_uploaded',reason='',proof=?,proof_mime=?,proof_name=?,proof_hash=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected','whatsapp_sent')", buf, m[1], String(req.body.name || 'receipt.' + ext).replace(/[^\w.\- ]/g, '').slice(0, 80) || 'receipt.' + ext, hash, t.id); // the status check is repeated inside the UPDATE, so an approval that lands at the same moment can never be undone
+  if (!up.changes) return res.json({ ok: false, msg: 'A receipt is not needed for this transfer.' });
   res.json({ ok: true, transfer: tView(await q('SELECT ' + T_COLS + ' FROM transfers WHERE id=?', t.id), bankAccounts(await cfgAll())) });
 }));
 /* The customer can send the receipt on WhatsApp instead of uploading it. The order then waits for the admin, who checks the WhatsApp chat and the bank alert before approving. */
@@ -911,6 +950,7 @@ app.post('/api/admin/user/2fa-reset', adm, limit('2fareset', 20, 60 * 60e3), wra
   if (isAdmin(u.email)) return res.json({ ok: false, msg: 'This is the super admin account. Change its two-step login under Support Settings.' });
   if (!u.totp_on) return res.json({ ok: false, msg: 'This user does not have two-step login on.' });
   await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', u.id); await killSessions(u.id);
+  try { if (await rcReady()) await run('DELETE FROM recovery_codes WHERE uid=?', u.id); } catch {}
   await audit(req.user.email, 'reset_2fa', u.email);
   try {
     if (PRO && PRO.notify) await PRO.notify(u.id, 'security', 'Two-step login was turned off', 'Support turned off two-step login on your account after your request. Sign in with your password and set it up again under Profile Settings. If you did not ask for this, change your password and contact support now.', '#/profile');

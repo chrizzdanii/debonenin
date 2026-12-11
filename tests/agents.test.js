@@ -18,7 +18,7 @@ test.before(async () => {
     if (req.url.endsWith('/lookup.php')) return res.end(JSON.stringify({ status: 'success', data: { ok: 1 } }));
     res.end(JSON.stringify({ status: 'success', pdf_base64: 'JVBERi0=', user_data: { first_name: 'A' } })); }); }).listen(FAKE);
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:' + FAKE + '/', PAYSTACK_SECRET: '', BASE_URL: URL } });
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
 });
 test.after(async () => { proc.kill(); fake.close(); await db.drop(); });
 

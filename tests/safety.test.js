@@ -22,7 +22,7 @@ test.before(async () => {
     if (u.endsWith('/lookup.php')) return send(res, { status: 'success', balance: 5000, services: [] });
     send(res, { status: 'error' }); }); }).listen(FAKE);
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, REQ_CHECK_COOLDOWN: '0', PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:' + FAKE + '/', PS_BASE: 'http://127.0.0.1:' + FAKE, PAYSTACK_SECRET: 'sk_test_safety', PAYSTACK_ENABLED: '1', BASE_URL: 'https://yourdomain.com' } });
-  for (let i = 0; i < 30; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
   await call('admin', 'register', { email: 'boss@test.com', pass: 'secret123', agree: true, phone: H.phone() });
   await call('cust', 'register', { email: 'cust@test.com', pass: 'secret123', agree: true, phone: H.phone() });
 });

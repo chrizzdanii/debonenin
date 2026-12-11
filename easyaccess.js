@@ -211,7 +211,7 @@ module.exports = function install(c) {
       if (cls(v) !== 'success') { const f = why(v, u.admin, 'Verification failed. Check the number and try again.'); if (f.internal) await audit('system', 'vtu_unavailable', o.label + ': ' + f.raw); return res.json({ ok: false, msg: f.msg.replace(' You were not charged.', '') }); }
       o.cname = v.json.customer_name;
     }
-    const lock = lockKey(u.id + '|' + o.svc + '|' + JSON.stringify(o.body));
+    const lock = lockKey(u.id + '|' + o.svc + '|' + JSON.stringify({ ...o.body, client_reference: undefined })); // the reference is new on every tap, so it must not be part of the lock
     if (!(await getLock(lock))) return res.json({ ok: false, msg: 'This request is already being processed.' });
     let debited = false, settled = false, sent = false;
     const hold = async (status, ref, r) => { // money stays with us, the order is tracked, and it is settled by the webhook, the scheduled job or the admin

@@ -18,16 +18,38 @@ create index if not exists ix_wt_from on wallet_transfers (from_uid, id);
 create index if not exists ix_wt_to on wallet_transfers (to_uid, id);
 create index if not exists ix_wt_at on wallet_transfers (at);
 
--- the website's restricted database user may use the new table; the public (anon) web API may not
+-- the admin can reverse a wrong transfer (once). The row is kept and marked, never deleted.
+alter table wallet_transfers add column if not exists reversed_at timestamptz;
+alter table wallet_transfers add column if not exists reversed_by text;
+alter table wallet_transfers add column if not exists reverse_reason text;
+
+-- the admin can stop one user from sending money (they can still receive)
+create table if not exists p2p_blocked (
+  uid integer primary key references users(id),
+  by text,
+  at timestamptz not null default now()
+);
+
+-- each user's 4-digit transfer PIN (stored only as a one-way hash, like a password)
+create table if not exists user_pin (
+  uid integer primary key references users(id),
+  hash text not null,
+  at timestamptz not null default now()
+);
+
+-- the website's restricted database user may use the new tables; the public (anon) web API may not
 do $$
+declare t text;
 begin
-  alter table public.wallet_transfers enable row level security;
-  if exists (select 1 from pg_roles where rolname = 'anon') then revoke all on public.wallet_transfers from anon; end if;
-  if exists (select 1 from pg_roles where rolname = 'authenticated') then revoke all on public.wallet_transfers from authenticated; end if;
-  if exists (select 1 from pg_roles where rolname = 'dv_app') then
-    grant select, insert, update, delete on public.wallet_transfers to dv_app;
-    grant usage, select on all sequences in schema public to dv_app;
-    drop policy if exists dv_app_all on public.wallet_transfers;
-    create policy dv_app_all on public.wallet_transfers for all to dv_app using (true) with check (true);
-  end if;
+  foreach t in array array['wallet_transfers','p2p_blocked','user_pin'] loop
+    execute format('alter table public.%I enable row level security', t);
+    if exists (select 1 from pg_roles where rolname = 'anon') then execute format('revoke all on public.%I from anon', t); end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('revoke all on public.%I from authenticated', t); end if;
+    if exists (select 1 from pg_roles where rolname = 'dv_app') then
+      execute format('grant select, insert, update, delete on public.%I to dv_app', t);
+      execute format('drop policy if exists dv_app_all on public.%I', t);
+      execute format('create policy dv_app_all on public.%I for all to dv_app using (true) with check (true)', t);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'dv_app') then grant usage, select on all sequences in schema public to dv_app; end if;
 end $$;

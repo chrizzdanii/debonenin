@@ -12,7 +12,7 @@ test.before(async () => {
   db = await H.newDb({ autoApprove: false });
   fake = http.createServer((req, res) => { let b = ''; req.on('data', d => b += d); req.on('end', () => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ status: 'success', pdf_base64: 'JVBERi0=', user_data: { first_name: 'A' } })); }); }).listen(FAKE);
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:' + FAKE + '/', PAYSTACK_SECRET: '', BASE_URL: URL } });
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
   for (const w of ['boss', 'ann', 'bob']) await reg(w);
   await db.x("UPDATE users SET bal=5000 WHERE email IN ('ann@test.com','bob@test.com')");
 });

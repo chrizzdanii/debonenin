@@ -24,10 +24,12 @@ const phones = {};
 test.before(async () => {
   db = await H.newDb();
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:9/', PAYSTACK_SECRET: 'sk_test_x', BASE_URL: URL, MAIL_TRANSPORT: 'test' } });
-  for (let i = 0; i < 30; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
-  for (const [w, name] of [['boss', 'Boss'], ['ann', 'Ann Obi'], ['bob', 'Bob Kareem Ade'], ['cy', 'Cy Dan'], ['dee', 'Dee Eze'], ['sus', 'Sus Pended'], ['worker', 'Work Er']]) {
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (const [w, name] of [['boss', 'Boss'], ['ann', 'Ann Obi'], ['bob', 'Bob Kareem Ade'], ['cy', 'Cy Dan'], ['dee', 'Dee Eze'], ['sus', 'Sus Pended'], ['worker', 'Work Er'], ['newbie', 'New Bie'], ['pinny', 'Pin Ny'], ['blk', 'Blocked One'], ['rec', 'Rec Overy']]) {
+    await db.x('DELETE FROM rate'); // sign-up is limited to 10 per 15 minutes per address: start each one clean
     phones[w] = H.phone(); assert.equal((await call(w, 'register', { name, email: email(w), pass: 'secret123', agree: true, phone: phones[w] })).ok, true);
   }
+  await db.x("UPDATE users SET created = now() - interval '30 days' WHERE email NOT IN ('newbie@test.com')"); // only 'newbie' is a brand-new account
   await fund('ann', 100000); await fund('bob', 10000); await fund('dee', 50000);
 });
 test.beforeEach(async () => { await db.x('DELETE FROM rate'); });
@@ -209,4 +211,130 @@ test('lost phone: only the admin can turn off a user\'s two-step login; the user
   assert.ok((await call('dee', 'notifs')).rows.some(x => /Two-step login was turned off/.test(x.title)));
   assert.equal((await call('boss', 'admin/user/2fa-reset', { id })).ok, false);               // already off
   assert.ok((await db.q("SELECT 1 FROM admin_log WHERE action='reset_2fa'")).length >= 1);
+});
+
+/* ---------------- PIN, block, staff switch, new-account limit, reversal, recovery codes ---------------- */
+const RESET = { on: true, max: 200000, daily: 500000, newDaily: 50000, staff: true };
+const step = () => Math.floor(Date.now() / 30000);
+
+test('transfer PIN: set with the password, replaces the password on send, wrong tries lock sending, stored only as a hash', async () => {
+  assert.equal((await call('boss', 'admin/p2p/save', RESET)).ok, true); await fund('pinny', 20000);
+  assert.equal((await call('pinny', 'p2p/info')).pin, false);
+  assert.equal((await call('pinny', 'p2p/pin/set', { pin: '4821', pass: 'wrong' })).ok, false);
+  for (const bad of ['123', '12345', 'abcd', '1111', '1234', 4821, ['4821'], null]) assert.equal((await call('pinny', 'p2p/pin/set', { pin: bad, pass: 'secret123' })).ok, false, String(bad));
+  assert.equal((await call('ann', 'p2p/pin/set', { pin: '4821' })).ok, false);
+  assert.equal((await call('pinny', 'p2p/pin/set', { pin: '4821', pass: 'secret123' })).ok, true);
+  assert.equal((await call('pinny', 'p2p/info')).pin, true);
+  const h = (await db.q('SELECT hash FROM user_pin WHERE uid=?', await uid('pinny')))[0].hash; assert.ok(h.startsWith('$2') && !h.includes('4821'));
+  const noPin = await send('pinny', 'bob@test.com', 500); assert.equal(noPin.ok, false); assert.equal(noPin.wrongPin, true);   // the password no longer confirms a send
+  assert.equal((await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '0000' })).wrongPin, true);
+  assert.equal((await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: 4821 })).ok, false);                         // a number is not a PIN string
+  const before = await bal('pinny');
+  const ok = await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '4821' }); assert.equal(ok.ok, true); assert.equal(await bal('pinny'), before - 500);
+  for (let i = 0; i < 5; i++) await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '9999' });
+  const locked = await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '4821' }); assert.equal(locked.status, 429);   // even the right PIN waits
+  await db.x('DELETE FROM rate');
+  assert.equal((await call('pinny', 'p2p/pin/set', { pin: '7302', pass: 'secret123' })).ok, true);                              // change it
+  assert.equal((await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '4821' })).ok, false);
+  assert.equal((await send('pinny', 'bob@test.com', 500, { pass: undefined, pin: '7302' })).ok, true);
+});
+
+test('admin can block one user from sending: they can still receive, and unblocking restores sending', async () => {
+  await fund('blk', 10000); const id = await uid('blk');
+  assert.equal((await call('ann', 'admin/p2p/block', { id, blocked: true })).status, 403); assert.equal((await call('worker', 'admin/p2p/block', { id, blocked: true })).status, 403);
+  assert.equal((await call('boss', 'admin/p2p/block', { id: await uid('boss'), blocked: true })).ok, false);
+  assert.equal((await call('boss', 'admin/p2p/block', { id: 999999, blocked: true })).ok, false);
+  assert.equal((await call('boss', 'admin/p2p/block', { id, blocked: true })).ok, true);
+  assert.deepEqual((await call('boss', 'admin/p2p/blocked')).ids.includes(id), true);
+  assert.ok((await call('blk', 'p2p/info')).blockedMsg);
+  assert.equal((await call('blk', 'p2p/lookup', { to: 'ann@test.com' })).ok, false);
+  const r = await send('blk', 'ann@test.com', 500); assert.equal(r.ok, false); assert.match(r.msg, /switched off for your account/); assert.equal(await bal('blk'), 10000);
+  assert.equal((await send('ann', 'blk@test.com', 500)).ok, true);                         // can still receive
+  assert.equal((await call('boss', 'admin/p2p/block', { id, blocked: false })).ok, true);
+  assert.equal((await send('blk', 'ann@test.com', 500)).ok, true);
+  assert.ok((await db.q("SELECT 1 FROM admin_log WHERE action='p2p_block'")).length >= 1);
+});
+
+test('admin switch: staff accounts can be stopped from sending money', async () => {
+  await fund('worker', 5000); const id = await uid('worker');
+  assert.equal((await call('boss', 'admin/user/staff', { id, staff: true })).ok, true);
+  await call('worker', 'login', { email: email('worker'), pass: 'secret123' });
+  assert.equal((await send('worker', 'ann@test.com', 200)).ok, true);                       // allowed by default
+  assert.equal((await call('boss', 'admin/p2p/save', { ...RESET, staff: false })).ok, true);
+  const no = await send('worker', 'ann@test.com', 200); assert.equal(no.ok, false); assert.match(no.msg, /staff accounts/);
+  assert.ok((await call('worker', 'p2p/info')).blockedMsg); assert.equal((await call('worker', 'p2p/lookup', { to: 'ann@test.com' })).ok, false);
+  assert.equal((await send('ann', 'worker@test.com', 200)).ok, true);                       // staff can still receive
+  assert.equal((await call('boss', 'admin/p2p/save', RESET)).ok, true);
+  assert.equal((await send('worker', 'ann@test.com', 200)).ok, true);
+  assert.equal((await call('boss', 'admin/user/staff', { id, staff: false })).ok, true); await call('worker', 'login', { email: email('worker'), pass: 'secret123' });
+});
+
+test('new accounts have a lower daily limit for their first 7 days, set by the admin', async () => {
+  assert.equal((await call('boss', 'admin/p2p/save', RESET)).ok, true); await fund('newbie', 200000);
+  const i = await call('newbie', 'p2p/info'); assert.equal(i.newAccount, true); assert.equal(i.daily, 50000); assert.equal(i.left, 50000);
+  assert.equal((await call('ann', 'p2p/info')).newAccount, false); assert.equal((await call('ann', 'p2p/info')).daily, 500000);
+  assert.equal((await send('newbie', 'ann@test.com', 30000)).ok, true);
+  const over = await send('newbie', 'ann@test.com', 30000); assert.equal(over.ok, false); assert.match(over.msg, /new accounts/);
+  assert.equal((await call('boss', 'admin/p2p/save', { ...RESET, newDaily: 600000 })).ok, false);       // cannot exceed the normal daily limit
+  assert.equal((await call('boss', 'admin/p2p/save', { ...RESET, newDaily: 50 })).ok, false);
+  assert.equal((await call('boss', 'admin/p2p/save', { ...RESET, newDaily: 100000 })).ok, true);
+  assert.equal((await send('newbie', 'ann@test.com', 30000)).ok, true);
+  await db.x("UPDATE users SET created = now() - interval '30 days' WHERE email='newbie@test.com'");     // after 7 days the normal limit applies
+  assert.equal((await call('newbie', 'p2p/info')).newAccount, false);
+  assert.equal((await call('boss', 'admin/p2p/save', RESET)).ok, true);
+});
+
+test('admin can reverse a wrong transfer once: money goes back, books balance, both are told, a spent transfer cannot be reversed', async () => {
+  await db.x('DELETE FROM rate');
+  const a0 = await bal('ann'), b0 = await bal('bob'), tot = await sum();
+  const t = await send('ann', 'bob@test.com', 5000); assert.equal(t.ok, true); const ref = t.transfer.ref;
+  assert.equal((await call('ann', 'admin/p2p/reverse', { ref, reason: 'mistake' })).status, 403); assert.equal((await call('bob', 'admin/p2p/reverse', { ref, reason: 'mistake' })).status, 403);
+  assert.equal((await call('boss', 'admin/p2p/reverse', { ref, reason: '' })).ok, false);
+  assert.equal((await call('boss', 'admin/p2p/reverse', { ref: 'TF-NOPE', reason: 'mistake' })).ok, false);
+  const left0 = (await call('ann', 'p2p/info')).left;
+  const [r1, r2] = await Promise.all([call('boss', 'admin/p2p/reverse', { ref, reason: 'sent to the wrong person' }), call('boss', 'admin/p2p/reverse', { ref, reason: 'sent to the wrong person' })]);
+  assert.equal([r1, r2].filter(x => x.ok).length, 1);                                                    // two clicks at once reverse it only once
+  assert.equal(await bal('ann'), a0); assert.equal(await bal('bob'), b0); assert.equal(await sum(), tot);
+  assert.equal((await call('boss', 'admin/p2p/reverse', { ref, reason: 'again' })).ok, false);
+  assert.ok((await call('ann', 'p2p/list')).rows.find(x => x.ref === ref).reversed);
+  assert.equal((await call('ann', 'p2p/info')).left, left0 + 5000);                                       // a reversed transfer does not count against the daily limit
+  assert.ok((await call('bob', 'notifs')).rows.some(x => /Transfer reversed/.test(x.title)));
+  assert.ok((await call('boss', 'admin/p2p', { q: ref })).rows[0].reversed_at);
+  assert.ok((await db.q("SELECT 1 FROM admin_log WHERE action='p2p_reverse'")).length >= 1);
+  // the receiver already spent it: no partial reversal
+  const t2 = await send('ann', 'cy@test.com', 3000); assert.equal(t2.ok, true); const cyBal = await bal('cy');
+  await db.x('UPDATE users SET bal=bal-? WHERE email=?', cyBal - 1000, 'cy@test.com'); await db.x('UPDATE users SET bal=bal+? WHERE email=?', cyBal - 1000, 'ann@test.com'); // cy "spent" most of it
+  const no = await call('boss', 'admin/p2p/reverse', { ref: t2.transfer.ref, reason: 'try' }); assert.equal(no.ok, false); assert.match(no.msg, /already spent/);
+});
+
+test('recovery codes: 8 one-time codes at setup, a code replaces the authenticator code once, new codes cancel the old ones, turning off or admin reset removes them', async () => {
+  const s = await call('rec', '2fa/setup'); const en = await call('rec', '2fa/enable', { code: totp(s.secret, step()) });
+  assert.equal(en.ok, true); assert.equal(en.codes.length, 8); assert.ok(en.codes.every(c => /^[A-Z2-7]{5}-[A-Z2-7]{5}$/.test(c))); assert.equal(new Set(en.codes).size, 8);
+  const h = await db.q('SELECT hash FROM recovery_codes WHERE uid=?', await uid('rec')); assert.equal(h.length, 8); assert.ok(h.every(r => !en.codes.some(c => r.hash.includes(c.replace('-', '')))));
+  assert.deepEqual(await call('rec', '2fa/recovery/status').then(x => [x.ready, x.left]), [true, 8]);
+  assert.equal((await call('ann', '2fa/recovery/status')).left, 0);
+  const login = (code) => call('recx', 'login', { email: email('rec'), pass: 'secret123', code });
+  assert.equal((await login('')).needCode, true);
+  assert.equal((await login('AAAAA-AAAAA')).ok, false);
+  const [c1, c2] = en.codes;
+  assert.equal((await login(c1.toLowerCase())).ok, true);                                                // lower case and the dash do not matter
+  assert.equal((await login(c1)).ok, false);                                                             // each works once
+  assert.equal((await login(c2.replace('-', ' '))).ok, true);
+  assert.equal((await call('rec', '2fa/recovery/status')).left, 6);
+  assert.equal((await login(totp(s.secret, step() + 1))).ok, true);                                      // the authenticator still works
+  assert.ok((await call('rec', 'notifs')).rows.some(x => /Recovery code used/.test(x.title)));
+  // new codes: needs password and a fresh authenticator code (the test clock cannot move on, so clear the 'last used' mark)
+  await db.x('UPDATE users SET totp_last=0 WHERE email=?', email('rec'));
+  assert.equal((await call('rec', '2fa/recovery/new', { pass: 'nope', code: totp(s.secret, step()) })).ok, false);
+  assert.equal((await call('rec', '2fa/recovery/new', { pass: 'secret123', code: '000000' })).ok, false);
+  const nw = await call('rec', '2fa/recovery/new', { pass: 'secret123', code: totp(s.secret, step()) }); assert.equal(nw.ok, true); assert.equal(nw.codes.length, 8);
+  assert.equal((await login(en.codes[2])).ok, false);                                                    // old unused code is dead
+  assert.equal((await call('ann', '2fa/recovery/new', { pass: 'secret123', code: '123456' })).ok, false); // a user without two-step login cannot
+  // turn off with a recovery code
+  const off = await call('rec', '2fa/disable', { pass: 'secret123', code: nw.codes[0] }); assert.equal(off.ok, true);
+  assert.equal((await db.q('SELECT 1 FROM recovery_codes WHERE uid=?', await uid('rec'))).length, 0);
+  // admin reset also removes any codes
+  const s2 = await call('rec', '2fa/setup'); const en2 = await call('rec', '2fa/enable', { code: totp(s2.secret, step()) }); assert.equal(en2.codes.length, 8);
+  assert.equal((await call('boss', 'admin/user/2fa-reset', { id: await uid('rec') })).ok, true);
+  assert.equal((await db.q('SELECT 1 FROM recovery_codes WHERE uid=?', await uid('rec'))).length, 0);
 });

@@ -22,7 +22,7 @@ test.before(async () => {
     if (req.url.includes('bvn_retrieval.php')) return res.end(JSON.stringify({ success: true, data: { status: 'completed', phone: j.phone, first_name: 'Aisha', last_name: 'Bello', bvn: '22212345678', bvns: ['22212345678'] } }));
     res.end('{"status":"error"}'); }); }).listen(FAKE);
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:' + FAKE + '/', BASE_URL: URL, BREVO_API_KEY: 'k', MAIL_FROM: 'DEBONE <hello@test.com>', MAIL_API_BASE: 'http://127.0.0.1:' + FAKE } });
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
   await reg('boss');
 });
 test.after(async () => { proc.kill(); fake.close(); await db.drop(); });

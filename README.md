@@ -1,7 +1,7 @@
 # DEBONE Digital Hub (Vercel + Supabase edition)
 
 NIN, BVN, CAC, TIN, ID, vehicle and bank verifications, IPE clearance, NIN validation and personalisation.
-Wallet funding by Paystack and by bank transfer with receipt approval. Admin tools, two-step admin login.
+Wallet funding by Paystack and by bank transfer with receipt approval. Admin tools, two-step login with recovery codes, Send Money between users (transfer PIN, limits, block, reverse).
 
 **To put it live, follow `DEPLOY-GUIDE.md` step by step.**
 

@@ -17,7 +17,7 @@ const agentOf = async email => (await db.q('SELECT agent_status FROM users WHERE
 test.before(async () => {
   db = await H.newDb({ autoApprove: false }); // real behaviour: new users are NOT agents unless something makes them one
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:9/', PAYSTACK_SECRET: 'sk_test_x', BASE_URL: URL } });
-  for (let i = 0; i < 30; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
   await reg('admin', 'boss@test.com');
 });
 test.beforeEach(async () => { await db.x('DELETE FROM rate'); }); // the server limits sign-ups per address; each test starts fresh

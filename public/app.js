@@ -130,7 +130,7 @@ async function authView(){
   if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
     if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';typeW.classList.add('hide');acct='customer';paint()}
     else{agNote.textContent=lk.msg;agNote.classList.remove('hide')}}
-  const code=h('input',{placeholder:'123456',inputmode:'numeric',autocomplete:'one-time-code',maxlength:7}),codeW=h('div',{class:'hide'},h('label',{class:'lbl'},'Authenticator code'),h('div',{class:'ig'},ic('shield'),code));
+  const code=h('input',{placeholder:'123456 (or a recovery code)',autocomplete:'one-time-code',maxlength:12,autocapitalize:'characters'}),codeW=h('div',{class:'hide'},h('label',{class:'lbl'},'Authenticator code (or recovery code)'),h('div',{class:'ig'},ic('shield'),code));
   const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}
     const isAg=reg&&acct==='agent'&&!agOk;
     if(isAg&&step===1){const e1=name.value.trim().length<2?'Enter your full name.':!/^(0\d{10}|\+?234\d{10})$/.test(phone.value.replace(/[\s-]/g,''))?'Enter a valid Nigerian mobile number, for example 08012345678.':!/^\S+@\S+\.\S+$/.test(email.value.trim())?'Enter a valid email address.':pass.value.length<8?'Password must be at least 8 characters.':'';if(e1){msg.textContent=e1;return}msg.textContent='';step=2;paint();window.scrollTo({top:0,behavior:'smooth'});return}
@@ -564,6 +564,7 @@ function aUsers(m){
   const s=h('input',{placeholder:'Search by name, email or phone',autocomplete:'off'}),list=h('div',{class:'cd pad ov',style:'margin-top:20px'});
   const load=async()=>{const r=await api('admin/users',{q:s.value});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search.'));return}
+    const bl=await api('admin/p2p/blocked');const blocked=new Set(bl&&bl.ok?bl.ids:[]);
     const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
@@ -572,11 +573,20 @@ function aUsers(m){
       const sb=!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm(stf?'Remove staff access from '+u.email+'?':'Make '+u.email+' a staff account? It pays the staff price (the provider price unless you set one under Set Prices) and has no admin access.'))return;const x=await api('admin/user/staff',{id:u.id,staff:!stf});toast(x.msg);if(x.ok)load()}}},stf?'Remove staff':'Make staff'):null;
       const ag=stf?null:h('button',{class:'btn out sm',on:{click:async()=>{const x=await api('admin/user/agent',{id:u.id,status:u.agent_status==='approved'?'none':'approved'});toast(x.msg);if(x.ok)load()}}},u.agent_status==='approved'?'Remove agent':'Make agent');
       const t2=u.totp_on&&!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Turn off two-step login for '+u.email+'?\n\nOnly do this after you have confirmed it is really the owner (registered email, phone number, recent transactions). The user will be signed out on every device and notified.'))return;const x=await api('admin/user/2fa-reset',{id:u.id});toast(x.msg);if(x.ok)load()}}},'Reset 2-step'):null;
+      const bk=!self&&bl&&bl.ok&&!(u.email===ME.email)?h('button',{class:'btn out sm',on:{click:async()=>{const on=!blocked.has(u.id);if(!confirm((on?'Stop ':'Allow ')+u.email+(on?' from sending money to other users? They can still receive money and use everything else.':' to send money to other users again?')))return;const x=await api('admin/p2p/block',{id:u.id,blocked:on});toast(x.msg);if(x.ok)load()}}},blocked.has(u.id)?'Allow sending':'Block sending'):null;
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,sb,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();
+}
+function showCodes(c,codes,done){ // the 8 recovery codes are shown ONCE: save them, they are never shown again
+  const txt=codes.join('\n'),ok=h('input',{type:'checkbox','aria-label':'I saved my recovery codes'}),fin=h('button',{class:'btn',disabled:''},'Done');
+  ok.onchange=()=>{fin.disabled=!ok.checked};fin.onclick=done;
+  const dl=h('button',{class:'btn out',type:'button'},ic('copy',16),'Copy all');dl.onclick=()=>copyTxt(txt);
+  c.replaceChildren(h('h3',{style:'margin:0 0 8px'},'Your recovery codes'),h('p',{class:'mut',style:'margin:0 0 12px'},'If you lose your phone, each code lets you sign in ONCE without the authenticator app. Save them now (a screenshot, a password manager or paper). They are not shown again.'),
+    h('div',{class:'cd pad',style:'font-family:ui-monospace,monospace;font-size:16px;line-height:2;letter-spacing:1px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 14px;margin-bottom:12px'},codes.map(x=>h('div',{},x))),
+    h('div',{style:'display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px'},dl),h('label',{style:'display:flex;gap:8px;align-items:center;margin-bottom:12px'},ok,'I have saved these codes'),fin);
 }
 function twofaCard(m){
   const c=h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px'});m.append(c);
@@ -584,14 +594,15 @@ function twofaCard(m){
   const draw=()=>{
     const msg=h('div',{class:'msg',role:'alert'});
     if(CF.twofa){
-      const pw=h('input',{type:'password',placeholder:'Your password',autocomplete:'current-password'}),cd=h('input',{placeholder:'6-digit code',inputmode:'numeric',maxlength:7,autocomplete:'off'}),b=h('button',{class:'btn out'},'Turn off');
+      const pw=h('input',{type:'password',placeholder:'Your password',autocomplete:'current-password'}),cd=h('input',{placeholder:'6-digit code or a recovery code',maxlength:12,autocomplete:'off'}),b=h('button',{class:'btn out'},'Turn off'),rc=h('div',{style:'margin:16px 0 4px'});
       b.onclick=async()=>{const x=await api('2fa/disable',{pass:pw.value,code:cd.value});if(x.ok){CF.twofa=false;toast(x.msg);draw()}else msg.textContent=x.msg};
-      c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Signing in needs your password and a 6-digit code from your authenticator app.'),h('div',{class:'ig'},ic('lock'),pw),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('shield'),cd),msg,b);return;
+      c.replaceChildren(...head(),h('p',{class:'mut',style:'margin:12px 0'},'Signing in needs your password and a 6-digit code from your authenticator app.'),h('div',{class:'ig'},ic('lock'),pw),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('shield'),cd),msg,b,rc);
+      api('2fa/recovery/status').then(r=>{if(!r.ok||!r.ready)return;const mk=h('button',{class:'btn out sm',type:'button'},'Make new recovery codes');mk.onclick=()=>{if(!pw.value||!cd.value.trim()){msg.textContent='Type your password and a current 6-digit authenticator code above, then press the button again.';return}mk.disabled=true;api('2fa/recovery/new',{pass:pw.value,code:cd.value}).then(x=>{mk.disabled=false;if(x.ok)showCodes(c,x.codes,draw);else msg.textContent=x.msg})};rc.replaceChildren(h('hr',{style:'border:0;border-top:1px solid var(--bd,#2a2a2a);margin:14px 0'}),h('b',{},'Recovery codes: '+r.left+' left'),h('p',{class:'mut',style:'margin:6px 0 10px'},r.left?'Use one if you lose your phone. Each works once.':'You have none left. Make new ones now.'),mk)});return;
     }
     const b=h('button',{class:'btn'},'Set up two-step login');
     b.onclick=async()=>{const x=await api('2fa/setup');if(!x.ok){msg.textContent=x.msg;return}
       const cd=h('input',{placeholder:'6-digit code',inputmode:'numeric',maxlength:7,autocomplete:'off'}),m2=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn'},'Turn on');
-      go.onclick=async()=>{const y=await api('2fa/enable',{code:cd.value});if(y.ok){CF.twofa=true;toast(y.msg);draw()}else m2.textContent=y.msg};
+      go.onclick=async()=>{const y=await api('2fa/enable',{code:cd.value});if(y.ok){CF.twofa=true;toast(y.msg);if(y.codes&&y.codes.length)showCodes(c,y.codes,draw);else draw()}else m2.textContent=y.msg};
       c.replaceChildren(...head(),h('ol',{class:'mut',style:'padding-left:18px;margin:12px 0'},['Install Google Authenticator, Microsoft Authenticator or Authy on your phone.','Add an account and choose "Enter a setup key" (or tap the link below on your phone).','Type this key (spaces do not matter), then enter the 6-digit code it shows.'].map(t=>h('li',{style:'margin:4px 0'},t))),
         h('div',{class:'ig'},ic('lock'),h('input',{readonly:'',value:x.secret.match(/.{1,4}/g).join(' ')}),h('button',{'aria-label':'Copy key',on:{click:()=>copyTxt(x.secret)}},ic('copy',16))),
         h('p',{class:'mut',style:'margin:10px 0'},'On your phone: ',h('a',{href:x.url,style:'color:var(--y)'},'open in authenticator app')),

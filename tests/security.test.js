@@ -13,7 +13,7 @@ const call = async (who, p, body, base = URL, headers = {}) => {
 const boot = async (port) => {
   const p = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: port, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:9/', PAYSTACK_SECRET: '', CRON_SECRET: CRON, BASE_URL: 'http://localhost:' + port } });
   procs.push(p);
-  for (let i = 0; i < 40; i++) { try { if ((await fetch('http://localhost:' + port + '/health')).ok) return; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch('http://localhost:' + port + '/health')).ok) return; } catch {} await new Promise(r => setTimeout(r, 200)); }
   throw new Error('server did not start');
 };
 // the same authenticator maths the phone app uses

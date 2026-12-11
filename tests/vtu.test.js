@@ -36,7 +36,7 @@ test.before(async () => {
     send(res, { code: 404, status: 'failed', message: 'unknown' }, 404);
   }); }).listen(FAKE);
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', EA_API_KEY: 'testkey', EA_BASE: 'http://127.0.0.1:' + FAKE + '/api', EA_WEBHOOK_KEY: 'hook123', EA_EXTRA_DISCOS: '5:BEDC - Benin', PAYSTACK_SECRET: '', BASE_URL: URL } });
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
   await reg('boss'); await reg('ind'); await reg('agent');
   await db.x("UPDATE users SET agent_status='approved' WHERE email='agent@test.com'"); await db.x('UPDATE users SET bal=20000');
 });

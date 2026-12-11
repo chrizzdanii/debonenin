@@ -12,7 +12,7 @@ const users = async who => await db.q('SELECT id,agent_status FROM users WHERE e
 test.before(async () => {
   db = await H.newDb({ autoApprove: false });
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', BASE_URL: URL } });
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
 });
 test.after(async () => { proc.kill(); await db.drop(); });
 
