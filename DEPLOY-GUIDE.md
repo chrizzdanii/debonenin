@@ -8,6 +8,10 @@ New: forgot password by email, email confirmation and notices, in-app notificati
 
 **1c. Two-step login recovery codes (once).** Run `supabase/6-recovery-codes.sql` the same way. Until you do, two-step login works as before without recovery codes. After it, everyone who turns on two-step login is given 8 one-time codes; a code can be typed instead of the authenticator code if the phone is lost. If someone has no codes left and lost their phone, use **Reset 2-step** on the Users page after you have checked it is really them.
 
+**1d. Stuck-order safety net and transfer reports (once).** Run `supabase/7-order-safety-and-disputes.sql`. It adds the Stuck Orders and Transfer Reports admin pages.
+
+**1e. Last active times (once).** Run `supabase/8-last-active.sql`. The Users page then shows when each customer last logged in and was last active.
+
 **2. Email (so reset links, receipts and notices can be sent).** Free option that needs no domain:
 1. Create a free account at brevo.com.
 2. In Brevo go to Senders, Domains and add your own email address as a sender, then open the confirmation email Brevo sends you.

@@ -169,7 +169,7 @@ function buildPages(list){
 }
 /* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
-const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
@@ -221,7 +221,7 @@ function render(){
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
-  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
+  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -475,6 +475,9 @@ async function aOverview(m){
   if(r.payPending)warn.push(r.payPending+' payment(s) are waiting for Paystack confirmation. Open Payments and press Re-check.');
   if(r.payReview)warn.push(r.payReview+' payment(s) need review (amount did not match). Check Paystack and refund if needed.');
   if(r.reqReview)warn.push(r.reqReview+' agency request(s) need review: the provider accepted them but gave no request id. Open Agency Requests.');
+  if(r.seenOff)warn.push('Last-active times are switched off. In Supabase run the file supabase/8-last-active.sql once, then reload.');
+  if(r.stuckOrders)warn.push(r.stuckOrders+' order(s) took money but never got a final answer. Open Stuck Orders and refund or mark delivered.');
+  if(r.disputes)warn.push(r.disputes+' transfer(s) were reported by users. Open Transfer Reports.');
   if(r.reqStuck)warn.push(r.reqStuck+' agency request(s) have been pending for over 3 days. Open Agency Requests.');
   if(r.ledger!==r.held)warn.push('Wallet records do not add up (records '+N(r.ledger)+' vs balances '+N(r.held)+'). Do not edit the database by hand; contact your developer.');
   if(warn.length)m.append(h('div',{class:'cd pad',style:'margin-bottom:20px'},h('b',{},'Needs attention'),h('ul',{class:'ck',style:'margin-top:8px'},warn.map(w=>h('li',{style:'color:var(--y)'},ic('shield',15),w)))));
@@ -566,7 +569,7 @@ function aUsers(m){
   const load=async()=>{const r=await api('admin/users',{q:s.value});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search.'));return}
     const bl=await api('admin/p2p/blocked');const blocked=new Set(bl&&bl.ok?bl.ids:[]);
-    const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Status','Agent',''].map(x=>h('th',{},x))));
+    const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Last active','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
@@ -576,7 +579,7 @@ function aUsers(m){
       const t2=u.totp_on&&!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Turn off two-step login for '+u.email+'?\n\nOnly do this after you have confirmed it is really the owner (registered email, phone number, recent transactions). The user will be signed out on every device and notified.'))return;const x=await api('admin/user/2fa-reset',{id:u.id});toast(x.msg);if(x.ok)load()}}},'Reset 2-step'):null;
       const bk=!self&&bl&&bl.ok&&!(u.email===ME.email)?h('button',{class:'btn out sm',on:{click:async()=>{const on=!blocked.has(u.id);if(!confirm((on?'Stop ':'Allow ')+u.email+(on?' from sending money to other users? They can still receive money and use everything else.':' to send money to other users again?')))return;const x=await api('admin/p2p/block',{id:u.id,blocked:on});toast(x.msg);if(x.ok)load()}}},blocked.has(u.id)?'Allow sending':'Block sending'):null;
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{class:'mut',style:'white-space:nowrap',title:u.last_login?'Last login: '+fmt(u.last_login):''},r.seen===false?'—':u.last_seen||u.last_login?fmt(u.last_seen||u.last_login):'Never'),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();

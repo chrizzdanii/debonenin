@@ -210,6 +210,8 @@ customer: { title: 'For customers', sections: [
     'Check the summary, then confirm with your **transfer PIN** (or your password until you set a PIN). If you use two-step login, also type the 6-digit code from your authenticator app. Tap **Send**.',
     'A receipt appears with a reference like TF-1A2B3C4D5E. You can copy or share it. It is also saved under **Your transfers** on the same page.']],
   ['p', 'The other person sees the money in their wallet at once, with your name in their history, gets a notice in the bell, and receives an email. Money received can be used for any service. It cannot be withdrawn as cash.'],
+  ['h', 'If you sent money by mistake'],
+  ['p', 'Open the receipt and press **Report a problem**, then say what went wrong. The receiver is asked for their side and our support team decides. The money moves back only if support reverses the transfer and the receiver still has it, so report quickly. If someone reports a transfer sent to you, you will see **Reported transfers** on the Send Money page: press **Answer** and tell your side. You can also **print or save a PDF** of any receipt.'],
   ['h', 'Your transfer PIN'],
   ['list', [
     'On the Send Money page tap **Set a transfer PIN**. Choose 4 digits. Easy ones such as 1234 or 1111 are refused.',

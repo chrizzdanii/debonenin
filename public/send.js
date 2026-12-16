@@ -15,14 +15,46 @@ const SEND = (() => {
       h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:4px' }, t.dir === 'in' ? 'Money received' : 'Transfer sent'),
         h('div', { class: 'ramt ' + (t.dir === 'in' ? 'in' : 'out') }, (t.dir === 'in' ? '+' : '-') + N(t.amount)),
         rows([[t.dir === 'in' ? 'From' : 'To', who], ['Note', t.note || '—'], ['Reference', t.ref], ['Date', fmt(t.at)], ['Fee', 'None']].concat(t.reversed ? [['Status', 'Reversed by support']] : [])),
-        h('div', { style: 'margin-top:18px;display:flex;gap:10px;flex-wrap:wrap' }, cp, h('button', { class: 'btn', type: 'button', on: { click: () => md.remove() } }, 'Close'))));
+        h('div', { style: 'margin-top:18px;display:flex;gap:10px;flex-wrap:wrap' }, cp, h('button', { class: 'btn out', type: 'button', on: { click: () => window.print() } }, ic('receipt', 16), 'Print / save PDF'), t.dir === 'out' && !t.reversed ? h('button', { class: 'btn out', type: 'button', on: { click: () => { md.remove(); reportDialog(t, () => { const b = document.getElementById('p2p-reports'); if (b) reports(b); }); } } }, 'Report a problem') : null, h('button', { class: 'btn', type: 'button', on: { click: () => md.remove() } }, 'Close'))));
     document.body.append(md); return md;
+  }
+
+  /* ---------- reporting a transfer: the sender reports, the receiver answers, support decides ---------- */
+  function askBox(title, intro, fields, okLabel, onOk) {
+    const msg = h('div', { class: 'msg', role: 'alert' }), go = h('button', { class: 'btn', type: 'button' }, okLabel);
+    const md = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, on: { click: e => { if (e.target === md) md.remove(); } } },
+      h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:6px' }, title), h('p', { class: 'mut', style: 'margin:0 0 12px' }, intro), fields, msg,
+        h('div', { style: 'margin-top:14px;display:flex;gap:10px;flex-wrap:wrap' }, go, h('button', { class: 'btn out', type: 'button', on: { click: () => md.remove() } }, 'Cancel'))));
+    go.onclick = async () => { go.disabled = true; msg.className = 'msg'; const r = await onOk(); go.disabled = false; msg.textContent = r.msg || ''; if (r.ok) { msg.className = 'msg good'; toast(r.msg || 'Done'); setTimeout(() => md.remove(), 700); } };
+    document.body.append(md); return md;
+  }
+  function reportDialog(t, done) {
+    const why = h('textarea', { rows: 4, maxlength: 300, placeholder: 'What went wrong? For example: I sent it to the wrong person.', 'aria-label': 'What went wrong', style: 'width:100%' });
+    askBox('Report this transfer', 'Tell us what happened with the ' + N(t.amount) + ' you sent to ' + t.party + '. We will ask the receiver for their side, and support decides. The money only moves back if support reverses it.', why, 'Send report', async () => { const r = await api('p2p/dispute/open', { ref: t.ref, reason: why.value }); if (r.ok && done) done(); return r; });
+  }
+  function replyDialog(d, done) {
+    const why = h('textarea', { rows: 4, maxlength: 300, placeholder: 'Your side of the story', 'aria-label': 'Your answer', style: 'width:100%' }), agree = h('input', { type: 'checkbox' });
+    askBox('Answer this report', d.party + ' reported the ' + N(d.amount) + ' transfer ' + d.ref + ' and said: “' + d.reason + '”.', h('div', {}, h('label', { style: 'display:flex;gap:8px;align-items:center;margin-bottom:10px;font-weight:600' }, agree, 'I agree the money should go back'), why), 'Send answer', async () => { const r = await api('p2p/dispute/reply', { id: d.id, agrees: agree.checked, reply: why.value }); if (r.ok && done) done(); return r; });
+  }
+  const STAT = { open: 'Waiting for support', closed: 'Closed' };
+  async function reports(host) {
+    const r = await api('p2p/disputes'); host.replaceChildren(); if (!r.ok || !r.rows || !r.rows.length) return;
+    host.append(h('h3', { style: 'margin:0 0 10px' }, 'Reported transfers'));
+    r.rows.forEach(d => {
+      const act = d.needsReply ? h('button', { class: 'btn sm', type: 'button', on: { click: () => replyDialog(d, () => reports(host)) } }, 'Answer') : null;
+      host.append(h('div', { class: 'rowk', style: 'align-items:flex-start;gap:12px;flex-wrap:wrap' },
+        h('div', { style: 'min-width:0;flex:1' }, h('div', { style: 'font-weight:700' }, (d.role === 'sender' ? 'You reported ' : 'Reported by ') + d.party + ' · ' + N(d.amount)), h('div', { class: 'mut', style: 'font-size:12.5px;word-break:break-word' }, '“' + d.reason + '”'),
+          d.reply ? h('div', { class: 'mut', style: 'font-size:12.5px;word-break:break-word' }, 'Answer: “' + d.reply + '”') : null,
+          d.status === 'closed' ? h('div', { style: 'font-size:12.5px;margin-top:4px' }, d.decision === 'reversed' ? 'Decision: the money was moved back.' : 'Decision: the transfer was kept.' + (d.note ? ' ' + d.note : '')) : null),
+        h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('span', { class: 'badge' }, d.needsReply ? 'Needs your answer' : STAT[d.status] || d.status), act)));
+    });
   }
 
   /* ---------- my transfers ---------- */
   async function history(host) {
     const r = await api('p2p/list'); host.replaceChildren();
     if (!r.ok || !r.rows || !r.rows.length) return;
+    const rb = h('div', { id: 'p2p-reports', style: 'margin-bottom:18px' }); host.append(rb); reports(rb);
     host.append(h('h3', { style: 'margin:0 0 10px' }, 'Your transfers'));
     const t = h('table', { class: 'tbl' }, h('tr', {}, ['Date', 'Details', 'Amount', ''].map(x => h('th', {}, x))));
     r.rows.forEach(x => {

@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 
 module.exports = function install(c) {
-  const orderReady = c.orderReady || (() => null), alertAdmin = c.alertAdmin || (() => null), N0 = c.N0 || (n => '₦' + n);
+  const chargeH = c.chargeH, holdClose = c.holdClose, orderReady = c.orderReady || (() => null), alertAdmin = c.alertAdmin || (() => null), N0 = c.N0 || (n => '₦' + n);
   const { app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E } = c;
   const EA_BASE = (E.EA_BASE || 'https://easyaccessapi.com.ng/api').replace(/\/$/, '');
   const EA_MODE = E.EA_MODE === 'test' ? 'test' : 'live'; // test = the provider's test endpoints (no real orders)
@@ -214,7 +214,7 @@ module.exports = function install(c) {
     }
     const lock = lockKey(u.id + '|' + o.svc + '|' + JSON.stringify({ ...o.body, client_reference: undefined })); // the reference is new on every tap, so it must not be part of the lock
     if (!(await getLock(lock))) return res.json({ ok: false, msg: 'This request is already being processed.' });
-    let debited = false, settled = false, sent = false;
+    let debited = false, settled = false, sent = false, hid = 0;
     const hold = async (status, ref, r) => { // money stays with us, the order is tracked, and it is settled by the webhook, the scheduled job or the admin
       await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', u.id, o.svc, o.label, String(ref || o.cref || 'REVIEW'), o.price, status, JSON.stringify({ kind, info: o.info, cref: o.cref || null, cname: o.cname || null, ident: o.ident }));
       settled = true; // only after the order is safely recorded
@@ -222,7 +222,7 @@ module.exports = function install(c) {
       await log(u.id, o.label, -o.price, 'submitted'); await audit('system', 'vtu_' + status, `${o.label} for ${u.email}: provider answered "${String((r && r.json && (r.json.message || r.json.status)) || (r && r.http) || 'no reply').slice(0, 100)}"`);
     };
     try {
-      if (!(await charge(u.id, o.price))) return res.json({ ok: false, msg: 'Not enough balance. Fund your wallet first.', bal: await bal(u.id) });
+      hid = await chargeH(u.id, o.price, o.label); if (!hid) return res.json({ ok: false, msg: 'Not enough balance. Fund your wallet first.', bal: await bal(u.id) });
       debited = true; sent = true;
       const r = await ea(o.path, { body: o.body }), k = cls(r), j = r.json || {};
       if (k === 'failed') {
@@ -240,7 +240,7 @@ module.exports = function install(c) {
     } catch (e) {
       if (debited && !settled) { if (!sent) await refund(u.id, o.price).catch(() => {}); else await hold('review', null, null).catch(() => {}); } // once the order was sent, an internal error must not refund
       throw e;
-    } finally { await freeLock(lock); }
+    } finally { await holdClose(hid); await freeLock(lock); }
   }));
 
   /* ---------- finishing orders that were not final at once (poll, webhook, admin) ---------- */

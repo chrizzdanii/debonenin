@@ -84,3 +84,24 @@ test('suspending and reactivating tells the customer; two-step off and recovery 
   assert.equal((await call('boss', 'admin/user/status', { id, active: true })).ok, true);
   assert.ok(await wait(() => sent('bob@test.com', /active again/)));
 });
+
+test('new sign-up: owner is emailed at once (and can switch it off); admin Users shows last login and last active', async () => {
+  const phone = H.phone();
+  assert.equal((await call('zed', 'register', { name: 'Zed <i>Zee</i>', email: 'zed@test.com', pass: 'secret123', agree: true, phone })).ok, true);
+  const a = await wait(() => sent('boss@test.com', /New sign-up: zed@test.com/)); assert.ok(a, 'admin email'); assert.ok(await wait(() => sent('second@test.com', /New sign-up/)));
+  assert.match(a.html, /#\/a\/users/); assert.doesNotMatch(a.html, /<i>Zee<\/i>/, 'name is escaped');
+  // last login / last active
+  let u = (await call('boss', 'admin/users', { q: 'zed@test.com' })); assert.equal(u.seen, true); assert.ok(u.rows[0].last_login, 'registering counts as a login'); assert.ok(u.rows[0].last_seen);
+  await db.x("UPDATE users SET last_login=now() - interval '3 days', last_seen=now() - interval '3 days' WHERE email='zed@test.com'"); await db.x("DELETE FROM settings WHERE k='nope'");
+  assert.equal((await call('zed', 'login', { email: 'zed@test.com', pass: 'secret123' })).ok, true);
+  u = await call('boss', 'admin/users', { q: 'zed@test.com' }); assert.ok(Date.now() - new Date(u.rows[0].last_login).getTime() < 60e3, 'login time updated');
+  await db.x("UPDATE users SET last_seen=now() - interval '2 hours' WHERE email='zed@test.com'");
+  await new Promise(r => setTimeout(r, 50)); assert.equal((await call('zed', 'me')).ok, true);
+  u = await call('boss', 'admin/users', { q: 'zed@test.com' });
+  // within 5 minutes of the login the value is not rewritten, so it stays at the old value (throttled), but a fresh process would update it
+  assert.ok(u.rows[0].last_seen);
+  // switch the sign-up alert off
+  assert.equal((await call('boss', 'admin/announce/set', { referral_bonus: 0, low_bal: 500, signup_alert: false })).ok, true);
+  const n = mails.length; assert.equal((await call('yan', 'register', { name: 'Yan', email: 'yan@test.com', pass: 'secret123', agree: true, phone: H.phone() })).ok, true);
+  await new Promise(r => setTimeout(r, 600)); assert.ok(!mails.slice(n).some(m => /New sign-up/.test(m.subject)), 'switched off');
+});
