@@ -352,8 +352,14 @@ app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: 
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
 /* Last login / last active (needs supabase/8-last-active.sql). Activity is written at most once every 5 minutes per person, so it costs almost nothing. */
 let SEEN_OK = false; const seenAt = new Map();
+let seenTry = 0;
+const seenCheck = async () => { // after the owner runs 8-last-active.sql the site notices within a minute, with no restart or redeploy
+  if (SEEN_OK || Date.now() - seenTry < 60e3) return SEEN_OK; seenTry = Date.now();
+  try { await q('SELECT last_login, last_seen FROM users LIMIT 1'); SEEN_OK = true; } catch { SEEN_OK = false; }
+  return SEEN_OK;
+};
 const touch = async (uid, login) => {
-  if (!SEEN_OK) return;
+  if (!(await seenCheck())) return;
   try {
     if (login) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_login=now(), last_seen=now() WHERE id=?', uid); }
     else if (Date.now() - (seenAt.get(uid) || 0) > 5 * 60e3) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_seen=now() WHERE id=?', uid); }
@@ -774,7 +780,7 @@ app.post('/api/admin/stats', adm, wrap(async (req, res) => {
     n("SELECT COUNT(*) n FROM pay WHERE status='pending' AND at > now() - interval '2 day'"), n("SELECT COUNT(*) n FROM pay WHERE status='review'"),
     n("SELECT COUNT(*) n FROM reqs WHERE status='review'"), n("SELECT COUNT(*) n FROM reqs WHERE status='pending' AND at < now() - interval '3 day'"),
     n('SELECT COALESCE(SUM(amt),0) n FROM tx'), all('SELECT at,admin,action,detail FROM admin_log ORDER BY id DESC LIMIT 15'), n("SELECT COUNT(*) n FROM agent_apps WHERE status='pending'")]);
-  res.json({ ok: true, seenOff: !SEEN_OK, stuckOrders: OPS ? await OPS.stuckCount() : 0, disputes: WT && WT.disputeCount ? await WT.disputeCount() : 0, eaKey: VTU.ready(), users, held, funded, revenue, pending, today, missing, paystack: !!E.PAYSTACK_SECRET, bankReady: bankAccounts(c).length > 0, transfersPending, payPending, payReview, reqReview, reqStuck, agentsPending, ledger: ledger + Number(c.ledger_base || (await getSet('ledger_base')) || 0), logs });
+  await seenCheck(); res.json({ ok: true, seenOff: !SEEN_OK, stuckOrders: OPS ? await OPS.stuckCount() : 0, disputes: WT && WT.disputeCount ? await WT.disputeCount() : 0, eaKey: VTU.ready(), users, held, funded, revenue, pending, today, missing, paystack: !!E.PAYSTACK_SECRET, bankReady: bankAccounts(c).length > 0, transfersPending, payPending, payReview, reqReview, reqStuck, agentsPending, ledger: ledger + Number(c.ledger_base || (await getSet('ledger_base')) || 0), logs });
 }));
 app.post('/api/admin/payments', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT p.ref,p.amt,COALESCE(p.charged,p.amt) charged,p.status,p.at,u.email FROM pay p LEFT JOIN users u ON u.id=p.uid ORDER BY p.at DESC NULLS LAST, p.ref DESC LIMIT 300') })));
 app.post('/api/admin/pay/recheck', adm, wrap(async (req, res) => {
@@ -985,6 +991,7 @@ app.post('/api/admin/invite/create', adm, limit('invite', 30, 60 * 60e3), wrap(a
 app.post('/api/admin/invite/delete', adm, wrap(async (req, res) => { await run('DELETE FROM invites WHERE code=? AND used_by IS NULL', String(req.body.code || '')); res.json({ ok: true }); }));
 app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const s = '%' + String(req.body.q || '').trim().toLowerCase() + '%';
+  await seenCheck();
   res.json({ ok: true, seen: SEEN_OK, rows: await all("SELECT id,name,email,phone,agent_status,bal,active,totp_on" + (SEEN_OK ? ',last_login,last_seen' : '') + " FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
 }));
 /* ---------- admin turns off a user's two-step login (lost phone). Check the person's identity first. The user is signed out everywhere and told by notice and email. ---------- */
