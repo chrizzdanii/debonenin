@@ -127,6 +127,7 @@ const chargeH = async (id, n, label) => {
 const holdClose = async hid => { if (hid > 0) await run("UPDATE order_holds SET settled_at=now(), outcome='auto' WHERE id=? AND settled_at IS NULL", hid).catch(() => {}); };
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
 let OPS = null; let PRO = null; // the professional-features module (pro.js), mounted below
+let BULK = null; // bulk agent invitations by email (bulk-invites.js)
 let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
 const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
@@ -170,6 +171,7 @@ async function init() {
   catch (e) { throw new Error('The database is missing the newest tables. In Supabase run supabase/1-schema.sql and then supabase/2-app-user.sql again. (' + e.message + ')'); }
   if (PRO && !(await PRO.check())) console.warn('Professional features (password reset, notifications, tickets, referrals) are OFF: run supabase/4-pro-features.sql in Supabase to turn them on.');
   if (WT && !(await WT.check())) console.warn('Sending money between users is OFF: run supabase/5-wallet-transfers.sql in Supabase to turn it on.');
+  if (BULK && !(await BULK.check())) console.warn('Bulk agent invitations are OFF: run supabase/9-bulk-agent-invites.sql in Supabase to turn them on.');
   try { await q('SELECT 1 x FROM agent_links LIMIT 1'); LINKS_OK = true; } catch { console.warn('Agent registration links are OFF: run supabase/3-agent-links.sql in Supabase to turn them on.'); }
   if ((await getSet('ind_price_v1')) == null) { await run('UPDATE prices SET price_ind = CASE WHEN price_ind = 0 THEN GREATEST(CEIL(price * 1.5 / 50.0)::int * 50, price + 100) ELSE price_ind END'); await setSet('ind_price_v1', '1'); } // one-time: give every service a visible individual price (you can change each one in Admin -> Set Prices)
   if ((await getSet('ind_price_v2')) == null) { // one-time: move individual prices that were still on the first automatic formula (+50%) to the new tiered one. Prices you typed yourself are left alone.
@@ -346,7 +348,7 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
-app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos are parsed later, only for logged-in users
+app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
@@ -383,12 +385,18 @@ async function linkState(tok) { // 'ok' | 'used' | 'expired' | 'revoked' | 'inva
   return !l ? 'invalid' : l.used_at ? 'used' : l.revoked_at ? 'revoked' : l.gone ? 'expired' : 'ok';
 }
 const LINK_MSG = { used: 'This registration link has already been used. Each link works for one person only. Please ask for a new link.', expired: 'This registration link has expired. Please ask for a new link.', revoked: 'This registration link was cancelled. Please ask for a new link.', invalid: 'This registration link is not valid. Please check that you copied all of it, or ask for a new link.' };
-app.post('/api/agentlink/check', limit('alchk', 40, 10 * 60e3), wrap(async (req, res) => { const st = await linkState(linkTok(req.body.token)); res.json({ ok: true, valid: st === 'ok', msg: st === 'ok' ? '' : LINK_MSG[st] }); }));
+async function linkBind(tok) { // an emailed invitation is tied to one address: returns { email, business }, or null for a plain link
+  if (!BULK || !(await BULK.ready())) return null;
+  const l = await q('SELECT email,business FROM agent_links WHERE token=?', tok); return l && l.email ? { email: String(l.email).toLowerCase(), business: l.business || '' } : null;
+}
+const maskEmail = e => { const [l, d] = String(e).split('@'); return (l || '').slice(0, 2) + '***@' + (d || ''); };
+app.post('/api/agentlink/check', limit('alchk', 40, 10 * 60e3), wrap(async (req, res) => { const tok = linkTok(req.body.token), st = await linkState(tok), b = st === 'ok' ? await linkBind(tok) : null; res.json({ ok: true, valid: st === 'ok', msg: st === 'ok' ? '' : LINK_MSG[st], email: b ? b.email : '', business: b ? b.business : '' }); }));
 app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   if (req.body.website) return res.json({ ok: false, msg: 'Could not create the account.' }); // hidden trap field: only bots fill it in
   const c = await cfgAll(), mode = c.reg_mode || 'open', ltok = linkTok(req.body.agentToken);
   if (ltok) { const st = await linkState(ltok); if (st !== 'ok') return res.json({ ok: false, msg: LINK_MSG[st] }); } // never quietly register someone as a normal customer when they came from an agent link
   const email = String(req.body.email || '').trim().toLowerCase(), pass = String(req.body.pass || ''), phone = normPhone(req.body.phone);
+  const bind = ltok ? await linkBind(ltok) : null; if (bind && bind.email !== email) return res.json({ ok: false, msg: 'This invitation was made for ' + maskEmail(bind.email) + '. Please register with that same email address.' }); // an emailed invitation only works for the address it was sent to
   const invite = String(req.body.invite || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20), bypass = isAdmin(email) || !!ltok; // the admin address, or someone holding a valid agent link, can always register
   if (!bypass && mode === 'closed') return res.json({ ok: false, msg: 'New registrations are closed right now. Please contact support.' });
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 120) return res.json({ ok: false, msg: 'Enter a valid email address.' });
@@ -809,6 +817,7 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady, chargeH, holdClose });
 PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
+BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, express }); // upload a list of businesses: each gets its own one-time agent link by email (see bulk-invites.js)
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit }); // stuck orders, sales report, audit log and CSV export: see ops.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */

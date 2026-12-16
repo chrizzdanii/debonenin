@@ -78,6 +78,17 @@ Customers buy data, cable TV, electricity tokens and exam pins from their wallet
 
 Tests: `tests/vtu.test.js` (needs `TEST_DATABASE_URL`, like the others).
 
+## Bulk agent invitations (upload a list, every business gets its own link by email)
+- Admin -> Agents & Invites -> *Bulk agent invitations*. Upload an `.xlsx` or `.csv` with the headings **Business Name** and **Email Address** (other headings and column orders are understood too, up to 500 rows per upload).
+- **Check list** shows every row and the reason any row will be skipped (invalid or mistyped email such as `gmial.com`, repeated in the file, already has a DEBONE account, already has an open invitation, or unsubscribed). **Nothing is sent at this step.** **Send me a test email** sends you the real invitation with a dummy link.
+- **Send** creates one link per business (192-bit random, tied to that email, one use, expires after the days you choose) and emails it straight away, a dozen at a time, with a progress bar. If you close the page, the batch shows under *Earlier batches* with a **Continue** button.
+- The link only works for the email it was sent to: registering with another address is refused ("this invitation was made for ab***@gmail.com") and does not use the link up. The registration page shows the email already filled in and locked.
+- Per business you can see: email sent / failed (with the provider's reason) / registered / expired / cancelled. Buttons: **Resend** (renews the expiry), **Cancel**, **Retry the ones that failed**, **Remind those who have not registered**, **Download report** (CSV).
+- Temporary email errors are retried automatically (up to 3 tries); a refused address fails at once and is shown in red.
+- Every invitation carries an **Unsubscribe** link (and a `List-Unsubscribe` header). Pressing it cancels that invitation and remembers the address so a later upload skips it. Replies to an invitation go to `ADMIN_EMAIL`.
+- Needs **`supabase/9-bulk-agent-invites.sql`** run once in the Supabase SQL editor (safe to run twice). Until then the site works normally and this card tells you what to run. Needs an email service (`BREVO_API_KEY` or `RESEND_API_KEY` plus `MAIL_FROM`, see below). Brevo's free plan allows about 300 emails a day.
+- Every batch is written to the audit log. Tests: `tests/bulk-parse.test.js`, `tests/bulk-invites.test.js`, `tests/bulk-off.test.js`.
+
 ## Agent registration links (one person, one use)
 - Admin -> Agents & Invites -> *Agent registration links*: type the agent's name, press Generate link, then copy it or send it on WhatsApp.
 - Whoever registers with the link becomes a verified agent at once. The link is used up in the same step that creates the account, so it can never work twice, even if two people open it at the same moment. Links can be cancelled before use and expire after the number of days you choose (default 7).
