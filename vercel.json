@@ -25,6 +25,22 @@
       "destination": "/data-and-bills.html"
     },
     {
+      "source": "/login",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/signup",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/app",
+      "destination": "/app.html"
+    },
+    {
       "source": "/terms",
       "destination": "/terms.html"
     },
@@ -95,7 +111,7 @@
   ],
   "headers": [
     {
-      "source": "/((?!api/|health).*)",
+      "source": "/((?!api/|health|.*\\.(?:js|css)$).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",
@@ -129,6 +145,13 @@
           "key": "Cache-Control",
           "value": "no-cache"
         }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(js|css)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
     },
     {

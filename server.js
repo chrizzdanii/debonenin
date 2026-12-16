@@ -1100,6 +1100,8 @@ async function jobs() {
   return out;
 }
 
+app.get(['/login', '/register', '/signup', '/app'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'app.html'))); // clean addresses for the sign-in, register and app screens (on Vercel, vercel.json does this)
+if (!ON_VERCEL) app.use((req, res, next) => { if (req.query.v && /\.(js|css)$/.test(req.path)) res.set('Cache-Control', 'public, max-age=31536000, immutable'); next(); }); // stamped scripts and styles can be cached for a year (vercel.json does the same on Vercel)
 if (!ON_VERCEL) app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })); // on Vercel the files in /public are served by Vercel itself
 app.use((req, res) => req.path.startsWith('/api') ? res.status(404).json({ ok: false, msg: 'Not found.' }) : res.status(404).sendFile(path.join(__dirname, 'public', '404.html'))); // unknown address: a branded page instead of a bare error
 app.use((err, req, res, next) => {

@@ -125,3 +125,8 @@ Also emailed now: suspended / reactivated account, two-step login turned off, re
 - **Sales Report**, **Audit Log** and **CSV exports** (transactions, users, user transfers, audit). Exports neutralise spreadsheet formulas and never include password hashes.
 - **Last active** (`supabase/8-last-active.sql`): last login and last activity per customer, written at most once every 5 minutes per person.
 - **Sign-up email alert** to the admin, switchable under Settings.
+
+## Speed on weak networks
+- Scripts and styles carry `?v=<hash>` and are cached for a year, so repeat visits open almost instantly. Run `npm run stamp` before every deploy (`npm test` checks it).
+- Web fonts load after the page is shown, so a slow font server cannot blank the page. If the first request is stuck, the app shows a "Slow connection" card with a Try again button.
+- `node scripts/set-domain.js https://yourdomain.com` moves every page, the sitemap and robots.txt to your own domain.
