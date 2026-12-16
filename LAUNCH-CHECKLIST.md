@@ -20,7 +20,8 @@ The code cannot do these for you. Tick each one before you promote the site.
 - [ ] Turn on daily backups (Supabase paid plan) or schedule an export. Do one test restore into a scratch project.
 
 ## Domain and email
-- [ ] Custom domain connected to Vercel with HTTPS.
+- [ ] Custom domain connected to Vercel with HTTPS. A `.vercel.app` address is slow or blocked on some Nigerian networks, so this matters. Then run `node scripts/set-domain.js https://yourdomain.com`, then `npm run stamp`, set `BASE_URL`, redeploy.
+- [ ] Before EVERY deploy run `npm run stamp` (it versions the cached script and style files; `npm test` fails if you forget).
 - [ ] Email provider domain verified: add the SPF and DKIM records it gives you, plus a DMARC record, so your mails reach inboxes.
 
 ## Monitoring

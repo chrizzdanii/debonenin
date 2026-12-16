@@ -1,3 +1,4 @@
+(function(){var l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap';document.head.appendChild(l)})(); /* web fonts load after the page is shown, so a slow font server never blocks it */
 /* Safety net: the browser's append() turns an empty value (null / undefined / false) into the visible words "null", "undefined" or "false".
    Skip empty values instead, so a section that has nothing to show can never print a stray word on any page. */
 (()=>{const clean=a=>a.filter(x=>x!=null&&x!==false);for(const k of['append','prepend','replaceChildren'])for(const P of[Element.prototype,DocumentFragment.prototype]){const o=P[k];if(o)P[k]=function(...a){return o.apply(this,clean(a))}}})();
@@ -76,8 +77,9 @@ function showTerms(){modal('Terms & Privacy',TERMS.map(([t,b])=>[h('h4',{style:'
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal').forEach(x=>x.remove())});
 
 /* ===== auth ===== */
+let PUBP=null;
 async function authView(){
-  let reg=false;const pub=await api('public');
+  let reg=false;const pub=await(PUBP?PUBP:api('public'));PUBP=null;
   const AGT=(new URLSearchParams(location.search).get('agent')||'').trim().slice(0,64);let agOk=false;const agNote=h('div',{class:'hide',role:'alert',style:'margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid #f3b4b4;background:#fdecec;color:#9b1c1c;font-size:14px;font-weight:600'});
   const name=h('input',{type:'text',placeholder:'Your full name',autocomplete:'name'}),email=h('input',{type:'email',placeholder:'name@example.com',autocomplete:'email'}),pass=h('input',{type:'password',placeholder:'Password',autocomplete:'current-password'});
   const eye=h('button',{type:'button','aria-label':'Show or hide password',on:{click:()=>{pass.type=pass.type==='password'?'text':'password'}}},ic('eye'));
@@ -104,30 +106,36 @@ async function authView(){
   const typeW=h('div',{},h('label',{class:'lbl'},'I am registering as'),h('div',{class:'atypes',role:'group','aria-label':'Account type'},tC,tA));
   const nmW=h('div',{class:'hide'},h('label',{class:'lbl'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Mobile number'),h('div',{class:'ig'},ic('phone'),phone),pub.regMode==='invite'&&!AGT?[h('label',{class:'lbl'},'Invite code'),h('div',{class:'ig'},ic('badge'),invite),h('p',{class:'mut',style:'font-size:12px;margin-top:6px'},'Registration is by invitation. Ask us for a code.')]:null,trap);
   const acW=h('div',{class:'hide'},typeW);
+  const pwBar=h('i',{}),pwTxt=h('span',{class:'mut'},'Use at least 8 characters. A mix of letters and numbers is stronger.');
+  const pwBox=h('div',{class:'pwm hide'},h('div',{class:'pwb'},pwBar),pwTxt);
+  pass.addEventListener('input',()=>{const v=pass.value;let s=0;if(v.length>=8)s++;if(v.length>=12)s++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))s++;if(/\d/.test(v))s++;if(/[^A-Za-z0-9]/.test(v))s++;const lv=!v?0:v.length<8?1:s<=2?2:s<=3?3:4;pwBar.style.width=[0,25,50,75,100][lv]+'%';pwBar.className='l'+lv;pwTxt.textContent=[ 'Use at least 8 characters. A mix of letters and numbers is stronger.','Too short. Use at least 8 characters.','Okay. Add numbers or capital letters to make it stronger.','Good password.','Strong password.'][lv]});
   const agree=h('input',{type:'checkbox'});
-  const agW=h('label',{class:'hide',style:'display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--mut);margin-top:14px'},agree,h('span',{},'I agree to the ',h('a',{href:'#',style:'color:var(--y)',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),' and will only verify details with the owner’s consent.'));
+  const agW=h('label',{class:'hide',style:'display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--mut);margin-top:14px'},agree,h('span',{},'I agree to the ',h('a',{href:'/terms',target:'_blank',rel:'noopener',style:'color:var(--y);font-weight:600'},'Terms of Use'),' and ',h('a',{href:'/privacy',target:'_blank',rel:'noopener',style:'color:var(--y);font-weight:600'},'Privacy Policy'),', and I will only verify details with the owner’s consent.'));
   /* two-step layout for agents: 1 account details, 2 agent application */
   let step=1;
-  const s1W=h('div',{},nmW,h('label',{class:'lbl'},'Email address'),h('div',{class:'ig'},ic('mail'),email),h('label',{class:'lbl'},'Password'),h('div',{class:'ig'},ic('lock'),pass,eye),acW,agW);
+  const s1W=h('div',{},nmW,h('label',{class:'lbl'},'Email address'),h('div',{class:'ig'},ic('mail'),email),h('label',{class:'lbl'},'Password'),h('div',{class:'ig'},ic('lock'),pass,eye),pwBox,acW,agW);
   const who=h('p',{class:'mut',style:'font-size:13px;margin:0 0 12px'}),backS=h('button',{type:'button',class:'btn out sm',style:'margin-bottom:12px',on:{click:()=>{step=1;msg.textContent='';paint()}}},'← Back to account details');
   const s2W=h('div',{class:'hide'},backS,who,agS);
   const stp=(n,t)=>h('div',{class:'rstp'},h('i',{},String(n)),h('span',{},t)),sp1=stp(1,'Account'),sp2=stp(2,'Agent details'),stepper=h('div',{class:'rsteps hide',role:'group','aria-label':'Sign-up progress'},sp1,h('div',{class:'rsline'}),sp2);
   const fgt=h('p',{class:'fgt'+(pub.mailOn?'':' hide')},h('a',{href:'#',on:{click:e=>{e.preventDefault();PRO.forgot(email.value)}}},'Forgot your password?'));
   function paint(){
     const ag=reg&&acct==='agent'&&!agOk;if(!ag)step=1;
-    title.textContent=!reg?'Welcome back':agOk?'Agent registration':ag&&step===2?'Agent application':'Create account';
-    sub.textContent=!reg?'Enter your credentials to securely access your account dashboard.':agOk?'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.':ag?(step===1?'Step 1 of 2: create your login. Next you will tell us about your business.':'Step 2 of 2: tell us about your business and upload a valid ID.'):'Create your account in under a minute. Fund your wallet and start verifying.';
-    go.textContent=!reg?'Sign in to account':agOk?'Create agent account':ag?(step===1?'Next: agent details →':'Submit and create agent account'):'Create account';
+    title.textContent=!reg?'Welcome back':agOk?'Agent registration':ag&&step===2?'Agent application':'Create your free account';
+    const hh=root.querySelector('.auth .l h1');if(hh)hh.textContent=reg?'Open your account in one minute':'Fast and secure agency services and verifications';
+    sub.textContent=!reg?'Enter your credentials to securely access your account dashboard.':agOk?'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.':ag?(step===1?'Step 1 of 2: create your login. Next you will tell us about your business.':'Step 2 of 2: tell us about your business and upload a valid ID.'):'Join in under a minute. There is no sign-up fee. Fund your wallet when you are ready.';
+    go.textContent=!reg?'Sign in to account':agOk?'Create agent account':ag?(step===1?'Next: agent details →':'Submit and create agent account'):'Create my account';
     s1W.classList.toggle('hide',step===2);s2W.classList.toggle('hide',step!==2);stepper.classList.toggle('hide',!ag);
     sp1.className='rstp'+(step===1?' on':' done');sp1.firstChild.textContent=step===1?'1':'✓';sp2.className='rstp'+(step===2?' on':'');
     who.textContent=step===2?'Applying as '+(name.value.trim()||email.value.trim())+' · '+phone.value.trim():'';
     fgt.classList.toggle('hide',reg||!pub.mailOn);
     const a=root.querySelector('.auth');if(a)a.classList.toggle('reg',reg);
   }
+  const setUrl=()=>{const p=new URLSearchParams(location.search);p.delete('signup');const s=p.toString();try{history.replaceState(null,'',(reg?'/register':'/login')+(s?'?'+s:''))}catch{}document.title=(reg?'Create your free account':'Sign in')+' – DEBONE Digital Hub'};
   const sw=h('a',{href:'#',style:'color:var(--y);font-weight:700'},'Create one now'),q=h('span',{class:'mut'},"Don't have an account? ");
   if(pub.regMode==='closed'){sw.classList.add('hide');q.textContent='New registrations are closed right now. Please contact support.'}
-  sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);acW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';paint();q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent=''};
-  if(/[?&](signup|type=agent)/.test(location.search)&&pub.regMode!=='closed'){sw.onclick({preventDefault(){}});if(/[?&]type=agent/.test(location.search))setType('agent')}
+  sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);acW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';paint();q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent='';setUrl();pwBox.classList.toggle('hide',!reg)};
+  if((/^\/(register|signup)\/?$/.test(location.pathname)||/[?&](signup|type=agent)/.test(location.search))&&pub.regMode!=='closed'){sw.onclick({preventDefault(){}});if(/[?&]type=agent/.test(location.search))setType('agent')}
+  setUrl();
   if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
     if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';typeW.classList.add('hide');acct='customer';paint()}
     else{agNote.textContent=lk.msg;agNote.classList.remove('hide')}}
@@ -145,10 +153,12 @@ async function authView(){
       h('div',{},h('span',{class:'pill'},ic('shield',14),'Secure Access Portal')),
       h('h1',{},'Fast and secure agency services and verifications'),
       fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
-      h('small',{class:'mut'},'© 2026 DEBONE PHOTOS. All rights reserved.')),
-    h('div',{class:'r'},h('div',{class:'acard'},h('span',{class:'pill'},ic('lock',14),'Secure authentication'),PRO.noticeBar(pub),title,sub,agNote,stepper,s1W,s2W,fgt,codeW,msg,go,
+      h('small',{class:'mut'},'© '+new Date().getFullYear()+' DEBONE PHOTOS. All rights reserved.')),
+    h('div',{class:'r'},h('div',{class:'acard'},PRO.noticeBar(pub),title,sub,agNote,stepper,s1W,s2W,fgt,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
-      h('p',{style:'text-align:center;margin-top:10px;font-size:12.5px'},h('a',{href:'#',class:'mut',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy'),pub.whatsapp?[' · ',h('a',{class:'mut',href:'https://wa.me/'+pub.whatsapp,target:'_blank',rel:'noopener'},(pub.mailOn?'Need help? Contact support':'Forgot password? Contact support'))]:null)))));
+      h('p',{class:'trust'},ic('lock',13),'Your details are encrypted and never sold or shared.'),
+      h('p',{style:'text-align:center;margin-top:10px;font-size:12.5px'},h('a',{href:'/terms',target:'_blank',rel:'noopener',class:'mut'},'Terms'),' · ',h('a',{href:'/privacy',target:'_blank',rel:'noopener',class:'mut'},'Privacy'),' · ',h('a',{href:'/contact',target:'_blank',rel:'noopener',class:'mut'},'Contact'),pub.whatsapp?[' · ',h('a',{class:'mut',href:'https://wa.me/'+pub.whatsapp,target:'_blank',rel:'noopener'},(pub.mailOn?'WhatsApp support':'Forgot password? WhatsApp support'))]:null)))));
+  paint();
   const rt=new URLSearchParams(location.search).get('reset');if(rt)PRO.resetModal(rt);
 }
 /* ===== pages & navigation ===== */
@@ -185,7 +195,7 @@ function sidebar(){
   NAV().forEach(([t,items])=>{sb.append(h('div',{class:'sec'},t));items.forEach(([v,l,i,bd])=>{
     const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
     if(v==='wa'){if(CF.whatsapp)sb.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
-    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.hash='';location.reload()}}},kids));
+    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
     else sb.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
   return sb;
 }
@@ -218,6 +228,7 @@ function render(){
   if(!ME)return;const v=curView(),m=$('#main');m.replaceChildren();$('#app').classList.remove('open');window.scrollTo(0,0);
   document.querySelectorAll('.it[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v||(v==='more'&&0)));
   const p=PAGES.find(x=>x.id===v);
+  setTimeout(()=>{const t=document.querySelector('#main h1');document.title=(t&&t.textContent.trim()?t.textContent.trim()+' – ':'')+'DEBONE Digital Hub'},350);
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
@@ -774,14 +785,20 @@ async function aAgents(m){
 }
 
 /* ===== boot ===== */
+const slowApi=(a,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:c.signal}).then(r=>r.json()).catch(()=>null).finally(()=>clearTimeout(t))};
+function retryCard(){root.replaceChildren(h('div',{style:'min-height:100vh;display:grid;place-items:center;padding:24px'},h('div',{class:'cd pad',style:'max-width:420px;text-align:center'},h('h2',{style:'margin-bottom:8px'},'Slow connection'),h('p',{class:'mut',style:'margin:0 0 16px'},'We could not reach DEBONE yet. Your data is safe. Check your network and try again.'),h('button',{class:'btn w',type:'button',on:{click:()=>{root.replaceChildren();boot()}}},'Try again'))))}
 async function boot(){
+  const slow=setTimeout(()=>{if(!root.childNodes.length)root.append(h('p',{class:'mut',style:'text-align:center;padding:40px 20px'},'Loading… slow connection, please wait.'))},4000);
+  PUBP=api('public');
   guideInit();await PRO.handleVerify();
-  const r=await api('me');
+  const r=await slowApi('me',25000);clearTimeout(slow);
+  if(r===null){PUBP=null;return retryCard()}
   if(!r.ok){ME=null;return authView()}
   ME=r.user;CF=r;buildPages(r.services);shell();
+  if(/^\/(login|register|signup)\/?$|\/app\.html$/.test(location.pathname)){try{history.replaceState(null,'','/app'+location.search+location.hash)}catch{}}
   if(!location.hash)location.hash='#/dashboard';render();maybeWelcome();
   const ref=new URLSearchParams(location.search).get('paid');
-  if(ref){history.replaceState(null,'','/app.html'+location.hash);const x=await api('pay/verify',{ref});
+  if(ref){history.replaceState(null,'','/app'+location.hash);const x=await api('pay/verify',{ref});
     if(x.ok){setBal(x.bal);toast(x.status==='paid'?'Payment received. Your wallet has been credited.':x.status==='failed'?'That payment failed. You were not charged.':'Payment is still processing. Your wallet updates once it clears.')}}
 }
 boot();

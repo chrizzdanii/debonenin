@@ -405,3 +405,9 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 
 /* print a transfer receipt: show only the receipt window */
 @media print{body>*:not(.modal){display:none!important}.modal{position:static!important;background:none!important;display:block!important}.modal .mbox{box-shadow:none!important;border:0!important;max-width:100%!important}.modal .btn,.modal button{display:none!important}}
+
+/* sign-in and register polish */
+.pwm{margin:8px 0 8px}.pwb{height:6px;border-radius:4px;background:var(--line);overflow:hidden}.pwb i{display:block;height:100%;width:0;border-radius:4px;transition:width .2s,background .2s}
+.pwb i.l1{background:var(--er)}.pwb i.l2{background:#f59e0b}.pwb i.l3{background:#84cc16}.pwb i.l4{background:var(--ok)}
+.pwm span{display:block;font-size:12.5px;margin-top:5px}
+.trust{display:flex;gap:6px;align-items:center;justify-content:center;font-size:12.5px;color:var(--mut);margin-top:14px}

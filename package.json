@@ -7,9 +7,12 @@
     "start": "node server.js",
     "test": "node --test",
     "migrate": "node scripts/migrate.js",
-    "import": "node scripts/import-sqlite.js"
+    "import": "node scripts/import-sqlite.js",
+    "stamp": "node scripts/stamp.js"
   },
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.5",
