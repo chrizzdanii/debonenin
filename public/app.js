@@ -80,7 +80,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelect
 let PUBP=null;
 async function authView(){
   let reg=false;const pub=await(PUBP?PUBP:api('public'));PUBP=null;
-  const AGT=(new URLSearchParams(location.search).get('agent')||'').trim().slice(0,64);let agOk=false;const agNote=h('div',{class:'hide',role:'alert',style:'margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid #f3b4b4;background:#fdecec;color:#9b1c1c;font-size:14px;font-weight:600'});
+  const AGT=(new URLSearchParams(location.search).get('agent')||'').trim().slice(0,64);let agOk=false,agSub='';const agNote=h('div',{class:'hide',role:'alert',style:'margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid #f3b4b4;background:#fdecec;color:#9b1c1c;font-size:14px;font-weight:600'});
   const name=h('input',{type:'text',placeholder:'Your full name',autocomplete:'name'}),email=h('input',{type:'email',placeholder:'name@example.com',autocomplete:'email'}),pass=h('input',{type:'password',placeholder:'Password',autocomplete:'current-password'});
   const eye=h('button',{type:'button','aria-label':'Show or hide password',on:{click:()=>{pass.type=pass.type==='password'?'text':'password'}}},ic('eye'));
   const msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn w'},'Sign in to account'),title=h('h2',{},'Welcome back'),sub=h('p',{class:'mut'},'Enter your credentials to securely access your account dashboard.');
@@ -122,7 +122,7 @@ async function authView(){
     const ag=reg&&acct==='agent'&&!agOk;if(!ag)step=1;
     title.textContent=!reg?'Welcome back':agOk?'Agent registration':ag&&step===2?'Agent application':'Create your free account';
     const hh=root.querySelector('.auth .l h1');if(hh)hh.textContent=reg?'Open your account in one minute':'Fast and secure agency services and verifications';
-    sub.textContent=!reg?'Enter your credentials to securely access your account dashboard.':agOk?'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.':ag?(step===1?'Step 1 of 2: create your login. Next you will tell us about your business.':'Step 2 of 2: tell us about your business and upload a valid ID.'):'Join in under a minute. There is no sign-up fee. Fund your wallet when you are ready.';
+    sub.textContent=!reg?'Enter your credentials to securely access your account dashboard.':agOk?(agSub||'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.'):ag?(step===1?'Step 1 of 2: create your login. Next you will tell us about your business.':'Step 2 of 2: tell us about your business and upload a valid ID.'):'Join in under a minute. There is no sign-up fee. Fund your wallet when you are ready.';
     go.textContent=!reg?'Sign in to account':agOk?'Create agent account':ag?(step===1?'Next: agent details →':'Submit and create agent account'):'Create my account';
     s1W.classList.toggle('hide',step===2);s2W.classList.toggle('hide',step!==2);stepper.classList.toggle('hide',!ag);
     sp1.className='rstp'+(step===1?' on':' done');sp1.firstChild.textContent=step===1?'1':'✓';sp2.className='rstp'+(step===2?' on':'');
@@ -137,7 +137,7 @@ async function authView(){
   if((/^\/(register|signup)\/?$/.test(location.pathname)||/[?&](signup|type=agent)/.test(location.search))&&pub.regMode!=='closed'){sw.onclick({preventDefault(){}});if(/[?&]type=agent/.test(location.search))setType('agent')}
   setUrl();
   if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
-    if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent='Agent registration';sub.textContent='You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';typeW.classList.add('hide');acct='customer';paint()}
+    if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent=lk.business?'Welcome, '+lk.business:'Agent registration';if(lk.email)agSub='You were invited to join as a verified agent. This invitation was made for '+lk.email+'. It works once and only for you, so please do not share it.';sub.textContent=agSub||'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';if(lk.email){email.value=lk.email;email.readOnly=true;email.setAttribute('aria-readonly','true');email.style.opacity='.8'}typeW.classList.add('hide');acct='customer';paint()}
     else{agNote.textContent=lk.msg;agNote.classList.remove('hide')}}
   const code=h('input',{placeholder:'123456 (or a recovery code)',autocomplete:'one-time-code',maxlength:12,autocapitalize:'characters'}),codeW=h('div',{class:'hide'},h('label',{class:'lbl'},'Authenticator code (or recovery code)'),h('div',{class:'ig'},ic('shield'),code));
   const submit=async()=>{if(reg&&!agree.checked){msg.textContent='Please accept the Terms & Privacy to continue.';return}
@@ -772,6 +772,7 @@ async function aAgents(m){
       t.append(h('tr',{},h('td',{class:'mut'},fmt(a.at)),h('td',{},h('div',{},a.name||'—'),h('div',{class:'mut',style:'font-size:12px'},a.email+' · '+a.phone)),h('td',{},h('div',{},a.business),h('div',{class:'mut',style:'font-size:12px'},a.address+(a.regno?' · '+a.regno:''))),h('td',{},a.state),h('td',{},view,a.dup?h('div',{class:'badge r',style:'margin-top:6px'},'repeat image'):null),h('td',{},h('span',{class:'badge '+(a.status==='approved'?'':a.status==='pending'?'y':'r')},a.status),a.reason?h('div',{class:'mut',style:'font-size:12px;margin-top:4px'},a.reason):null),h('td',{},act)))});
     q.append(t)}
   m.append(q);
+  m.append(await BULK.card());
   m.append(await agentLinksCard());
   const inv=h('div',{class:'cd pad ov'},h('h3',{style:'margin:0 0 6px'},'Invite codes'),h('p',{class:'mut',style:'margin-bottom:12px'},'A code works once and expires. Send it to the person privately. Only needed when registration is "Invite only".'));
   const note=h('input',{placeholder:'Who is it for? (optional)'}),days=h('input',{type:'number',min:1,max:90,value:7,style:'max-width:90px'}),mk=h('button',{class:'btn'},'Create code');
