@@ -33,6 +33,7 @@ file:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
 badge:'<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c1-3 7-3 8 0"/>',
 demo:'<path d="M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17c1-3 8-3 9 0"/>',
 receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',building:'<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/>',
+list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',alert:'<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>',
 chart:'<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>',arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
 down:'<path d="M12 4v12M6 12l6 6 6-6"/>',send:'<path d="M21 3L3 10.5l7 3 3 7z"/><path d="M10 13.5L21 3"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cap:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>'};
 const logoEl=()=>{const d=h('div',{class:'logo'},'D'),im=h('img',{src:'/logo.png',alt:'DEBONE'});im.onload=()=>d.replaceChildren(im);return d};
@@ -41,7 +42,7 @@ const flipTheme=()=>{const t=document.documentElement.dataset.theme==='dark'?'li
 const ic=(n,s=18)=>h('span',{class:'ic',html:'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(I[n]||'')+'</svg>'});
 const N=n=>'₦'+Number(n||0).toLocaleString('en-NG');
 const fmt=s=>{const t=String(s),d=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t)?t:t.replace(' ','T')+'Z');return isNaN(d)?s:d.toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'})};
-const api=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json()).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
+const api=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json().catch(()=>({ok:false,msg:'The service is temporarily unavailable. Before trying again, check Transactions to see whether you were charged.'}))).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
 function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);setTimeout(()=>e.remove(),4200)}
 let ME=null,CF={},SV={},PAGES=[],hideBal=true,tabSel='All Services',tileQ='';
 const root=$('#root');
@@ -330,7 +331,7 @@ function pageView(m,p){
     const pr=progressBox(async_?'Submitting your request…':'Verifying…');resBody.replaceChildren(pr);res.scrollIntoView({behavior:'smooth',block:'nearest'});
     const x=await api('run',{service:cur.key,f});go.disabled=false;
     if(x.bal!=null){setBal(x.bal)}
-    if(!x.ok){pr.stop();emptyR();msg.textContent=x.msg||'Something went wrong.';return}
+    if(!x.ok){pr.stop();const why=x.msg||'We could not complete this request. Please try again.';resBody.replaceChildren(emptyBox('alert','Request not completed',why));msg.textContent=why;return}
     await pr.finish();pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
   const fc=h('div',{class:'cd'},h('div',{class:'ch'},ic('shield',18),p.t,h('span',{class:'pl2'},async_?'Agency Service':'Instant Verification')),
     h('div',{class:'cb'},h('p',{class:'d'},p.d),tier?[h('label',{class:'lbl'},'Slip type'),h('div',{class:'ig'},ic('tag',17),tier)]:null,nudgeBox,fields,

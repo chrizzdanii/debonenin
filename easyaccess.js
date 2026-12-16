@@ -42,6 +42,7 @@ module.exports = function install(c) {
   const OKS = new Set(['success', 'successful']), BAD = new Set(['failed', 'failure', 'error']);
   /* success | failed | pending | unknown. The status text decides; the numeric code is only used when there is no status.
      "unknown" (no reply, timeout, server error, unreadable reply) is NOT a failure: the order may really have gone through, so it is never auto-refunded. */
+  const { reason } = require('./errors.js');
   function cls(r) {
     const j = r && r.json; if (!j || typeof j !== 'object' || r.http >= 500) return 'unknown';
     const st = String(j.status ?? '').toLowerCase(), code = Number(j.code ?? r.http);
@@ -55,7 +56,8 @@ module.exports = function install(c) {
     const guard = /max(imum)?[ _]?amount|exceed/i.test(raw);
     if (internal) return { internal: true, raw, msg: 'This service is temporarily unavailable. You were not charged. Please try again later.' + (admin ? ` [Admin only: ${r && r.nokey ? 'EA_API_KEY is not set in your environment' : 'provider replied "' + (raw || 'HTTP ' + r.http) + '"'}]` : '') };
     if (guard) return { internal: true, guard: true, raw, msg: 'The price just changed. Please try again in a minute. You were not charged.' + (admin ? ` [Admin only: provider replied "${raw}". Prices were refreshed.]` : '') };
-    return { internal: false, raw, msg: raw || fallback };
+    const text = reason({ message: raw }, fallback), tech = admin && raw ? ` [Admin only: provider replied "${raw}"]` : '';
+    return { internal: false, raw, text, tech, msg: text + tech };
   }
   async function eaQuery(ref) { // asks the provider what happened to one order
     let r = await ea('query-transactions', { body: { reference: ref }, timeout: 15000 });
@@ -229,7 +231,7 @@ module.exports = function install(c) {
         const f = why(r, u.admin, 'The order could not be completed.'); if (f.internal) await audit('system', f.guard ? 'vtu_price_changed' : 'vtu_provider_problem', o.label + ': ' + f.raw);
         if (f.guard) { planTry = 0; refreshPlans().catch(() => {}); }
         settled = true; await refund(u.id, o.price); await log(u.id, o.label, -o.price, 'charged'); await log(u.id, o.label, o.price, 'refunded');
-        return res.json({ ok: false, msg: f.msg + (f.internal ? '' : ' You were not charged.'), bal: await bal(u.id) });
+        return res.json({ ok: false, msg: f.internal ? f.msg : f.text + ' You were not charged.' + f.tech, bal: await bal(u.id) });
       }
       if (k === 'success') {
         settled = true; await log(u.id, o.label, -o.price, 'success'); const info = delivered(o, j, o.price); await archive(u, o, 'success', info, j);

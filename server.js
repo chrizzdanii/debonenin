@@ -222,6 +222,7 @@ const findPdf = (o, d = 0) => { // finds a PDF anywhere in the reply, whatever t
   for (const v of Object.values(o)) { const f = findPdf(v, d + 1); if (f) return f; } return null;
 };
 const pdfOf = r => r.pdf_base64 || (typeof r.pdf === 'string' && r.pdf) || (r.data && r.data.pdf_base64) || findPdf(r) || null;
+const { reason: whyFailed, adminNote } = require('./errors.js'); // professional failure messages
 const okish = r => !!r && (['success', 'successful', 'ok', 'completed', 'found'].includes(String(r.status || '').toLowerCase()) || r.success === true || String(r.response_code || '') === '00' || !!pdfOf(r) || /(generated|retrieved|verified|completed) successfully|^successful$/i.test(String(r.message || '')));
 /* Never show customers the provider's own money fields, photos or huge blobs. */
 const HIDE = new Set(['pdf_base64', 'pdf', 'photo', 'image', 'signature', 'amount_charged', 'balance_before', 'balance_after', 'amount_refunded', 'refunded', 'transaction_id', 'ticket_id', 'api_key', 'price', 'balance', 'reference', 'duplicate']);
@@ -603,7 +604,7 @@ async function runBvnRet(req, res, base, f, price) {
   const phone = normPhone(f.phone);
   if (!phone) { await refund(req.user.id, price); return res.json({ ok: false, msg: 'Enter a valid 11-digit Nigerian mobile number, like 08012345678.', bal: await bal(req.user.id) }); }
   const slip = f.slip_type || 'none', fn = (f.first_name || '').trim(), ln = (f.last_name || '').trim();
-  const fail = async msg => { await refund(req.user.id, price); await log(req.user.id, base.label, -price, 'charged'); await log(req.user.id, base.label, price, 'refunded'); return res.json({ ok: false, msg: msg + ' You were not charged.', bal: await bal(req.user.id) }); };
+  const fail = async msg => { await refund(req.user.id, price); await log(req.user.id, base.label, -price, 'charged'); await log(req.user.id, base.label, price, 'refunded'); const note = msg.indexOf(' [Admin only:'), at = note < 0 ? msg.length : note; return res.json({ ok: false, msg: msg.slice(0, at) + ' You were not charged.' + msg.slice(at), bal: await bal(req.user.id) }); };
   if (!!fn !== !!ln) { await refund(req.user.id, price); return res.json({ ok: false, msg: 'Enter both the first name and the last name, or leave both empty.', bal: await bal(req.user.id) }); }
   const body = { phone, ...(slip !== 'none' ? { slip_type: slip } : {}), ...(fn ? { first_name: fn, last_name: ln } : {}) };
   let r = await vp(base.url, body), d = isObj(r.data) ? r.data : {};
@@ -636,7 +637,7 @@ async function runBvnRet(req, res, base, f, price) {
   if (/paused|too many/i.test(msg)) return await fail('This service is busy right now. Please try again later.');
   if (reason === 'unavailable' || /unavailable|temporar/i.test(msg) || top === 'error' || !r.success && !msg) return await fail('This service is temporarily unavailable. Please try again later.');
   console.log(new Date().toISOString(), 'bvn_retrieval reply -> success:', r.success, '| status:', st || top, '| message:', msg.slice(0, 80));
-  return await fail(msg ? 'Could not complete this check.' : 'No reply from the provider.');
+  return await fail(whyFailed(r) + adminNote(r, req.user.admin));
 }
 app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res) => {
   const base = Object.prototype.hasOwnProperty.call(S, String(req.body.service)) ? S[req.body.service] : null; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
@@ -670,7 +671,7 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
     if (low) { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code || 'insufficient balance').slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
     if (base.kind === 'async') {
       const first = String(Object.values(v.out)[0] || ''), ref = r.transaction_id || r.ticket_id || (r.data && (r.data.transaction_id || r.data.ticket_id)) || (base.trackRef ? first : null); // IPE/personalisation can be tracked by tracking ID
-      if (!(good || st === 'pending')) return await fail((r.message || 'Request was rejected.') + ' You were not charged.');
+      if (!(good || st === 'pending')) return await fail(whyFailed(r) + ' You were not charged.' + adminNote(r, req.user.admin));
       settled = true;
       if (!ref) { // provider accepted it but gave no request id: keep the money, flag it, never lose it silently
         await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', first); await alertAdmin('review', 'Order needs review: ' + base.label, { title: 'Order needs manual review', intro: (req.user.name || req.user.email) + ' paid for ' + base.label + ' but the provider gave no clear answer. The money is held.', lines: ['Customer: ' + req.user.email, 'Amount held: ' + N0(price)], hash: '/a/requests', req });
@@ -682,9 +683,9 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
       return res.json({ ok: true, submitted: true, msg: 'Request submitted. Track it under My Requests.', bal: await bal(req.user.id) });
     }
     const found = good, charged = base.kind === 'lookup' && (st === 'not_found' || String(r.response_code) === '01') && !r.refunded;
-    if (!found && !charged) return await fail((r.message || 'Could not complete this check.') + ' You were not charged.' + (req.user.admin ? (st === 'error' && !r.message ? ' [Admin only: no reply from the provider. Check VP_API_KEY and your internet connection.]' : ' [Admin only: provider status=' + r.status + ', code=' + r.response_code + ']') : ''));
+    if (!found && !charged) return await fail(whyFailed(r) + ' You were not charged.' + adminNote(r, req.user.admin));
     settled = true; await log(req.user.id, base.label, -price, found ? 'success' : 'no record');
-    if (!found) return res.json({ ok: false, msg: 'No record found for these details. The fee applies.', bal: await bal(req.user.id) });
+    if (!found) return res.json({ ok: false, msg: 'No record was found for these details. Please check them before trying again. The fee applies because the search was carried out.' + adminNote(r, req.user.admin), bal: await bal(req.user.id) });
     const pdf = pdfOf(r); let notice;
     if (base.kind === 'slip' && !pdf) { notice = 'Your payment went through and the slip was generated, but the file did not reach us. Support has been alerted and will send it to you.'; await audit('system', 'slip_without_file', base.label + ' for ' + req.user.email); }
     res.json({ ok: true, data: dataOf(r), photo: photoOf(r), pdf, notice, bal: await bal(req.user.id) });
@@ -694,9 +695,9 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
 /* ---------- agency requests (IPE, validation, personalisation) ---------- */
 const COOLDOWN = E.REQ_CHECK_COOLDOWN != null && E.REQ_CHECK_COOLDOWN !== '' ? Number(E.REQ_CHECK_COOLDOWN) : 120; // seconds between customer checks of one request
 const checkedAgo = row => row.checked ? (Date.now() - new Date(row.checked).getTime()) / 1000 : Infinity;
-async function checkReq(row, force) {
+async function checkReq(row, force, admin) {
   if (row.status === 'completed') return { status: 'completed', ...JSON.parse(row.result) };
-  if (row.status === 'failed') return { status: 'failed', msg: 'This request failed and your money was returned.' };
+  if (row.status === 'failed') { let why = ''; try { why = JSON.parse(row.result).why || ''; } catch {} return { status: 'failed', msg: (why ? why + ' ' : 'This request failed. ') + 'Your money was returned.' }; }
   if (row.status === 'review' || row.ref === 'REVIEW') return { status: 'pending', msg: 'This request is being reviewed by our team. We will update you shortly.' };
   if (VTU.isVtu(row.svc)) return VTU.check(row, force); // data, TV, electricity and exam-pin orders are checked with their own provider
   const sb = row.svc === 'ipe' ? { trackingID: row.input || row.ref }
@@ -712,8 +713,9 @@ async function checkReq(row, force) {
   const pdf = pdfOf(r), d = r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : null;
   const hasData = !!d && Object.keys(d).some(k => !['status', 'transaction_id', 'ticket_id'].includes(k));
   if (/fail|reject|declin|suspend|block|invalid|cancel/.test(s || top)) {
-    await tx(async X => { if ((await X.run("UPDATE reqs SET status='failed' WHERE id=? AND status IN ('pending','review')", row.id)).changes) { await refund(row.uid, row.price, X); await log(row.uid, row.label, row.price, 'refunded', X); } });
-    return { status: 'failed', msg: 'This request failed and your money was returned.' };
+    const why = whyFailed(r, 'The provider could not process this request. Please check the details you submitted.');
+    await tx(async X => { if ((await X.run("UPDATE reqs SET status='failed',result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ why }), row.id)).changes) { await refund(row.uid, row.price, X); await log(row.uid, row.label, row.price, 'refunded', X); } });
+    return { status: 'failed', msg: why + ' Your money was returned.' + adminNote(r, admin) };
   }
   if ((['completed', 'complete', 'success', 'successful', 'done'].includes(s) && (pdf || hasData)) || (!s && pdf)) { // completed only when a real result arrives
     const out = { data: prune(scrub(d || {})), photo: photoOf(r) || null, pdf: pdf || null };
@@ -729,7 +731,7 @@ async function checkReq(row, force) {
 app.post('/api/reqs', auth, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT id,label,status,at FROM reqs WHERE uid=? ORDER BY id DESC LIMIT 100', req.user.id) })));
 app.post('/api/req/check', auth, limit('chk', 30, 60e3), wrap(async (req, res) => {
   const row = await q('SELECT * FROM reqs WHERE id=? AND uid=?', Number(req.body.id) || 0, req.user.id); if (!row) return res.json({ ok: false, msg: 'Request not found.' });
-  res.json({ ok: true, ...(await checkReq(row)), bal: await bal(req.user.id) });
+  res.json({ ok: true, ...(await checkReq(row, false, req.user.admin)), bal: await bal(req.user.id) });
 }));
 
 /* ---------- Paystack ---------- */
@@ -799,7 +801,7 @@ app.post('/api/admin/pay/recheck', adm, wrap(async (req, res) => {
 app.post('/api/admin/requests', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT r.id,r.at,r.label,r.price,r.status,u.email FROM reqs r LEFT JOIN users u ON u.id=r.uid ORDER BY r.id DESC LIMIT 300') })));
 app.post('/api/admin/req/check', adm, wrap(async (req, res) => {
   const row = await q('SELECT * FROM reqs WHERE id=?', Number(req.body.id) || 0); if (!row) return res.json({ ok: false, msg: 'Request not found.' });
-  const out = await checkReq(row, true); res.json({ ok: true, ...out, msg: out.msg || (out.status === 'completed' ? 'Completed.' : '') });
+  const out = await checkReq(row, true, true); res.json({ ok: true, ...out, msg: out.msg || (out.status === 'completed' ? 'Completed.' : '') });
 }));
 app.post('/api/admin/req/refund', adm, wrap(async (req, res) => {
   const row = await q('SELECT * FROM reqs WHERE id=?', Number(req.body.id) || 0); if (!row) return res.json({ ok: false, msg: 'Request not found.' });

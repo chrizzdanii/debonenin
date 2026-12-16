@@ -67,8 +67,8 @@ test('data purchase: charged once, delivered, saved in My Results, logged, ledge
   const raw = (await db.q('SELECT raw FROM results'))[0].raw; assert.ok(!raw.includes('balance_before'));
   const held = (await db.q('SELECT COALESCE(SUM(bal),0)::int n FROM users'))[0].n; assert.equal(held, 60000 + (await ledger())); // 3 test wallets were set to 20,000 directly; every other naira movement has a ledger row
 });
-test('provider says the order failed: customer is refunded in full and sees the provider\'s reason', async () => {
-  const b = await bal('ind'), r = await data('ind', '08022222222'); assert.equal(r.ok, false); assert.match(r.msg, /not an MTN number/); assert.equal(await bal('ind'), b);
+test('provider says the order failed: customer is refunded in full and sees a clear reason', async () => {
+  const b = await bal('ind'), r = await data('ind', '08022222222'); assert.equal(r.ok, false); assert.match(r.msg, /does not belong to the network/); assert.equal(await bal('ind'), b);
   const rows = await db.q("SELECT status,amt FROM tx WHERE svc LIKE 'Data%' ORDER BY id DESC LIMIT 2"); assert.deepEqual(rows.map(x => x.status).sort(), ['charged', 'refunded']);
 });
 test('provider-side money or account problems are hidden from customers, refunded, and flagged for the admin', async () => {
@@ -124,7 +124,7 @@ test('bad input is refused before any money moves: unknown plan, bad number, bad
 test('cable TV: smart card is verified first; a bad card costs nothing; a good one is paid and shows the customer name', async () => {
   const v = await call('ind', 'vtu/verify', { kind: 'tv', company: 1, iucno: '1234567890' }); assert.equal(v.ok, true); assert.equal(v.info.name, 'JANE DOE');
   const b = await bal('ind'); verifyOk = false; const bad = await call('ind', 'vtu/buy', { kind: 'tv', company: 1, package: '90', iucno: '1234567890' }); verifyOk = true;
-  assert.equal(bad.ok, false); assert.match(bad.msg, /Invalid smart card/); assert.equal(await bal('ind'), b); assert.ok(!calls.slice(-2).some(c => c.ep === 'pay-tv'));
+  assert.equal(bad.ok, false); assert.match(bad.msg, /smart card \(IUC\) number could not be verified/); assert.equal(await bal('ind'), b); assert.ok(!calls.slice(-2).some(c => c.ep === 'pay-tv'));
   const r = await call('ind', 'vtu/buy', { kind: 'tv', company: 1, package: '90', iucno: '1234567890' }); assert.equal(r.ok, true); assert.equal(r.data['Customer name'], 'JANE DOE'); assert.equal(r.bal, b - 4600);
   assert.equal(calls.filter(c => c.ep === 'pay-tv').pop().j.max_amount_payable, 4500);
 });
