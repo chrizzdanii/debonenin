@@ -240,9 +240,7 @@ module.exports = function mountTransfers(ctx) {
   app.post('/api/admin/p2p/blocked', adm, wrap(async (req, res) => res.json({ ok: true, ids: (await ready()) ? (await all('SELECT uid FROM p2p_blocked')).map(r => r.uid) : [] })));
 
   /* ---------- admin: take back a wrong transfer (once). Moves the money back in one safe step and keeps the record ---------- */
-  app.post('/api/admin/p2p/reverse', adm, limit('p2prev', 30, 60 * 60e3), need, wrap(async (req, res) => {
-    const ref = String(req.body.ref || '').trim(), reason = String(req.body.reason || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-    if (reason.length < 3) return res.json({ ok: false, msg: 'Write the reason for the reversal (at least 3 letters). It is saved in the audit log.' });
+  async function doReverse(ref, reason, by) { // moves the money back once; also closes an open report on the same transfer. Returns {err} or {ok, t, from, to}
     const r = await tx(async X => {
       const t = await X.q('SELECT * FROM wallet_transfers WHERE ref=? FOR UPDATE', ref); if (!t) return { err: 'Transfer not found.' };
       if (t.reversed_at) return { err: 'This transfer was already reversed.' };
@@ -252,11 +250,11 @@ module.exports = function mountTransfers(ctx) {
       await X.run('UPDATE users SET bal=bal-? WHERE id=?', t.amt, t.to_uid); await X.run('UPDATE users SET bal=bal+? WHERE id=?', t.amt, t.from_uid);
       await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', t.to_uid, ('Reversal of ' + t.ref + ' (money returned to sender)').slice(0, 120), -t.amt, 'credited');
       await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', t.from_uid, ('Reversal of ' + t.ref + ' (money returned to you)').slice(0, 120), t.amt, 'credited');
-      await X.run('UPDATE wallet_transfers SET reversed_at=now(), reversed_by=?, reverse_reason=? WHERE id=?', req.user.email, reason, t.id);
+      await X.run('UPDATE wallet_transfers SET reversed_at=now(), reversed_by=?, reverse_reason=? WHERE id=?', by, reason, t.id);
       return { ok: true, t, from: rows[t.from_uid], to: rows[t.to_uid] };
     });
-    if (r.err) return res.json({ ok: false, msg: r.err });
-    await audit(req.user.email, 'p2p_reverse', r.t.ref + ' ' + N(r.t.amt) + ' ' + r.from.email + ' <- ' + r.to.email + ': ' + reason);
+    if (r.err) return r;
+    await audit(by, 'p2p_reverse', r.t.ref + ' ' + N(r.t.amt) + ' ' + r.from.email + ' <- ' + r.to.email + ': ' + reason);
     try {
       if (PRO && PRO.notify) {
         await PRO.notify(r.t.from_uid, 'wallet', 'Transfer reversed', N(r.t.amt) + ' from transfer ' + r.t.ref + ' was returned to your wallet by support.', '#/transactions');
@@ -267,8 +265,83 @@ module.exports = function mountTransfers(ctx) {
         await PRO.emailUser(r.t.to_uid, 'Transfer reversed: ' + N(r.t.amt) + ' taken back', { title: 'Transfer reversed', intro: '<b>' + esc(N(r.t.amt)) + '</b> was taken back from your wallet by support (transfer ' + esc(r.t.ref) + ').', lines: ['Reason: ' + esc(reason), 'Please contact support if you have a question.'] });
       }
     } catch (e) { console.error('reverse notice', e.message); }
+    try { await run("UPDATE transfer_disputes SET status='closed', decision='reversed', decided_by=?, decided_at=now() WHERE ref=? AND status='open'", by, r.t.ref); } catch {}
+    return r;
+  }
+  app.post('/api/admin/p2p/reverse', adm, limit('p2prev', 30, 60 * 60e3), need, wrap(async (req, res) => {
+    const ref = String(req.body.ref || '').trim(), reason = String(req.body.reason || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (reason.length < 3) return res.json({ ok: false, msg: 'Write the reason for the reversal (at least 3 letters). It is saved in the audit log.' });
+    const r = await doReverse(ref, reason, req.user.email);
+    if (r.err) return res.json({ ok: false, msg: r.err });
     res.json({ ok: true, msg: N(r.t.amt) + ' was moved back from ' + r.to.email + ' to ' + r.from.email + '.' });
   }));
 
-  return { check, ready };
+
+  /* ---------- reports: the sender says "this transfer was a mistake / not agreed", the receiver answers, the admin decides ---------- */
+  const dReady = async () => { try { await q('SELECT 1 x FROM transfer_disputes LIMIT 1'); return true; } catch { return false; } };
+  const dneed = wrap(async (req, res, next) => (await dReady()) ? next() : res.json({ ok: false, msg: 'Transfer reports are being set up. Please contact support for now.' }));
+  const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  const tell = async (uid, title, body, subject, intro, lines) => { try { if (PRO && PRO.notify) await PRO.notify(uid, 'wallet', title, body, '#/send'); if (PRO && PRO.emailUser) await PRO.emailUser(uid, subject, { title, intro, lines: lines || [], button: { label: 'Open Send Money', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/send' } }); } catch (e) { console.error('dispute notice', e.message); } };
+  const disputeCount = async () => { try { return Number((await q("SELECT COUNT(*) n FROM transfer_disputes WHERE status='open'")).n) || 0; } catch { return 0; } };
+
+  app.post('/api/p2p/dispute/open', auth, limit('p2pdisp', 5, 60 * 60e3), need, dneed, wrap(async (req, res) => {
+    const ref = clean(req.body.ref, 40), reason = clean(req.body.reason, 300);
+    if (reason.length < 10) return res.json({ ok: false, msg: 'Please explain what went wrong in a sentence or two (at least 10 letters).' });
+    const t = await q('SELECT w.*, r.name rname, r.email remail FROM wallet_transfers w JOIN users r ON r.id=w.to_uid WHERE w.ref=? AND w.from_uid=?', ref, req.user.id);
+    if (!t) return res.json({ ok: false, msg: 'Only the person who sent a transfer can report it.' });
+    if (t.reversed_at) return res.json({ ok: false, msg: 'This transfer was already reversed.' });
+    if (Date.now() - new Date(t.at).getTime() > 30 * 864e5) return res.json({ ok: false, msg: 'Transfers older than 30 days cannot be reported here. Please contact support.' });
+    try { await run("INSERT INTO transfer_disputes(ref,opened_by,reason) VALUES(?,?,?)", ref, req.user.id, reason); }
+    catch (e) { if (/ux_td_open|duplicate/i.test(String(e.message))) return res.json({ ok: false, msg: 'You already reported this transfer. We are waiting for the answer.' }); throw e; }
+    await audit(req.user.email, 'p2p_report', ref + ': ' + reason.slice(0, 120));
+    await tell(t.to_uid, 'A transfer was reported', fullName(req.user) + ' reported the ' + N(t.amt) + ' transfer ' + ref + '. Please answer.', 'A transfer to you was reported', esc(fullName(req.user)) + ' reported the <b>' + esc(N(t.amt)) + '</b> transfer ' + esc(ref) + ' and says: “' + esc(reason) + '”.', ['Please open Send Money and tell us your side. Support will decide after reading both answers.']);
+    if (PRO && PRO.alertAdmin) await PRO.alertAdmin('dispute', 'Transfer reported: ' + ref, { title: 'A transfer was reported', intro: req.user.email + ' reported a ' + N(t.amt) + ' transfer to ' + t.remail + '.', lines: ['Reference: ' + ref, 'Reason: ' + reason], hash: '/a/disputes', req });
+    res.json({ ok: true, msg: 'Reported. We asked the receiver to answer, and support will decide. You can follow it under Reported transfers.' });
+  }));
+
+  app.post('/api/p2p/dispute/reply', auth, limit('p2pdisprep', 20, 60 * 60e3), need, dneed, wrap(async (req, res) => {
+    const id = Number(req.body.id) || 0, reply = clean(req.body.reply, 300), agrees = !!req.body.agrees;
+    if (!agrees && reply.length < 5) return res.json({ ok: false, msg: 'Please tell us your side (at least 5 letters).' });
+    const d = await q('SELECT d.*, w.to_uid, w.amt, w.from_uid FROM transfer_disputes d JOIN wallet_transfers w ON w.ref=d.ref WHERE d.id=?', id);
+    if (!d || d.to_uid !== req.user.id) return res.json({ ok: false, msg: 'Report not found.' });
+    if (d.status !== 'open') return res.json({ ok: false, msg: 'This report is already closed.' });
+    if (d.reply_at) return res.json({ ok: false, msg: 'You already answered this report.' });
+    if (!(await run("UPDATE transfer_disputes SET reply=?, agrees=?, reply_at=now() WHERE id=? AND status='open' AND reply_at IS NULL", reply, agrees, id)).changes) return res.json({ ok: false, msg: 'This report is already closed.' });
+    await audit(req.user.email, 'p2p_report_reply', d.ref + ': ' + (agrees ? 'agrees' : 'disagrees'));
+    await tell(d.from_uid, 'The receiver answered', 'The receiver ' + (agrees ? 'agrees' : 'disagrees') + ' about transfer ' + d.ref + '. Support will decide.', 'The receiver answered your report', 'The receiver ' + (agrees ? '<b>agrees</b> that the money should go back' : 'does <b>not</b> agree') + ' about transfer ' + esc(d.ref) + '.', [reply ? 'They said: “' + esc(reply) + '”.' : '', 'Support will make the final decision.'].filter(Boolean));
+    res.json({ ok: true, msg: 'Thank you. Your answer was sent. Support will decide.' });
+  }));
+
+  app.post('/api/p2p/disputes', auth, need, dneed, wrap(async (req, res) => {
+    const rows = await all(`SELECT d.id,d.ref,d.reason,d.status,d.opened_at,d.reply,d.reply_at,d.agrees,d.decision,d.note,d.opened_by,w.amt,w.to_uid,
+        f.name fname,f.email femail,r.name rname,r.email remail
+      FROM transfer_disputes d JOIN wallet_transfers w ON w.ref=d.ref JOIN users f ON f.id=w.from_uid JOIN users r ON r.id=w.to_uid
+      WHERE d.opened_by=? OR w.to_uid=? ORDER BY d.id DESC LIMIT 30`, req.user.id, req.user.id);
+    res.json({ ok: true, rows: rows.map(d => { const mine = d.opened_by === req.user.id; return { id: d.id, ref: d.ref, amount: d.amt, status: d.status, role: mine ? 'sender' : 'receiver', reason: d.reason, reply: d.reply || '', agrees: d.agrees, decision: d.decision || '', note: d.status === 'closed' ? d.note || '' : '', at: d.opened_at, needsReply: !mine && d.status === 'open' && !d.reply_at, party: mine ? maskName({ name: d.rname, email: d.remail }) : fullName({ name: d.fname, email: d.femail }) }; }) });
+  }));
+
+  app.post('/api/admin/p2p/disputes', adm, need, dneed, wrap(async (req, res) => {
+    const st = req.body.status === 'closed' ? 'closed' : 'open';
+    res.json({ ok: true, rows: await all(`SELECT d.id,d.ref,d.reason,d.status,d.opened_at,d.reply,d.reply_at,d.agrees,d.decision,d.note,d.decided_by,d.decided_at,w.amt,w.reversed_at,f.email femail,r.email remail
+      FROM transfer_disputes d JOIN wallet_transfers w ON w.ref=d.ref JOIN users f ON f.id=w.from_uid JOIN users r ON r.id=w.to_uid WHERE d.status=? ORDER BY d.id DESC LIMIT 100`, st) });
+  }));
+  app.post('/api/admin/p2p/dispute/decide', adm, limit('p2pdecide', 60, 60 * 60e3), need, dneed, wrap(async (req, res) => {
+    const id = Number(req.body.id) || 0, decision = req.body.decision, note = clean(req.body.note, 200);
+    if (!['reverse', 'reject'].includes(decision)) return res.json({ ok: false, msg: 'Choose Reverse or Keep.' });
+    const d = await q("SELECT d.*, w.from_uid, w.amt FROM transfer_disputes d JOIN wallet_transfers w ON w.ref=d.ref WHERE d.id=?", id);
+    if (!d) return res.json({ ok: false, msg: 'Report not found.' });
+    if (d.status !== 'open') return res.json({ ok: false, msg: 'This report is already closed.' });
+    if (decision === 'reverse') {
+      const r = await doReverse(d.ref, ('Reported: ' + d.reason).slice(0, 120), req.user.email); if (r.err) return res.json({ ok: false, msg: r.err });
+      if (note) await run('UPDATE transfer_disputes SET note=? WHERE id=?', note, id);
+      return res.json({ ok: true, msg: N(r.t.amt) + ' was moved back to the sender. The report is closed.' });
+    }
+    if (note.length < 3) return res.json({ ok: false, msg: 'Write a short reason so the sender understands (at least 3 letters).' });
+    if (!(await run("UPDATE transfer_disputes SET status='closed', decision='kept', note=?, decided_by=?, decided_at=now() WHERE id=? AND status='open'", note, req.user.email, id)).changes) return res.json({ ok: false, msg: 'This report is already closed.' });
+    await audit(req.user.email, 'p2p_report_keep', d.ref + ': ' + note);
+    await tell(d.from_uid, 'Your report was reviewed', 'Support kept transfer ' + d.ref + ' as it is: ' + note, 'Your transfer report was reviewed', 'Support reviewed your report about transfer ' + esc(d.ref) + ' and kept the transfer as it is.', ['Reason: ' + esc(note), 'If you disagree, please contact support.']);
+    res.json({ ok: true, msg: 'Kept. The sender was told why.' });
+  }));
+
+  return { check, ready, disputeCount };
 };

@@ -55,7 +55,7 @@ module.exports = function mountPro(ctx) {
   const settings = async () => ({
     announce_on: await getSet('announce_on') === '1', announce_text: (await getSet('announce_text')) || '', announce_kind: (await getSet('announce_kind')) || 'info',
     maint_on: await getSet('maint_on') === '1', maint_msg: (await getSet('maint_msg')) || '',
-    referral_bonus: num(await getSet('referral_bonus'), 0), low_bal: num(await getSet('low_bal'), 500) });
+    referral_bonus: num(await getSet('referral_bonus'), 0), low_bal: num(await getSet('low_bal'), 500), signup_alert: (await getSet('signup_alert')) !== '0' });
 
   /* ---------- information the page needs on every load ---------- */
   async function publicInfo() {
@@ -296,7 +296,7 @@ module.exports = function mountPro(ctx) {
     if (b.announce_on && !text) return res.json({ ok: false, msg: 'Write the announcement text first.' });
     await setSet('announce_on', b.announce_on ? '1' : '0'); await setSet('announce_text', text); await setSet('announce_kind', kind);
     await setSet('maint_on', b.maint_on ? '1' : '0'); await setSet('maint_msg', String(b.maint_msg || '').trim().slice(0, 200));
-    if (b.referral_min !== undefined) await setSet('referral_min', String(Math.max(0, Math.min(100000, Math.floor(num(b.referral_min, 300)))))); await setSet('referral_bonus', String(bonus)); await setSet('low_bal', String(low));
+    if (b.signup_alert !== undefined) await setSet('signup_alert', b.signup_alert ? '1' : '0'); if (b.referral_min !== undefined) await setSet('referral_min', String(Math.max(0, Math.min(100000, Math.floor(num(b.referral_min, 300)))))); await setSet('referral_bonus', String(bonus)); await setSet('low_bal', String(low));
     await audit(req.user.email, 'site_notice', 'announcement ' + (b.announce_on ? 'on' : 'off') + ', maintenance ' + (b.maint_on ? 'ON' : 'off') + ', referral bonus ' + bonus + ', low balance alert ' + low);
     res.json({ ok: true, msg: 'Saved.' });
   }));

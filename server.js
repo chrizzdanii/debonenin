@@ -117,8 +117,16 @@ const priceView = (p, u, sp = 0) => u.admin && p.cost > 0 ? p.cost : u.staff ? s
 const priceFor = async (k, u) => priceView(await px(k), u, u.staff ? staffSet(await staffPrices(), k) : 0);
 const bal = async id => (await q('SELECT bal FROM users WHERE id=?', id)).bal;
 const charge = async (id, n) => (await run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n)).changes === 1;
+/* chargeH: take the money AND record an open hold in one step. holdClose(id) marks it settled once the order has a final answer.
+   If the server dies in between, the hold stays open and the admin sees it under Stuck Orders. Returns 0 (not enough balance), the hold id, or -1 (safety net not installed yet: works like before). */
+let HOLDS_OK = false;
+const chargeH = async (id, n, label) => {
+  if (!HOLDS_OK) return (await charge(id, n)) ? -1 : 0;
+  return tx(async X => { if ((await X.run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n)).changes !== 1) return 0; return (await X.run('INSERT INTO order_holds(uid,label,amt) VALUES(?,?,?) RETURNING id', id, String(label || '').slice(0, 120), n)).rows[0].id; });
+};
+const holdClose = async hid => { if (hid > 0) await run("UPDATE order_holds SET settled_at=now(), outcome='auto' WHERE id=? AND settled_at IS NULL", hid).catch(() => {}); };
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
-let PRO = null; // the professional-features module (pro.js), mounted below
+let OPS = null; let PRO = null; // the professional-features module (pro.js), mounted below
 let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
 const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
@@ -156,6 +164,8 @@ async function init() {
   await pool.query(`INSERT INTO prices(k,price,cost) VALUES ${rows.map((x, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(',')} ON CONFLICT (k) DO NOTHING`, rows.flatMap(x => [x.key, x.price, COST[x.key] || 0]));
   if ((await getSet('prices_v2')) == null) { for (const x of rows) await run('UPDATE prices SET price=?,cost=? WHERE k=?', x.price, COST[x.key] || 0, x.key); await setSet('prices_v2', '1'); } // one-time load of the provider price list
   if ((await getSet('ledger_base')) == null) await setSet('ledger_base', String((await q('SELECT COALESCE(SUM(bal),0) n FROM users')).n - (await q('SELECT COALESCE(SUM(amt),0) n FROM tx')).n)); // lets old data start balanced
+  try { await q('SELECT last_login, last_seen FROM users LIMIT 1'); SEEN_OK = true; } catch { SEEN_OK = false; console.warn('Last-active times are OFF: run supabase/8-last-active.sql in Supabase to turn them on.'); }
+  try { await q('SELECT 1 x FROM order_holds LIMIT 1'); await q('SELECT 1 x FROM transfer_disputes LIMIT 1'); HOLDS_OK = true; } catch { HOLDS_OK = false; console.warn('Stuck-order safety net and transfer reports are OFF: run supabase/7-order-safety-and-disputes.sql in Supabase to turn them on.'); }
   try { await q('SELECT agent_status, phone FROM users LIMIT 1'); await q('SELECT agent_only, price_ind FROM prices LIMIT 1'); await q('SELECT 1 x FROM agent_apps LIMIT 1'); await q('SELECT 1 x FROM invites LIMIT 1'); }
   catch (e) { throw new Error('The database is missing the newest tables. In Supabase run supabase/1-schema.sql and then supabase/2-app-user.sql again. (' + e.message + ')'); }
   if (PRO && !(await PRO.check())) console.warn('Professional features (password reset, notifications, tickets, referrals) are OFF: run supabase/4-pro-features.sql in Supabase to turn them on.');
@@ -340,9 +350,20 @@ app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/re
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
+/* Last login / last active (needs supabase/8-last-active.sql). Activity is written at most once every 5 minutes per person, so it costs almost nothing. */
+let SEEN_OK = false; const seenAt = new Map();
+const touch = async (uid, login) => {
+  if (!SEEN_OK) return;
+  try {
+    if (login) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_login=now(), last_seen=now() WHERE id=?', uid); }
+    else if (Date.now() - (seenAt.get(uid) || 0) > 5 * 60e3) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_seen=now() WHERE id=?', uid); }
+    if (seenAt.size > 5000) seenAt.clear();
+  } catch (e) { console.error('touch', e.message); }
+};
 const auth = wrap(async (req, res, next) => {
   const u = req.session.uid && await q('SELECT id,name,email,bal,active,totp_on,agent_status,phone FROM users WHERE id=?', req.session.uid);
   if (!u || !u.active) { if (u) req.session.destroy(() => {}); return res.status(401).json({ ok: false, auth: false }); }
+  await touch(u.id, false);
   req.user = { ...u, admin: isAdmin(u.email), staff: u.agent_status === 'staff' && !isAdmin(u.email), agent: isAdmin(u.email) || u.agent_status === 'approved' || u.agent_status === 'staff' }; next(); // 'staff' = a worker: provider price, no admin pages
 });
 const adminOnly = (req, res, next) => req.user.admin ? next() : res.status(403).json({ ok: false, msg: 'Only the super admin can do this.' });
@@ -401,8 +422,9 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
     if (e.code === '23505') return res.json({ ok: false, msg: /phone/.test(String(e.constraint || e.detail)) ? 'That phone number is already registered.' : 'That email already has an account.' });
     throw e;
   }
-  await regen(req); req.session.uid = id; if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
+  await regen(req); req.session.uid = id; await touch(id, true); if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
   if (ap) await agentApplied(req, id, String(req.body.name || '').trim(), email, ap);
+  if ((await getSet('signup_alert')) !== '0') await alertAdmin('signup', 'New sign-up: ' + email, { title: 'New account created', intro: (String(req.body.name || '').trim() || email) + ' just created an account' + (ap ? ' and applied to become an agent.' : '.'), lines: ['Email: ' + email, 'Phone: ' + (phone || '-'), req.body.ref ? 'Invited by a referral link' : '', 'Total users now: ' + (await q('SELECT COUNT(*) n FROM users')).n], hash: '/a/users', req });
   res.json({ ok: true, agentPending: !!ap });
 }));
 /* ---------- two-step login recovery codes (needs supabase/6-recovery-codes.sql; until then two-step login works as before) ---------- */
@@ -441,7 +463,7 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
       await run('UPDATE users SET totp_last=? WHERE id=?', st, u.id);
     }
   }
-  await regen(req); req.session.uid = u.id;
+  await regen(req); req.session.uid = u.id; await touch(u.id, true);
   if (isAdmin(u.email)) req.session.cookie.maxAge = 12 * 36e5; // admin sessions end after 12 hours
   res.json({ ok: true });
 }));
@@ -610,9 +632,9 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
   const v = clean(base, req.body.f); if (v.err) return res.json({ ok: false, msg: v.err });
   const price = await priceFor(base.key, req.user), lock = lockKey(req.user.id + '|' + base.key + '|' + JSON.stringify(v.out));
   if (!(await getLock(lock))) return res.json({ ok: false, msg: 'This request is already being processed.' });
-  let debited = false, settled = false;
+  let debited = false, settled = false, hid = 0;
   try {
-    if (!(await charge(req.user.id, price))) return res.json({ ok: false, msg: 'Not enough balance. Fund your wallet first.', bal: await bal(req.user.id) });
+    hid = await chargeH(req.user.id, price, base.label); if (!hid) return res.json({ ok: false, msg: 'Not enough balance. Fund your wallet first.', bal: await bal(req.user.id) });
     debited = true;
     if (base.kind === 'bvnret') { settled = true; return await runBvnRet(req, res, base, v.out, price); }
     const r = await vp(base.url, base.kind === 'lookup' ? { service: base.key, ...v.out } : v.out);
@@ -652,7 +674,7 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
     const pdf = pdfOf(r); let notice;
     if (base.kind === 'slip' && !pdf) { notice = 'Your payment went through and the slip was generated, but the file did not reach us. Support has been alerted and will send it to you.'; await audit('system', 'slip_without_file', base.label + ' for ' + req.user.email); }
     res.json({ ok: true, data: dataOf(r), photo: photoOf(r), pdf, notice, bal: await bal(req.user.id) });
-  } catch (e) { if (debited && !settled) await refund(req.user.id, price).catch(() => {}); throw e; } finally { await freeLock(lock); }
+  } catch (e) { if (debited && !settled) await refund(req.user.id, price).catch(() => {}); throw e; } finally { await holdClose(hid); await freeLock(lock); }
 }));
 
 /* ---------- agency requests (IPE, validation, personalisation) ---------- */
@@ -752,7 +774,7 @@ app.post('/api/admin/stats', adm, wrap(async (req, res) => {
     n("SELECT COUNT(*) n FROM pay WHERE status='pending' AND at > now() - interval '2 day'"), n("SELECT COUNT(*) n FROM pay WHERE status='review'"),
     n("SELECT COUNT(*) n FROM reqs WHERE status='review'"), n("SELECT COUNT(*) n FROM reqs WHERE status='pending' AND at < now() - interval '3 day'"),
     n('SELECT COALESCE(SUM(amt),0) n FROM tx'), all('SELECT at,admin,action,detail FROM admin_log ORDER BY id DESC LIMIT 15'), n("SELECT COUNT(*) n FROM agent_apps WHERE status='pending'")]);
-  res.json({ ok: true, eaKey: VTU.ready(), users, held, funded, revenue, pending, today, missing, paystack: !!E.PAYSTACK_SECRET, bankReady: bankAccounts(c).length > 0, transfersPending, payPending, payReview, reqReview, reqStuck, agentsPending, ledger: ledger + Number(c.ledger_base || (await getSet('ledger_base')) || 0), logs });
+  res.json({ ok: true, seenOff: !SEEN_OK, stuckOrders: OPS ? await OPS.stuckCount() : 0, disputes: WT && WT.disputeCount ? await WT.disputeCount() : 0, eaKey: VTU.ready(), users, held, funded, revenue, pending, today, missing, paystack: !!E.PAYSTACK_SECRET, bankReady: bankAccounts(c).length > 0, transfersPending, payPending, payReview, reqReview, reqStuck, agentsPending, ledger: ledger + Number(c.ledger_base || (await getSet('ledger_base')) || 0), logs });
 }));
 app.post('/api/admin/payments', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT p.ref,p.amt,COALESCE(p.charged,p.amt) charged,p.status,p.at,u.email FROM pay p LEFT JOIN users u ON u.id=p.uid ORDER BY p.at DESC NULLS LAST, p.ref DESC LIMIT 300') })));
 app.post('/api/admin/pay/recheck', adm, wrap(async (req, res) => {
@@ -778,9 +800,10 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 }));
 
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
-VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady });
+VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady, chargeH, holdClose });
 PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
+OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit }); // stuck orders, sales report, audit log and CSV export: see ops.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -962,7 +985,7 @@ app.post('/api/admin/invite/create', adm, limit('invite', 30, 60 * 60e3), wrap(a
 app.post('/api/admin/invite/delete', adm, wrap(async (req, res) => { await run('DELETE FROM invites WHERE code=? AND used_by IS NULL', String(req.body.code || '')); res.json({ ok: true }); }));
 app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const s = '%' + String(req.body.q || '').trim().toLowerCase() + '%';
-  res.json({ ok: true, rows: await all("SELECT id,name,email,phone,agent_status,bal,active,totp_on FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
+  res.json({ ok: true, seen: SEEN_OK, rows: await all("SELECT id,name,email,phone,agent_status,bal,active,totp_on" + (SEEN_OK ? ',last_login,last_seen' : '') + " FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
 }));
 /* ---------- admin turns off a user's two-step login (lost phone). Check the person's identity first. The user is signed out everywhere and told by notice and email. ---------- */
 app.post('/api/admin/user/2fa-reset', adm, limit('2fareset', 20, 60 * 60e3), wrap(async (req, res) => {
