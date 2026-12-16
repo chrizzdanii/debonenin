@@ -105,3 +105,18 @@ test('new sign-up: owner is emailed at once (and can switch it off); admin Users
   const n = mails.length; assert.equal((await call('yan', 'register', { name: 'Yan', email: 'yan@test.com', pass: 'secret123', agree: true, phone: H.phone() })).ok, true);
   await new Promise(r => setTimeout(r, 600)); assert.ok(!mails.slice(n).some(m => /New sign-up/.test(m.subject)), 'switched off');
 });
+
+test('last active turns on by itself within a minute after the SQL file is run (no restart)', async () => {
+  await db.x('ALTER TABLE users DROP COLUMN last_login, DROP COLUMN last_seen'); // simulate "SQL not run yet"
+  const proc2 = require('child_process').spawn(process.execPath, ['server.js'], { cwd: require('path').join(__dirname, '..'), env: { ...process.env, PORT: PORT + 50, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', BASE_URL: URL }, stdio: 'ignore' });
+  try {
+    const u2 = 'http://localhost:' + (PORT + 50), jar2 = {};
+    const c2 = async (p, b) => { const r = await fetch(u2 + '/api/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: jar2.c || '' }, body: JSON.stringify(b || {}) }); const k = r.headers.get('set-cookie'); if (k) jar2.c = k.split(';')[0]; return r.json(); };
+    for (let i = 0; i < 60; i++) { try { if ((await fetch(u2 + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
+    assert.equal((await c2('login', { email: 'boss@test.com', pass: 'secret123' })).ok, true);
+    assert.equal((await c2('admin/users', { q: '' })).seen, false, 'reports "setup needed" while the columns are missing');
+    await db.x('ALTER TABLE users ADD COLUMN last_login timestamptz, ADD COLUMN last_seen timestamptz');
+    await new Promise(r => setTimeout(r, 61000));
+    assert.equal((await c2('admin/users', { q: '' })).seen, true, 'notices the new columns without a restart');
+  } finally { proc2.kill(); }
+});
