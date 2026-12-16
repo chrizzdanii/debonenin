@@ -171,6 +171,7 @@ module.exports = function mountTransfers(ctx) {
         const m = PRO.mail.layout({ title: 'You received ' + N(amt), intro: esc(fullName(me)) + ' sent <b>' + esc(N(amt)) + '</b> to your DEBONE wallet.', lines: [note ? 'Message: ' + esc(note) : '', 'Reference: ' + esc(r.ref)].filter(Boolean), button: { label: 'Open my wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/wallet' } });
         await soon(PRO.mail.send({ to: to.email, subject: N(amt) + ' received in your DEBONE wallet', html: m.html, text: m.text }));
       }
+      if (PRO && PRO.emailUser) await PRO.emailUser(me.id, N(amt) + ' sent from your DEBONE wallet', { title: 'Transfer sent', intro: 'You sent <b>' + esc(N(amt)) + '</b> to ' + esc(maskName(to)) + '.', lines: ['Reference: ' + esc(r.ref), 'If you did not do this, change your password and contact support now.'] });
     } catch (e) { console.error('transfer notice', e.message); }
     res.json({ ok: true, msg: N(amt) + ' was sent to ' + maskName(to) + '.', transfer: view({ ref: r.ref, amt, note, at: r.at }, person(to)), bal: (await q('SELECT bal FROM users WHERE id=?', me.id)).bal });
   }));
@@ -190,7 +191,7 @@ module.exports = function mountTransfers(ctx) {
     }
     const had = await hasPin(req.user.id), h = await bcrypt.hash(pin, 10);
     await run('INSERT INTO user_pin(uid,hash) VALUES(?,?) ON CONFLICT (uid) DO UPDATE SET hash=EXCLUDED.hash, at=now()', req.user.id, h);
-    try { if (PRO && PRO.notify) await PRO.notify(req.user.id, 'security', had ? 'Transfer PIN changed' : 'Transfer PIN set', 'Your transfer PIN was ' + (had ? 'changed' : 'set') + '. If this was not you, change your password now.', '#/profile'); } catch {}
+    try { if (PRO && PRO.notify) await PRO.notify(req.user.id, 'security', had ? 'Transfer PIN changed' : 'Transfer PIN set', 'Your transfer PIN was ' + (had ? 'changed' : 'set') + '. If this was not you, change your password now.', '#/profile'); if (PRO && PRO.emailUser) await PRO.emailUser(req.user.id, 'Your transfer PIN was ' + (had ? 'changed' : 'set'), { title: 'Transfer PIN ' + (had ? 'changed' : 'set'), intro: 'The PIN that confirms money transfers on your DEBONE account was just ' + (had ? 'changed' : 'set') + '.', lines: ['If this was not you, change your password and contact support now.'] }); } catch {}
     res.json({ ok: true, msg: 'Your transfer PIN is ' + (had ? 'changed' : 'set') + '. You will use it to confirm every transfer.' });
   }));
 
@@ -260,6 +261,10 @@ module.exports = function mountTransfers(ctx) {
       if (PRO && PRO.notify) {
         await PRO.notify(r.t.from_uid, 'wallet', 'Transfer reversed', N(r.t.amt) + ' from transfer ' + r.t.ref + ' was returned to your wallet by support.', '#/transactions');
         await PRO.notify(r.t.to_uid, 'wallet', 'Transfer reversed', N(r.t.amt) + ' was taken back from your wallet by support (transfer ' + r.t.ref + '). Contact support if you have a question.', '#/transactions');
+      }
+      if (PRO && PRO.emailUser) {
+        await PRO.emailUser(r.t.from_uid, 'Transfer reversed: ' + N(r.t.amt) + ' returned to your wallet', { title: 'Transfer reversed', intro: '<b>' + esc(N(r.t.amt)) + '</b> from transfer ' + esc(r.t.ref) + ' was returned to your wallet by support.', lines: ['Reason: ' + esc(reason)] });
+        await PRO.emailUser(r.t.to_uid, 'Transfer reversed: ' + N(r.t.amt) + ' taken back', { title: 'Transfer reversed', intro: '<b>' + esc(N(r.t.amt)) + '</b> was taken back from your wallet by support (transfer ' + esc(r.t.ref) + ').', lines: ['Reason: ' + esc(reason), 'Please contact support if you have a question.'] });
       }
     } catch (e) { console.error('reverse notice', e.message); }
     res.json({ ok: true, msg: N(r.t.amt) + ' was moved back from ' + r.to.email + ' to ' + r.from.email + '.' });

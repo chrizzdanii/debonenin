@@ -40,6 +40,10 @@ var DVChat = (function () {
     ['suspend', 'ban', 'block', 'deactivate', 'disable'],
     ['invite', 'referral'],
     ['twofa', 'authenticator', 'totp'],
+    ['pin', 'passcode'],
+    ['recovery', 'backup'],
+    ['staff', 'worker', 'employee'],
+    ['reverse', 'undo', 'recall'],
     ['admin', 'owner', 'boss'],
     ['individual', 'unverified', 'ordinary', 'personal'],
     ['cheap', 'cheaper', 'lower', 'discount', 'reduce'],
@@ -55,7 +59,7 @@ var DVChat = (function () {
   const PHRASES = [
     [/\blog[\s-]?in\b/g, ' signin '], [/\bsign[\s-]?in\b/g, ' signin '], [/\b(log|sign)[\s-]?out\b/g, ' signout '],
     [/\bsign[\s-]?up\b/g, ' register '], [/\btop[\s-]?up\b/g, ' fund '], [/\bmoney back\b/g, ' refund '], [/\bhow much\b/g, ' price '],
-    [/\btwo[\s-]?step\b/g, ' twofa '], [/\b2[\s-]?fa\b/g, ' twofa '], [/\bpay(ing|ed)? again\b/g, ' charge again '],
+    [/\btwo[\s-]?step\b/g, ' twofa '], [/\b(send(ing)?|transfer(r?ing)?|pay(ing)?) (some )?(money|cash|naira|funds?)( to)?\b/g, ' send money transfer '], [/\bwallet[\s-]to[\s-]wallet\b/g, ' send money transfer '], [/\bopay\b/g, ' send money transfer '], [/\b2[\s-]?fa\b/g, ' twofa '], [/\bpay(ing|ed)? again\b/g, ' charge again '],
     [/\bpay (me )?twice\b/g, ' charge twice '], [/\bi go pay\b/g, ' charge '], [/\bdem don (collect|take)\b/g, ' debit '],
     [/\bno (de|dey) (work|show|come)\b/g, ' problem '], [/\bhow far\b/g, ' '], [/\bno fit\b/g, ' problem '], [/\bwetin be\b/g, ' ']
   ];

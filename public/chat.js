@@ -68,7 +68,7 @@ function liveAnswer(q) {
 }
 
 /* ---------- small talk ---------- */
-const WELCOME_CHIPS = () => { const me = cMe(); return me && me.admin ? ['How do I approve a bank transfer?', 'How do I set prices?', 'How do I approve an agent?', 'What should I do every day?'] : me && me.agent ? ['How much is a NIN slip?', 'I closed the page. Do I pay again?', 'How do I add money to my wallet?', 'What are the rules for agents?'] : ['How do I add money to my wallet?', 'How much is a NIN slip?', 'I closed the page. Do I pay again?', 'How do I become a verified agent?'] };
+const WELCOME_CHIPS = () => { const me = cMe(); return me && me.admin ? ['How do I approve a bank transfer?', 'How do I set prices?', 'How do I reverse a wrong transfer?', 'What should I do every day?'] : me && me.agent ? ['How much is a NIN slip?', 'How do I send money to another person?', 'How do I add money to my wallet?', 'What are the rules for agents?'] : ['How do I add money to my wallet?', 'How do I send money to another person?', 'I closed the page. Do I pay again?', 'How do I become a verified agent?'] };
 const TALK = {
   hello: () => ({ blocks: [{ t: 'p', text: 'Hello! I am the DEBONE assistant. Ask me anything about the site: funding your wallet, running a check, prices, agents, problems. I answer from the full guide.' }], chips: WELCOME_CHIPS() }),
   thanks: () => ({ blocks: [{ t: 'p', text: 'You are welcome! Ask me anything else any time.' }], chips: [] }),

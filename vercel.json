@@ -17,6 +17,30 @@
       "destination": "/api/index.js"
     },
     {
+      "source": "/send-money",
+      "destination": "/send-money.html"
+    },
+    {
+      "source": "/data-and-bills",
+      "destination": "/data-and-bills.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about.html"
+    },
+    {
       "source": "/nin-verification",
       "destination": "/nin-verification.html"
     },

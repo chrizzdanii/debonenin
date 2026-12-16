@@ -97,6 +97,20 @@ test('referrals: code, one-time bonus on the first completed order, no self-refe
   assert.ok((await call('amaka', 'notifs')).rows.some(r => /Referral bonus/.test(r.title)));
   assert.equal((await reg('self', { ref: 'ZZZZZZZZ' })).ok, true); assert.equal((await db.q('SELECT referred_by FROM users WHERE email=?', 'self@test.com'))[0].referred_by, null); // unknown code is ignored
 });
+test('referral anti-farming: a first order below the minimum pays no bonus, and the invitee can still be paid later', async () => {
+  const mine = await call('amaka', 'referral');
+  assert.equal((await call('boss', 'admin/announce/set', { referral_bonus: 150, low_bal: 500, referral_min: 100000 })).ok, true);
+  assert.equal((await reg('farm1', { ref: mine.code })).ok, true);
+  await db.x("UPDATE users SET bal=9000 WHERE email='farm1@test.com'");
+  const before = (await db.q('SELECT bal FROM users WHERE email=?', 'amaka@test.com'))[0].bal;
+  assert.equal((await order('farm1')).ok, true);
+  assert.equal((await db.q('SELECT bal FROM users WHERE email=?', 'amaka@test.com'))[0].bal, before, 'small order pays nothing');
+  assert.equal((await db.q('SELECT ref_paid FROM users WHERE email=?', 'farm1@test.com'))[0].ref_paid, 0, 'not marked paid, so a real order later still counts');
+  assert.equal((await call('boss', 'admin/announce/set', { referral_bonus: 150, low_bal: 500, referral_min: 0 })).ok, true);
+  assert.equal((await order('farm1')).ok, true);
+  assert.equal((await db.q('SELECT bal FROM users WHERE email=?', 'amaka@test.com'))[0].bal, before + 150);
+  await call('boss', 'admin/announce/set', { referral_bonus: 0, low_bal: 500, referral_min: 300 });
+});
 test('support tickets: customer writes, admin replies, customer is notified and emailed, replies reopen, privacy between customers', async () => {
   assert.equal((await call('amaka', 'tickets/new', { subject: 'x', body: 'short' })).ok, false);
   const n = await call('amaka', 'tickets/new', { subject: 'Data not delivered', category: 'A failed or wrong order', body: 'I paid for 1GB on 08011112222 but it did not arrive.' }); assert.equal(n.ok, true);

@@ -91,3 +91,30 @@ Tests: `tests/vtu.test.js` (needs `TEST_DATABASE_URL`, like the others).
 ## Super admin and staff (workers)
 - **Super admin** = the one account whose email is `ADMIN_EMAIL`. It is the only account that can open any admin page, set prices, fund wallets, approve transfers or make links. Nobody else can ever become super admin from inside the site. **Do not give this login to anyone.** Turn on two-step login for it under Profile Settings.
 - **Staff** = your workers. Give each worker their own account, then in Admin -> Users press **Make staff**. A staff account pays the **staff price**: the exact provider price unless you set one in Admin -> Set Prices (Staff price column) or Data & Bills Pricing (Staff profit boxes; empty = same as agents). It sees no admin page and cannot change prices, wallets, transfers, users or settings. Fund their wallet from Admin -> Fund Wallet. Press **Remove staff** to turn the account back into a normal customer, or **Suspend** to lock it.
+
+## v8: Send Money, transfer PIN, recovery codes, admin controls
+- **Send Money** (`wallet-transfer.js`, `public/send.js`): user-to-user wallet transfers by email or phone. Free, instant, idempotent, rate limited, ledger-safe (both wallets move in one database transaction, rows locked in id order). Settings (Admin -> User Transfers): on/off, most per transfer, daily limit, lower daily limit for accounts younger than 7 days, whether staff may send.
+- **Transfer PIN:** `user_pin` (bcrypt hash). When a PIN is set it replaces the password to confirm a send; the authenticator code is still needed when two-step login is on. 5 wrong tries lock sending for 15 minutes.
+- **Admin controls:** Reverse a transfer (once, only while the receiver still holds the money, written to the audit log), Block sending per user (`p2p_blocked`), Reset 2-step for a user who lost their phone.
+- **Recovery codes** (`supabase/6-recovery-codes.sql`): 8 one-time codes at two-step setup, stored hashed, accepted at sign-in and when turning two-step off, regenerated from Security & Account.
+- **SQL to run once in Supabase:** `supabase/5-wallet-transfers.sql` and `supabase/6-recovery-codes.sql`. Both are safe to run again. Until they are run, the site works and these features show a friendly "being set up" message.
+- **Help content updated:** user guide chapters (Send Money, Security & Account, Data & Bills), admin chapters (Users, User Transfers), assistant answers, tour steps, landing page, FAQ and Terms & Privacy. `tests/chat.test.js` checks the new questions.
+
+## Anti-abuse notes
+- Referral bonus is paid only when the invited person's first completed order is at least the minimum (default 300, setting `referral_min`), and one inviter can earn at most 20 bonuses in 30 days.
+- Password-reset emails are limited per address and IP, plus a higher cap per address.
+
+## Public pages
+`/terms`, `/privacy`, `/contact`, `/about` are standalone, searchable pages (also in the sitemap and every footer). See `LAUNCH-CHECKLIST.md` for what you must do yourself.
+
+## Email alerts
+The site emails the admin straight away when something waits for approval: new agent application, bank-transfer receipt uploaded, Paystack payment that did not match, order held for manual review, new support ticket, and site errors. Customers are emailed when their application or payment proof is received, when a proof is rejected, after a transfer is sent or received, and when two-step login, recovery codes or the transfer PIN change.
+Set `ADMIN_EMAIL` to your Gmail (the admin account) and a mail key (`BREVO_API_KEY` or `RESEND_API_KEY` plus `MAIL_FROM`). Optional: `ALERT_EMAIL` adds more alert addresses, separated by commas. Without a mail key the alerts still appear inside the admin bell.
+
+### Reminder emails for accounts that are not being used
+Sent by the scheduled job (`/api/cron/jobs`, so keep your cron running), checked at most every 6 hours, at most 40 emails per run, one reminder per person at a time and at least 7 days apart:
+- email not confirmed after 2 days: "Please confirm your email"
+- never funded: after 3 days (wallet is ready), 14 days (need help?) and 45 days (account is waiting)
+- funded but no activity: after 30 days and 90 days ("we miss you", mentions the balance)
+Every reminder has a "Stop these reminders" link (works without signing in). Important emails about payments and security are always sent. The admin and staff accounts never get reminders.
+Also emailed now: suspended / reactivated account, two-step login turned off, recovery code used at sign-in, transfer reversed (both people), low wallet balance, and "your result is ready" when a slow order finishes.

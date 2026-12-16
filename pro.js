@@ -27,10 +27,21 @@ module.exports = function mountPro(ctx) {
     if (!OK || !uid) return;
     try { await run('INSERT INTO notifs(uid,kind,title,body,link) VALUES(?,?,?,?,?)', uid, kind, String(title).slice(0, 120), String(body || '').slice(0, 400), link || null); } catch {}
   }
-  async function emailUser(uid, subject, args) {
+  async function emailUser(uid, subject, args, anyState) { // anyState: also reach a suspended account (to tell them why)
     if (!mail.ready()) return { ok: false, skipped: true };
-    const u = await q('SELECT email FROM users WHERE id=? AND active=1', uid); if (!u) return { ok: false };
+    const u = await q('SELECT email FROM users WHERE id=?' + (anyState ? '' : ' AND active=1'), uid); if (!u) return { ok: false };
     const m = mail.layout(args); return soon(mail.send({ to: u.email, subject, html: m.html, text: m.text }));
+  }
+  /* Tell the owner at once (email + in-app) when something is waiting for approval. Never throws, never blocks a customer for long. */
+  const alertTo = () => [...new Set([ADMIN_EMAIL, ...String(E.ALERT_EMAIL || '').split(/[,;\s]+/)].map(x => String(x || '').trim().toLowerCase()).filter(x => /^\S+@\S+\.\S+$/.test(x)))];
+  async function alertAdmin(kind, subject, { title, intro, lines = [], hash = '/a/overview', req } = {}) {
+    try {
+      const plain = x => String(x == null ? '' : x).replace(/<[^>]+>/g, '');
+      if (OK && ADMIN_EMAIL) { const a = await q('SELECT id FROM users WHERE lower(email)=?', ADMIN_EMAIL); if (a) await notify(a.id, 'alert', title, plain(intro).slice(0, 300), '#' + hash); }
+      if (!mail.ready()) return;
+      const m = mail.layout({ title, intro: esc(intro), lines: lines.filter(Boolean).map(esc), button: { label: 'Open in Admin', url: site(req) + '/app.html#' + hash }, note: 'You get this email because you are the site admin. Approve or reject it quickly so the customer does not wait.' });
+      await Promise.all(alertTo().map(to => soon(mail.send({ to, subject: String(subject).slice(0, 150), html: m.html, text: m.text }))));
+    } catch (e) { console.error('alertAdmin', kind, e.message); }
   }
   async function makeToken(uid, kind, minutes) {
     const t = crypto.randomBytes(32).toString('hex');
@@ -87,7 +98,10 @@ module.exports = function mountPro(ctx) {
       } else if (status === 'success' && amt < 0) {
         const u = await q('SELECT id,bal,referred_by,ref_paid,active FROM users WHERE id=?', uid); if (!u) return;
         const bonus = num(await getSet('referral_bonus'), 0);
-        if (bonus > 0 && u.referred_by && !u.ref_paid && /^(?!Referral)/.test(svc || '')) { // the person who invited them earns a one-time bonus on their first completed order
+        const refMin = num(await getSet('referral_min'), 300); // anti-farming: tiny throw-away orders never pay a bonus
+        let refOk = bonus > 0 && u.referred_by && !u.ref_paid && /^(?!Referral)/.test(svc || '') && -amt >= refMin;
+        if (refOk) { const n30 = (await q("SELECT COUNT(*) n FROM tx WHERE uid=? AND svc='Referral bonus' AND status='credited' AND at > now() - interval '30 days'", u.referred_by)).n; if (Number(n30) >= 20) refOk = false; } // and one inviter can earn at most 20 bonuses a month
+        if (refOk) { // the person who invited them earns a one-time bonus on their first completed order
           if ((await run('UPDATE users SET ref_paid=1 WHERE id=? AND ref_paid=0', uid)).changes) {
             const ok = await tx(async X => { const r = await X.run('UPDATE users SET bal=bal+? WHERE id=? AND active=1', bonus, u.referred_by); if (!r.changes) return false; await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', u.referred_by, 'Referral bonus', bonus, 'credited'); return true; });
             if (ok) { await notify(u.referred_by, 'wallet', 'Referral bonus earned', 'Someone you invited completed their first order. ' + N(bonus) + ' was added to your wallet.', '#/referrals'); await emailUser(u.referred_by, 'You earned ' + N(bonus) + ' referral bonus', { title: 'Referral bonus earned', intro: N(bonus) + ' was added to your wallet because someone you invited completed their first order.', button: { label: 'See my referrals', url: site() + '/app.html#/referrals' } }); }
@@ -95,7 +109,7 @@ module.exports = function mountPro(ctx) {
         }
         const low = num(await getSet('low_bal'), 500);
         if (low > 0 && u.bal < low && !(await q("SELECT 1 x FROM notifs WHERE uid=? AND kind='low' AND at > now() - interval '24 hour'", uid)))
-          await notify(uid, 'low', 'Low wallet balance', 'Your balance is ' + N(u.bal) + '. Top up so your next order does not fail.', '#/deposit');
+          { await notify(uid, 'low', 'Low wallet balance', 'Your balance is ' + N(u.bal) + '. Top up so your next order does not fail.', '#/deposit'); await emailUser(uid, 'Your DEBONE wallet is running low', { title: 'Your wallet is running low', intro: 'Your balance is <b>' + esc(N(u.bal)) + '</b>.', lines: ['Top up now so your next order does not fail.'], button: { label: 'Fund my wallet', url: site() + '/app.html#/deposit' } }); }
       }
     } catch (e) { console.error('onLog', e.message); }
   }
@@ -132,7 +146,7 @@ module.exports = function mountPro(ctx) {
     const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
     if (!/^\S+@\S+\.\S+$/.test(email)) return res.json({ ok: false, msg: 'Enter the email address of your account.' });
     if (!mail.ready()) return res.json({ ok: false, msg: 'Password reset by email is not switched on yet. Please contact support and we will reset it for you.' });
-    if (!(await hit('forgotmail:' + email, 3, 60 * 60e3))) return res.json(SENT);
+    if (!(await hit('forgotmail:' + email + ':' + req.ip, 3, 60 * 60e3)) || !(await hit('forgotmailall:' + email, 12, 60 * 60e3))) return res.json(SENT); // per address+IP so a stranger cannot use up the owner's reset emails
     const u = await q('SELECT id,name FROM users WHERE email=? AND active=1', email);
     if (u) {
       const t = await makeToken(u.id, 'reset', 30), m = mail.layout({ title: 'Reset your password', intro: 'We received a request to reset the password of your DEBONE Digital Hub account.', button: { label: 'Choose a new password', url: site(req) + '/app.html?reset=' + t }, note: 'This link works once and expires in 30 minutes. If you did not ask for it, ignore this email: your password stays the same.' });
@@ -282,7 +296,7 @@ module.exports = function mountPro(ctx) {
     if (b.announce_on && !text) return res.json({ ok: false, msg: 'Write the announcement text first.' });
     await setSet('announce_on', b.announce_on ? '1' : '0'); await setSet('announce_text', text); await setSet('announce_kind', kind);
     await setSet('maint_on', b.maint_on ? '1' : '0'); await setSet('maint_msg', String(b.maint_msg || '').trim().slice(0, 200));
-    await setSet('referral_bonus', String(bonus)); await setSet('low_bal', String(low));
+    if (b.referral_min !== undefined) await setSet('referral_min', String(Math.max(0, Math.min(100000, Math.floor(num(b.referral_min, 300)))))); await setSet('referral_bonus', String(bonus)); await setSet('low_bal', String(low));
     await audit(req.user.email, 'site_notice', 'announcement ' + (b.announce_on ? 'on' : 'off') + ', maintenance ' + (b.maint_on ? 'ON' : 'off') + ', referral bonus ' + bonus + ', low balance alert ' + low);
     res.json({ ok: true, msg: 'Saved.' });
   }));
@@ -316,5 +330,46 @@ module.exports = function mountPro(ctx) {
     res.json({ ok: true, data });
   }));
 
-  return { check, ready, publicInfo, meInfo, onRegister, onLog, onAgentDecision, onPasswordChanged, captureError, gate, notify, mail };
+  /* ---------- reminders for accounts that were opened but never used ---------- */
+  const unsubTok = uid => crypto.createHmac('sha256', String(ctx.secret ? ctx.secret() : E.SESSION_SECRET || 'x')).update('unsub:' + uid).digest('hex').slice(0, 32);
+  app.get('/api/unsub', limit('unsub', 30, 15 * 60e3), need, wrap(async (req, res) => {
+    const uid = Number(req.query.u) || 0, t = String(req.query.t || ''), good = unsubTok(uid);
+    const ok = uid > 0 && t.length === good.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(good));
+    if (ok) await setSet('nomail:' + uid, '1');
+    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).status(ok ? 200 : 400).send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DEBONE reminders</title><body style="font-family:Arial,sans-serif;max-width:460px;margin:60px auto;padding:0 18px;color:#2a2840"><h2>' + (ok ? 'You are unsubscribed' : 'This link is not valid') + '</h2><p>' + (ok ? 'We will not send you reminder emails any more. You will still get important emails about your account, payments and security.' : 'Please use the link from the latest email, or contact support.') + '</p><p><a href="/">Back to DEBONE</a></p></body>');
+  }));
+  /* When: never funded after 3, 14 and 45 days; funded but quiet for 30 and 90 days; unconfirmed email after 2 days.
+     One reminder per run at most per person, at least 7 days apart, never after they opt out, at most 40 emails per run. */
+  const STAGES = {
+    verify2: u => !u.ev && u.age >= 2 && u.age < 3, n3: u => !u.funded && u.age >= 3 && u.age < 14, n14: u => !u.funded && u.age >= 14 && u.age < 45, n45: u => !u.funded && u.age >= 45,
+    i30: u => u.funded && u.idle >= 30 && u.idle < 90, i90: u => u.funded && u.idle >= 90 };
+  async function runNudges() {
+    const out = { sent: 0 };
+    if (!OK || !mail.ready()) return out;
+    const last = Number(await getSet('nudge_last')) || 0; if (Date.now() - last < 6 * 36e5) return out; // look at most every 6 hours
+    await setSet('nudge_last', String(Date.now()));
+    const rows = await all(`SELECT u.id,u.name,u.email,u.bal,u.email_verified ev,(now()::date - u.created::date) age,
+        (now()::date - COALESCE((SELECT MAX(at) FROM tx WHERE uid=u.id), u.created)::date) idle,
+        EXISTS(SELECT 1 FROM tx WHERE uid=u.id AND amt>0 AND status='credited' AND svc NOT LIKE 'Referral%') funded
+      FROM users u WHERE u.active=1 AND u.deleted_at IS NULL AND u.email NOT LIKE '%@deleted.invalid' AND COALESCE(u.agent_status,'')<>'staff' AND lower(u.email)<>? AND u.created > now() - interval '400 days'
+      ORDER BY u.id DESC LIMIT 400`, ADMIN_EMAIL || '-');
+    for (const u of rows) {
+      if (out.sent >= 40) break;
+      const st = Object.keys(STAGES).find(k => STAGES[k](u)); if (!st) continue;
+      if (await q("SELECT 1 x FROM notifs WHERE uid=? AND (kind=? OR (kind LIKE 'nudge\\_%' AND at > now() - interval '7 day'))", u.id, 'nudge_' + st)) continue;
+      if (await getSet('nomail:' + u.id)) continue;
+      const first = esc((u.name || '').split(' ')[0] || 'there'), base = site(), un = base + '/api/unsub?u=' + u.id + '&t=' + unsubTok(u.id);
+      const note = 'You get this because you created a DEBONE account. <a href="' + esc(un) + '">Stop these reminders</a>. We will still send important account and payment emails.';
+      let subject, args, inapp;
+      if (st === 'verify2') { const t = await makeToken(u.id, 'verify', 3 * 24 * 60); subject = 'Please confirm your email'; inapp = 'Confirm your email so you can always recover your account.'; args = { title: 'Confirm your email', intro: 'Hi ' + first + ', one small step is left.', lines: ['Confirming your email lets us send receipts and helps you get back in if you forget your password.'], button: { label: 'Confirm my email', url: base + '/app.html?verify=' + t } }; }
+      else if (st === 'n3') { subject = 'Your DEBONE wallet is ready'; inapp = 'Fund your wallet to start verifying, paying bills and buying data.'; args = { title: 'Your wallet is ready', intro: 'Hi ' + first + ', your DEBONE account is open but you have not added money yet.', lines: ['Fund your wallet in a minute by card or bank transfer, then verify NIN or BVN, buy data and airtime, pay bills or send money to a friend.'], button: { label: 'Fund my wallet', url: base + '/app.html#/deposit' } }; }
+      else if (st === 'n14') { subject = 'Need help getting started on DEBONE?'; inapp = 'Need help? Open the Guide or message support.'; args = { title: 'Need a hand getting started?', intro: 'Hi ' + first + ', we noticed you have not used your account yet.', lines: ['Open the Guide for a two-minute tour, or message support from inside the app. We reply fast.'], button: { label: 'Open the Guide', url: base + '/app.html#/guide' } }; }
+      else if (st === 'n45') { subject = 'Your DEBONE account is waiting'; inapp = 'Your account is still here whenever you need it.'; args = { title: 'Your account is still here', intro: 'Hi ' + first + ', your DEBONE account is open and ready whenever you need a check, data or a bill payment.', lines: ['If you no longer want it, you can delete it any time under Security and Account.'], button: { label: 'Sign in', url: base + '/app.html' } }; }
+      else { subject = 'We miss you at DEBONE'; inapp = u.bal > 0 ? 'You still have ' + N(u.bal) + ' in your wallet.' : 'Come back any time: your account is ready.'; args = { title: 'We miss you', intro: 'Hi ' + first + ', it has been a while.', lines: [u.bal > 0 ? 'You still have <b>' + esc(N(u.bal)) + '</b> waiting in your wallet.' : 'Your account is ready whenever you need a check, data or a bill payment.'], button: { label: 'Open my account', url: base + '/app.html' } }; }
+      args.note = note;
+      try { await notify(u.id, 'nudge_' + st, args.title, inapp, st === 'verify2' ? '#/profile' : '#/dashboard'); await emailUser(u.id, subject, args); out.sent++; } catch (e) { console.error('nudge', e.message); }
+    }
+    return out;
+  }
+  return { check, ready, publicInfo, runNudges, meInfo, onRegister, onLog, onAgentDecision, onPasswordChanged, captureError, gate, notify, mail, alertAdmin, emailUser };
 };

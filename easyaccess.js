@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 
 module.exports = function install(c) {
+  const orderReady = c.orderReady || (() => null), alertAdmin = c.alertAdmin || (() => null), N0 = c.N0 || (n => '₦' + n);
   const { app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E } = c;
   const EA_BASE = (E.EA_BASE || 'https://easyaccessapi.com.ng/api').replace(/\/$/, '');
   const EA_MODE = E.EA_MODE === 'test' ? 'test' : 'live'; // test = the provider's test endpoints (no real orders)
@@ -217,6 +218,7 @@ module.exports = function install(c) {
     const hold = async (status, ref, r) => { // money stays with us, the order is tracked, and it is settled by the webhook, the scheduled job or the admin
       await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', u.id, o.svc, o.label, String(ref || o.cref || 'REVIEW'), o.price, status, JSON.stringify({ kind, info: o.info, cref: o.cref || null, cname: o.cname || null, ident: o.ident }));
       settled = true; // only after the order is safely recorded
+      if (status === 'review') await alertAdmin('review', 'Order needs review: ' + o.label, { title: 'Order needs manual review', intro: u.email + ' paid for ' + o.label + ' but the provider gave no clear answer. The money is held.', lines: ['Customer: ' + u.email, 'Amount held: ' + N0(o.price)], hash: '/a/requests' });
       await log(u.id, o.label, -o.price, 'submitted'); await audit('system', 'vtu_' + status, `${o.label} for ${u.email}: provider answered "${String((r && r.json && (r.json.message || r.json.status)) || (r && r.http) || 'no reply').slice(0, 100)}"`);
     };
     try {
@@ -255,7 +257,7 @@ module.exports = function install(c) {
     if (!(await run("UPDATE reqs SET status='completed', result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return 'closed';
     if (meta.kind === 'electricity' || meta.kind === 'exam') await audit('system', 'vtu_delivered_check_token', row.label + ' #' + row.id + ': delivered, but the token/PINs must be sent to the customer from the provider dashboard');
     const u = (await q('SELECT id,email FROM users WHERE id=?', row.uid)) || { id: row.uid, email: '' };
-    await archive(u, { svc: row.svc, label: row.label, ident: meta.ident, price: row.price }, 'completed', data, j); return 'completed';
+    await archive(u, { svc: row.svc, label: row.label, ident: meta.ident, price: row.price }, 'completed', data, j); await orderReady(row.uid, row.label); return 'completed';
   }
   async function check(row, force) { // used by the customer's "Check status", the admin and the scheduled job
     if (!force && checkedAgo(row) < COOLDOWN) return { status: 'pending', msg: 'Checked a moment ago and still processing. Check again shortly.' };
@@ -318,7 +320,7 @@ module.exports = function install(c) {
     let meta = {}; try { meta = JSON.parse(row.input || '{}'); } catch {}
     const data = { ...(meta.info || {}), 'Amount paid': N(row.price), Message: String(req.body.note || 'Delivered.').slice(0, 300) };
     if (!(await run("UPDATE reqs SET status='completed', result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return res.json({ ok: false, msg: 'This request is already closed.' });
-    await audit(req.user.email, 'complete_request', row.label + ' #' + row.id); res.json({ ok: true, msg: 'Marked as delivered. The customer keeps the charge.' });
+    await audit(req.user.email, 'complete_request', row.label + ' #' + row.id); await orderReady(row.uid, row.label); res.json({ ok: true, msg: 'Marked as delivered. The customer keeps the charge.' });
   }));
 
   return { isVtu, check, ensurePlans, ready: () => !!E.EA_API_KEY, cfgOn: async () => (await cfg()).on };

@@ -1,0 +1,2 @@
+/* fills the WhatsApp link on the Contact page from the site's own settings */
+(function(){var a=document.getElementById('wa');if(!a)return;fetch('/api/public',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(c){var n=String(c&&c.whatsapp||'').replace(/\D/g,'');if(n.length>=10){a.href='https://wa.me/'+n;a.textContent='Chat with support on WhatsApp';a.rel='noopener'}}).catch(function(){})})();

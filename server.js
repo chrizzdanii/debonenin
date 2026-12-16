@@ -122,6 +122,15 @@ let PRO = null; // the professional-features module (pro.js), mounted below
 let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
 const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
+const esc = require('./mailer.js').esc;
+const orderReady = (uid, label) => tellUser(uid, 'order', 'Your ' + label + ' is ready', 'Open My Requests to see the result.', '#/requests', 'Your ' + label + ' is ready', { title: 'Your result is ready', intro: 'Your <b>' + esc(label) + '</b> request has finished.', lines: ['Sign in and open My Requests to see the result. Results are kept for a limited time, so save or download it.'], button: { label: 'Open My Requests', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/requests' } });
+const N0 = n => '₦' + Number(n || 0).toLocaleString('en-US');
+const alertAdmin = (kind, subject, o) => PRO && PRO.alertAdmin ? PRO.alertAdmin(kind, subject, o) : null; // owner alert by email and in-app: never blocks or throws
+const tellUser = async (uid, kind, title, body, link, subject, mailArgs) => { try { if (!PRO) return; await PRO.notify(uid, kind, title, body, link); if (mailArgs) await PRO.emailUser(uid, subject || title, mailArgs); } catch (e) { console.error('tellUser', e.message); } }; // in-app notice plus email to a customer
+async function agentApplied(req, uid, name, email, ap) {
+  await alertAdmin('agent', 'New agent application: ' + ap.business, { title: 'New agent application', intro: (name || email) + ' applied to become an agent and is waiting for your approval.', lines: ['Business: ' + ap.business, 'Name: ' + (name || '-') + ' · ' + email, 'Phone: ' + ap.phone + ' · State: ' + ap.state], hash: '/a/agents', req });
+  await tellUser(uid, 'agent', 'Application received', 'We got your agent application and will review it shortly.', '#/agent', 'We received your agent application', { title: 'Application received', intro: 'Thank you. We received your agent application for ' + esc(ap.business) + '.', lines: ['Our team reviews every application and will email you as soon as it is decided.'] });
+}
 let LINKS_OK = false; // true once the agent_links table exists
 const audit = (admin, action, detail) => run('INSERT INTO admin_log(admin,action,detail) VALUES(?,?,?)', admin, action, String(detail || '').slice(0, 300)).catch(() => {});
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -393,6 +402,7 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
     throw e;
   }
   await regen(req); req.session.uid = id; if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
+  if (ap) await agentApplied(req, id, String(req.body.name || '').trim(), email, ap);
   res.json({ ok: true, agentPending: !!ap });
 }));
 /* ---------- two-step login recovery codes (needs supabase/6-recovery-codes.sql; until then two-step login works as before) ---------- */
@@ -424,7 +434,7 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
       if (!(await rcUse(u.id, code))) return res.json({ ok: false, needCode: true, msg: 'That recovery code is wrong or was already used.' });
       const left = await rcLeft(u.id);
       try { if (PRO) await PRO.notify(u.id, 'security', 'Recovery code used', 'A recovery code was used to sign in to your account. You have ' + left + ' left. If this was not you, change your password now.', '#/profile'); } catch {}
-      await audit(u.email, '2fa_recovery_login', 'signed in with a recovery code, ' + left + ' left');
+      await audit(u.email, '2fa_recovery_login', 'signed in with a recovery code, ' + left + ' left'); await tellUser(u.id, 'security', 'Recovery code used', 'You signed in with a recovery code. ' + left + ' left.', '#/profile', 'A recovery code was used on your account', { title: 'A recovery code was used', intro: 'Someone signed in to your DEBONE account with one of your recovery codes. You have <b>' + left + '</b> left.', lines: ['If this was you, no action is needed. If not, change your password now and contact support.'] });
     } else {
       const st = totpCheck(u.totp_secret, code, u.totp_last);
       if (!st) return res.json({ ok: false, needCode: true, msg: 'That code is wrong or has expired. Try the next code.' });
@@ -484,7 +494,7 @@ app.post('/api/2fa/enable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req, 
   if (u.totp_on || !u.totp_secret) return res.json({ ok: false, msg: 'Start the setup first.' });
   const st = totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), 0);
   if (!st) return res.json({ ok: false, msg: 'That code is wrong. Check the time on your phone and try again.' });
-  await run('UPDATE users SET totp_on=1,totp_last=? WHERE id=?', st, req.user.id); await audit(req.user.email, '2fa_enabled', 'two-step login turned on');
+  await run('UPDATE users SET totp_on=1,totp_last=? WHERE id=?', st, req.user.id); await audit(req.user.email, '2fa_enabled', 'two-step login turned on'); await tellUser(req.user.id, 'security', 'Two-step login turned on', 'Your account now asks for an authenticator code at sign-in.', '#/profile', 'Two-step login is now on', { title: 'Two-step login turned on', intro: 'Two-step login was just turned on for your DEBONE account.', lines: ['If this was not you, change your password and contact support now.'] });
   let codes = null; try { if (await rcReady()) codes = await rcMake(req.user.id); } catch (e) { console.error('recovery codes', e.message); }
   res.json({ ok: true, codes, msg: 'Two-step login is on. You will need a code every time you sign in.' });
 }));
@@ -495,7 +505,7 @@ app.post('/api/2fa/disable', auth, limit('2fa', 10, 15 * 60e3), wrap(async (req,
   const dc = String(req.body.code || '').replace(/\s/g, '');
   if (isRecoveryShape(dc)) { if (!(await rcUse(req.user.id, dc))) return res.json({ ok: false, msg: 'That recovery code is wrong or was already used.' }); }
   else if (!totpCheck(u.totp_secret, dc, u.totp_last)) return res.json({ ok: false, msg: 'That code is wrong or expired.' });
-  await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', req.user.id); await audit(req.user.email, '2fa_disabled', 'two-step login turned off');
+  await run('UPDATE users SET totp_on=0,totp_secret=NULL,totp_last=0 WHERE id=?', req.user.id); await audit(req.user.email, '2fa_disabled', 'two-step login turned off'); await tellUser(req.user.id, 'security', 'Two-step login turned off', 'Your account no longer asks for an authenticator code.', '#/profile', 'Two-step login was turned off', { title: 'Two-step login turned off', intro: 'Two-step login was just turned off on your DEBONE account.', lines: ['If this was not you, change your password and contact support now.'] });
   try { if (await rcReady()) await run('DELETE FROM recovery_codes WHERE uid=?', req.user.id); } catch {}
   res.json({ ok: true, msg: 'Two-step login is off.' });
 }));
@@ -509,7 +519,7 @@ app.post('/api/2fa/recovery/new', auth, limit('2fa', 10, 15 * 60e3), wrap(async 
   const st = totpCheck(u.totp_secret, String(req.body.code || '').replace(/\s/g, ''), u.totp_last);
   if (!st) return res.json({ ok: false, msg: 'That authenticator code is wrong or expired.' });
   if (!(await run('UPDATE users SET totp_last=? WHERE id=? AND totp_last<?', st, req.user.id, st)).changes) return res.json({ ok: false, msg: 'That code was just used. Wait for the next code.' });
-  const codes = await rcMake(req.user.id); await audit(req.user.email, '2fa_recovery_new', 'new recovery codes made');
+  const codes = await rcMake(req.user.id); await audit(req.user.email, '2fa_recovery_new', 'new recovery codes made'); await tellUser(req.user.id, 'security', 'New recovery codes made', 'Your old recovery codes no longer work.', '#/profile', 'New recovery codes were made', { title: 'New recovery codes made', intro: 'A new set of recovery codes was made for your account. The old ones no longer work.', lines: ['If this was not you, change your password and contact support now.'] });
   res.json({ ok: true, codes, msg: 'New recovery codes made. The old ones no longer work.' });
 }));
 
@@ -544,6 +554,7 @@ app.post('/api/agent/apply', auth, limit('agent', 15, 60 * 60e3), express.json({
     await X.run("UPDATE users SET agent_status='pending' WHERE id=?", req.user.id);
   });
   await audit('system', 'agent_application', req.user.email + ': ' + ap.business);
+  await agentApplied(req, req.user.id, req.user.name, req.user.email, ap);
   res.json({ ok: true, status: 'pending' });
 }));
 
@@ -578,7 +589,7 @@ async function runBvnRet(req, res, base, f, price) {
   }
   if (r.success && st === 'pending') { // rare: the answer is not ready yet. The money stays held and the customer tracks it under My Requests (free to check)
     const ref = d.transaction_id || ''; 
-    if (!ref) { await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', phone + '|' + slip); await log(req.user.id, base.label, -price, 'submitted'); await audit('system', 'request_without_id', base.label + ' for ' + req.user.email + ': pending with no request id'); return res.json({ ok: true, submitted: true, msg: 'Request submitted and under review. Track it under My Requests.', bal: await bal(req.user.id) }); }
+    if (!ref) { await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', phone + '|' + slip); await alertAdmin('review', 'Order needs review: ' + base.label, { title: 'Order needs manual review', intro: (req.user.name || req.user.email) + ' paid for ' + base.label + ' but the provider gave no clear answer. The money is held.', lines: ['Customer: ' + req.user.email, 'Amount held: ' + N0(price)], hash: '/a/requests', req }); await log(req.user.id, base.label, -price, 'submitted'); await audit('system', 'request_without_id', base.label + ' for ' + req.user.email + ': pending with no request id'); return res.json({ ok: true, submitted: true, msg: 'Request submitted and under review. Track it under My Requests.', bal: await bal(req.user.id) }); }
     await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, String(ref), price, 'pending', phone + '|' + slip);
     await log(req.user.id, base.label, -price, 'submitted');
     return res.json({ ok: true, submitted: true, msg: 'Your request is still being processed. Track it under My Requests. Checking is free.', bal: await bal(req.user.id) });
@@ -613,7 +624,7 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
     const fail = async msg => { settled = true; await refund(req.user.id, price); await log(req.user.id, base.label, -price, 'charged'); await log(req.user.id, base.label, price, 'refunded'); return res.json({ ok: false, msg, bal: await bal(req.user.id) }); };
     if (hollow && good) { // masked / empty slip: the provider already charged us, so do NOT refund automatically. Hold the money and flag it; the admin refunds the customer (Admin -> Requests) once the provider has refunded us or sent a good slip.
       settled = true;
-      await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', Object.values(v.out)[0] || '');
+      await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', Object.values(v.out)[0] || ''); await alertAdmin('review', 'Order needs review: ' + base.label, { title: 'Order needs manual review', intro: (req.user.name || req.user.email) + ' paid for ' + base.label + ' but the provider gave no clear answer. The money is held.', lines: ['Customer: ' + req.user.email, 'Amount held: ' + N0(price)], hash: '/a/requests', req });
       await log(req.user.id, base.label, -price, 'submitted');
       await audit('system', 'hollow_slip', base.label + ' for ' + req.user.email + ': provider returned a masked or empty record. Money held for review; ask the provider for a refund, then refund the customer under Requests.');
       return res.json({ ok: true, submitted: true, msg: 'The record for this NIN came back with its details hidden, so we are checking it with our provider. Your payment is safe and held. Track it under My Requests; we will send a good slip or return your money.', bal: await bal(req.user.id) });
@@ -626,7 +637,7 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
       if (!(good || st === 'pending')) return await fail((r.message || 'Request was rejected.') + ' You were not charged.');
       settled = true;
       if (!ref) { // provider accepted it but gave no request id: keep the money, flag it, never lose it silently
-        await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', first);
+        await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, 'REVIEW', price, 'review', first); await alertAdmin('review', 'Order needs review: ' + base.label, { title: 'Order needs manual review', intro: (req.user.name || req.user.email) + ' paid for ' + base.label + ' but the provider gave no clear answer. The money is held.', lines: ['Customer: ' + req.user.email, 'Amount held: ' + N0(price)], hash: '/a/requests', req });
         await log(req.user.id, base.label, -price, 'submitted'); await audit('system', 'request_without_id', base.label + ' for ' + req.user.email + ': accepted by provider but no request id returned');
         return res.json({ ok: true, submitted: true, msg: 'Request submitted and under review. Track it under My Requests.', bal: await bal(req.user.id) });
       }
@@ -673,6 +684,7 @@ async function checkReq(row, force) {
     if (row.svc === 'bvn_retrieval') out.data = prune({ phone: d && d.phone || String(row.input).split('|')[0], bvn: d && d.bvn, ...(d && Array.isArray(d.bvns) && d.bvns.length > 1 ? { all_bvns_found: d.bvns.join(', ') } : {}) });
     if ((await run("UPDATE reqs SET status='completed',result=? WHERE id=? AND status='pending'", JSON.stringify(out), row.id)).changes) {
       try { const u = (await q('SELECT id,email FROM users WHERE id=?', row.uid)) || { id: row.uid, email: '' }; await archive(u, { key: row.svc, label: row.label }, { out: {} }, { pdf_base64: pdf || null, ...r }, 'completed', row.price); } catch {}
+      await orderReady(row.uid, row.label);
     }
     return { status: 'completed', ...out };
   }
@@ -694,7 +706,7 @@ async function settle(ref) {
   if (!v.status || !v.data) return 'pending';
   if (v.data.status !== 'success') return ['failed', 'abandoned', 'reversed'].includes(v.data.status) ? 'failed' : 'pending';
   const due = (p.charged || p.amt) * 100;
-  if (v.data.amount !== due || v.data.currency !== 'NGN') { await run("UPDATE pay SET status='review' WHERE ref=? AND status='pending'", ref); await audit('system', 'paystack_mismatch', ref + ': paid ' + v.data.amount / 100 + ', expected ' + due / 100); return 'failed'; }
+  if (v.data.amount !== due || v.data.currency !== 'NGN') { await run("UPDATE pay SET status='review' WHERE ref=? AND status='pending'", ref); await audit('system', 'paystack_mismatch', ref + ': paid ' + v.data.amount / 100 + ', expected ' + due / 100); await alertAdmin('pay', 'Paystack payment needs checking: ' + ref, { title: 'Paystack payment needs your review', intro: 'A card payment was made, but the amount did not match. The wallet was NOT credited.', lines: ['Reference: ' + ref, 'Paid: ' + N0(v.data.amount / 100) + ' · Expected: ' + N0(due / 100)], hash: '/a/payments' }); return 'failed'; }
   await tx(async X => { if ((await X.run("UPDATE pay SET status='paid' WHERE ref=? AND status='pending'", ref)).changes) { await refund(p.uid, p.amt, X); await log(p.uid, 'Wallet funding (Paystack)', p.amt, 'credited', X); } }); // credited exactly once
   return 'paid';
 }
@@ -766,12 +778,16 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 }));
 
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
-VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E });
-PRO = require('./pro.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
+VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady });
+PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
+async function transferWaiting(req, t, how) { // a customer paid by bank transfer: tell the owner right away, and confirm to the customer
+  await alertAdmin('transfer', 'Approve bank transfer ' + N0(t.amt) + ' from ' + req.user.email, { title: 'Bank transfer waiting for approval', intro: (req.user.name || req.user.email) + ' says they paid ' + N0(t.amt) + ' (' + how + '). Check your bank, then approve so they can start using the money.', lines: ['Reference: ' + t.ref, 'Customer: ' + (req.user.name || '-') + ' · ' + req.user.email, 'Amount: ' + N0(t.amt)], hash: '/a/transfers', req });
+  await tellUser(req.user.id, 'wallet', 'Payment received for checking', 'We got your ' + N0(t.amt) + ' transfer proof (' + t.ref + '). Your wallet is credited as soon as it is confirmed.', '#/deposit', 'We received your payment proof', { title: 'We received your payment proof', intro: 'Thank you. We received your proof for the ' + esc(N0(t.amt)) + ' bank transfer (reference ' + esc(t.ref) + ').', lines: ['We are checking it now. Your wallet is credited as soon as it is confirmed, and we will email you.'] });
+}
 const myTransfer = req => q('SELECT * FROM transfers WHERE ref=? AND uid=?', String(req.body.ref || ''), req.user.id);
 const T_COLS = 'id,ref,uid,amt,credited,status,reason,proof_name,proof_mime,at,upd';
 app.post('/api/transfer/create', auth, limit('tcreate', 10, 10 * 60e3), wrap(async (req, res) => {
@@ -809,6 +825,7 @@ app.post('/api/transfer/proof', auth, limit('tproof', 10, 10 * 60e3), express.js
   const hash = crypto.createHash('sha256').update(buf).digest('hex'), ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[m[1]];
   const up = await run("UPDATE transfers SET status='proof_uploaded',reason='',proof=?,proof_mime=?,proof_name=?,proof_hash=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected','whatsapp_sent')", buf, m[1], String(req.body.name || 'receipt.' + ext).replace(/[^\w.\- ]/g, '').slice(0, 80) || 'receipt.' + ext, hash, t.id); // the status check is repeated inside the UPDATE, so an approval that lands at the same moment can never be undone
   if (!up.changes) return res.json({ ok: false, msg: 'A receipt is not needed for this transfer.' });
+  await transferWaiting(req, t, 'receipt uploaded');
   res.json({ ok: true, transfer: tView(await q('SELECT ' + T_COLS + ' FROM transfers WHERE id=?', t.id), bankAccounts(await cfgAll())) });
 }));
 /* The customer can send the receipt on WhatsApp instead of uploading it. The order then waits for the admin, who checks the WhatsApp chat and the bank alert before approving. */
@@ -818,6 +835,7 @@ app.post('/api/transfer/whatsapp', auth, limit('twa', 20, 10 * 60e3), wrap(async
   if (t.status === 'whatsapp_sent') return res.json({ ok: true, transfer: tView(t, bankAccounts(c)) }); // pressing twice is harmless
   if ((await q("SELECT COUNT(*) n FROM transfers WHERE uid=? AND status='whatsapp_sent'", req.user.id)).n >= 5) return res.json({ ok: false, msg: 'You already have 5 receipts waiting on WhatsApp. Please wait for us to confirm them first.' });
   if (!(await run("UPDATE transfers SET status='whatsapp_sent',reason='',upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','rejected')", t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already waiting for review or finished.' });
+  await transferWaiting(req, t, 'receipt sent on WhatsApp');
   res.json({ ok: true, transfer: tView(await q('SELECT ' + T_COLS + ' FROM transfers WHERE id=?', t.id), bankAccounts(c)) });
 }));
 app.get('/api/admin/transfer/:ref/receipt', auth, adminOnly, wrap(async (req, res) => {
@@ -845,9 +863,11 @@ app.post('/api/admin/transfer/approve', adm, wrap(async (req, res) => {
 app.post('/api/admin/transfer/reject', adm, wrap(async (req, res) => {
   const reason = String(req.body.reason || '').trim().slice(0, 300);
   if (reason.length < 5) return res.json({ ok: false, msg: 'Tell the customer briefly why it was rejected.' });
-  const t = await q('SELECT id,ref FROM transfers WHERE ref=?', String(req.body.ref || '')); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
+  const t = await q('SELECT id,ref,uid,amt FROM transfers WHERE ref=?', String(req.body.ref || '')); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
   if (!(await run("UPDATE transfers SET status='rejected',reason=?,decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded','whatsapp_sent')", reason, req.user.email, t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already finished.' });
-  await audit(req.user.email, 'reject_transfer', t.ref + ': ' + reason); res.json({ ok: true, msg: 'Rejected. The customer can upload a new receipt.' });
+  await audit(req.user.email, 'reject_transfer', t.ref + ': ' + reason);
+  await tellUser(t.uid, 'wallet', 'Payment proof not accepted', 'Your transfer ' + t.ref + ' was not accepted: ' + reason, '#/deposit', 'Your payment proof was not accepted', { title: 'We could not confirm your payment', intro: 'Your bank transfer ' + esc(t.ref) + ' for ' + esc(N0(t.amt)) + ' was not accepted.', lines: ['Reason: ' + esc(reason), 'Please open Fund Wallet and upload a clear receipt again, or contact support.'], button: { label: 'Fund Wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/deposit' } });
+  res.json({ ok: true, msg: 'Rejected. The customer can upload a new receipt.' });
 }));
 app.post('/api/admin/bank', adm, wrap(async (req, res) => { const c = await cfgAll(); res.json({ ok: true, accounts: [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })), paystackOn: paystackLive(c), paystackKey: !!E.PAYSTACK_SECRET }); }));
 app.post('/api/admin/bank/save', adm, wrap(async (req, res) => {
@@ -1002,6 +1022,7 @@ app.post('/api/admin/user/status', adm, wrap(async (req, res) => {
   const u = await q('SELECT id,email FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
   if (isAdmin(u.email)) return res.json({ ok: false, msg: 'You cannot suspend the admin account.' });
   await run('UPDATE users SET active=? WHERE id=?', req.body.active ? 1 : 0, u.id); if (!req.body.active) await killSessions(u.id); await audit(req.user.email, req.body.active ? 'activate_user' : 'suspend_user', u.email);
+  try { if (PRO) { if (req.body.active) await PRO.emailUser(u.id, 'Your DEBONE account is active again', { title: 'Your account is active again', intro: 'Your DEBONE account was reactivated. You can sign in again.', button: { label: 'Sign in', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html' } }, true); else await PRO.emailUser(u.id, 'Your DEBONE account was suspended', { title: 'Your account was suspended', intro: 'Your DEBONE account has been suspended and you cannot sign in for now.', lines: ['If you think this is a mistake, please contact support and we will look into it.'] }, true); } } catch (e) { console.error('status notice', e.message); }
   res.json({ ok: true, msg: req.body.active ? 'Account activated.' : 'Account suspended.' });
 }));
 app.post('/api/admin/user/reset', adm, wrap(async (req, res) => {
@@ -1050,6 +1071,7 @@ async function jobs() {
     await run("UPDATE transfers SET proof=NULL WHERE proof IS NOT NULL AND status IN ('approved','rejected','cancelled') AND upd < now() - interval '90 day'");
     await run("UPDATE reqs SET result=? WHERE status='completed' AND at < now() - interval '7 day' AND result NOT LIKE '%has expired%'", '{"data":{"note":"This result has expired and was deleted for your privacy."},"pdf":null}');
     await run("UPDATE agent_apps SET doc=NULL WHERE doc IS NOT NULL AND status='rejected' AND upd < now() - interval '90 day'");
+    if (PRO && PRO.runNudges) out.nudges = (await PRO.runNudges().catch(e => { console.error('nudges', e.message); return { sent: 0 }; })).sent;
     await run('DELETE FROM sess WHERE exp < ?', Date.now()); await run("DELETE FROM rate WHERE at < now() - interval '1 day'"); await run("DELETE FROM locks WHERE at < now() - interval '10 minutes'");
   } catch (e) { console.error('job error', e.message); out.error = true; }
   return out;

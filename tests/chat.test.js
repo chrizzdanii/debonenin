@@ -8,6 +8,13 @@ const idxPub = E.build(pub, QA, []), idxAdm = E.build([...pub, { ...adm, admin: 
 const sections = [...pub.flatMap(p => p.sections), ...adm.sections];
 
 const GOLD = [ // [question, chapter it must come from]
+  ['how do i send money to another person', 'c-send'], ['i want to send money to my friend', 'c-send'], ['send money with gmail', 'c-send'], ['can i transfer money from my wallet to another user', 'c-send'],
+  ['wallet to wallet transfer like opay', 'c-send'], ['how to send cash to someone with phone number', 'c-send'], ['is there a fee for sending money', 'c-send'], ['what is the daily limit for sending money', 'c-send'],
+  ['what is transfer pin', 'c-send'], ['how do i set my pin', 'c-send'], ['i forgot my transfer pin', 'c-send'], ['i sent money to the wrong person', 'c-send'],
+  ['why is my sending limit low', 'c-send'], ['how do i know someone sent me money', 'c-send'],
+  ['what are recovery codes', 'c-security'], ['i lost my phone and cannot sign in with 2fa', 'c-security'], ['how do i turn on two step login', 'c-security'], ['how do i get new recovery codes', 'c-security'],
+  ['how do i buy data', 'c-data'], ['how to buy waec pin', 'c-data'], ['pay dstv subscription', 'c-data'], ['buy electricity token', 'c-data'],
+  ['what is a staff account', 's-welcome'],
   ['how do i fund my wallet', 'c-fund-bank'], ['how can I add money', 'c-fund-bank'], ['i want to deposit', 'c-fund-bank'], ['top up my account', 'c-fund-bank'],
   ['how do i pay with card', 'c-fund-paystack'], ['paystack fee', 'c-fund-paystack'], ['paystack not working', 'c-fund-paystack'],
   ['what is the minimum amount i can deposit', 'c-wallet'], ['maximum deposit', 'c-wallet'],
@@ -71,7 +78,7 @@ test('every problem in the quick-fix tables gets its fix', () => {
   const bad = [];
   for (const [id, part] of [['c-faq', P.customer], ['ad-faq', { sections: adm.sections }]]) {
     const sec = part.sections.find(s => s.id === id); const rows = sec.blocks.find(b => b[0] === 'table')[2];
-    const alt = { '“No record found”': ['w-better'], 'I sent a bank transfer but it is not credited': ['c-fund-bank'], 'I forgot my password': ['c-account'], 'A customer says Paystack paid but wallet is empty': ['ad-paystack'], 'A request is stuck': ['ad-requests', 'c-faq'], 'A customer forgot the password': ['ad-users'], 'A customer lost a slip': ['ad-results'] }; // the same fix is also explained in a better-fitting chapter
+    const alt = { '“Sending money is switched off for your account”': ['c-send'], 'A customer lost their phone for two-step login': ['ad-users'], '“No record found”': ['w-better'], 'I sent a bank transfer but it is not credited': ['c-fund-bank'], 'I forgot my password': ['c-account'], 'A customer says Paystack paid but wallet is empty': ['ad-paystack'], 'A request is stuck': ['ad-requests', 'c-faq'], 'A customer forgot the password': ['ad-users'], 'A customer lost a slip': ['ad-results'] }; // the same fix is also explained in a better-fitting chapter
     for (const r of rows) { const res = E.ask(id === 'ad-faq' ? idxAdm : idxPub, r[0].replace(/[“”]/g, ''), { admin: true }); if (res.kind !== 'answer' || res.src.id !== id && !(alt[r[0]] || []).includes(res.src.id) && !res.blocks.some(b => JSON.stringify(b).includes(r[1].slice(0, 25)))) bad.push(r[0] + ' -> ' + (res.src && res.src.id)) }
   }
   assert.deepEqual(bad, [], bad.join('\n'));
