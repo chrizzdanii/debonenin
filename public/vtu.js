@@ -12,6 +12,7 @@ window.VTU = (() => {
     if (!r.ok) { box.append(h('p', {}, r.msg || 'Could not load this page.')); return null; }
     if (r.bal != null) setBal(r.bal);
     if (!r.on[key]) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Switched off for now', 'This service is not available right now. Please check back later.'))); return null; }
+    if (key === 'data' && !r.data.length) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'No data plans right now', 'Please check back later.'))); return null; }
     if (!r[key] || !r[key].length && Array.isArray(r[key])) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Not available right now', 'Prices are being updated. Please try again in a few minutes.'), r.diag ? h('p', { style: 'color:var(--y);padding:0 24px 20px;font-size:13px' }, 'Admin only: ' + r.diag) : null)); return null; }
     box.remove(); return r;
   };
@@ -133,8 +134,16 @@ window.VTU = (() => {
       const cost = g.svc === 'exam' ? (r.counts[g.key] ? N(r.counts[g.key]) + ' / pin' : 'not loaded') : g.svc === 'electricity' ? 'the amount' : (r.counts[g.key] || 0) + ' plans';
       t.append(h('tr', {}, h('td', { style: 'font-weight:600' }, g.label), h('td', { class: 'mut' }, cost), h('td', {}, inp[g.key].sp), h('td', {}, inp[g.key].sf), h('td', {}, inp[g.key].ap), h('td', {}, inp[g.key].af), h('td', {}, inp[g.key].ip), h('td', {}, inp[g.key].if))); });
     const save = h('button', { class: 'btn', style: 'margin-top:16px' }, 'Save prices');
-    save.onclick = async () => { const mm = {}; r.groups.forEach(g => { const x = inp[g.key]; mm[g.key] = { ap: x.ap.value, af: x.af.value, ip: x.ip.value, if: x.if.value, sp: x.sp.value, sf: x.sf.value }; }); save.disabled = true; const x = await api('admin/vtu/save', { on: onv, m: mm }); save.disabled = false; toast(x.msg); if (x.ok) { const me = await api('me'); if (me.ok) CF = me; } };
-    c.append(sw, t, save); m.append(c);
+    save.onclick = async () => { const mm = {}; r.groups.forEach(g => { const x = inp[g.key]; mm[g.key] = { ap: x.ap.value, af: x.af.value, ip: x.ip.value, if: x.if.value, sp: x.sp.value, sf: x.sf.value }; }); save.disabled = true; const x = await api('admin/vtu/save', { on: onv, m: mm, off: [...off], px: Object.fromEntries(Object.entries(pin).map(([id, x]) => [id, { c: x.c.value, a: x.a.value }])) }); save.disabled = false; toast(x.msg); if (x.ok) { const me = await api('me'); if (me.ok) CF = me; } };
+    const off = new Set(r.services.filter(s => !s.on).map(s => s.key));
+    const chips_ = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px' }, r.services.map(s => {
+      const b = h('button', { type: 'button' }), paint = () => { const on = !off.has(s.key); b.className = 'btn sm' + (on ? '' : ' out'); b.setAttribute('aria-pressed', on); b.textContent = s.net + ' ' + s.label + (on ? ': on' : ': off'); };
+      b.onclick = () => { off.has(s.key) ? off.delete(s.key) : off.add(s.key); paint(); }; paint(); return b; }));
+    const aw = h('table', { class: 'tbl' }, h('tr', {}, ['MTN Awoof plan', 'Provider cost', 'Customer price ₦', 'Agent price ₦'].map(x => h('th', {}, x)))), pin = {};
+    r.awoof.forEach(p => { const mk = (v, l) => h('input', { type: 'number', min: p.cost, step: 1, value: v || '', placeholder: 'automatic', 'aria-label': p.name + ' ' + l }); pin[p.id] = { c: mk(p.c, 'customer price'), a: mk(p.a, 'agent price') };
+      aw.append(h('tr', {}, h('td', { style: 'font-weight:600' }, p.name + (p.validity ? ' · ' + p.validity : '')), h('td', { class: 'mut' }, N(p.cost)), h('td', {}, pin[p.id].c), h('td', {}, pin[p.id].a))); });
+    c.append(sw, h('h3', { style: 'margin:0 0 8px;font-size:15px' }, 'Data services on sale'), chips_, t,
+      h('h3', { style: 'margin:22px 0 8px;font-size:15px' }, 'MTN Awoof prices'), r.awoof.length ? aw : h('p', { class: 'mut' }, 'No Awoof plans loaded yet. Press Refresh plans now.'), save); m.append(c); labelTables(c);
     const q = h('div', { class: 'cd pad', style: 'margin-top:20px' }), ref = h('input', { placeholder: 'Provider reference, for example DATAeb84c154007…' }), qb = h('button', { class: 'btn out' }, ic('search', 16), 'Check order'), qo = h('div', { style: 'margin-top:12px' });
     qb.onclick = async () => { qb.disabled = true; const x = await api('admin/vtu/query', { reference: ref.value }); qb.disabled = false; qo.replaceChildren(x.ok ? h('div', {}, h('span', { class: 'badge ' + (x.state === 'success' ? '' : x.state === 'failed' ? 'r' : 'y') }, x.found ? (x.status || x.state) : 'No record found'), x.amount != null ? ' ' + N(x.amount) : '', x.date ? h('span', { class: 'mut' }, ' · ' + x.date) : null, x.response ? h('p', { class: 'mut', style: 'margin-top:8px' }, x.response) : null) : h('span', { style: 'color:var(--er)' }, x.msg)); };
     q.append(h('h3', { style: 'margin:0 0 10px;font-size:15px' }, 'Look up an order with the provider'), h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('div', { class: 'ig', style: 'flex:1;min-width:240px' }, ic('search', 17), ref), qb), qo); m.append(q);

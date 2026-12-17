@@ -10,7 +10,7 @@ const call = async (who, p, body) => { const r = await fetch(URL + '/api/' + p, 
 const reg = (who, extra = {}) => call(who, 'register', { email: who + '@test.com', pass: 'secret123', agree: true, phone: H.phone(), name: who, ...extra });
 const bal = async who => (await call(who, 'me')).user.bal;
 const PLAN = (id, name, price, validity) => ({ plan_id: String(id), name, price, validity });
-const PLANS = { mtn_cg: { MTN: [PLAN(45, '500MB (CG)', 200, '7days'), PLAN(46, '1GB (CG)', 400, '30days')] }, mtn_sme: { MTN: [PLAN(10, '1GB (SME)', 300, '30days')] },
+const PLANS = { mtn_awoof: { MTN: [PLAN(77, '1GB (Awoof)', 250, '1day')] }, mtn_cg: { MTN: [PLAN(45, '500MB (CG)', 200, '7days'), PLAN(46, '1GB (CG)', 400, '30days')] }, mtn_sme: { MTN: [PLAN(10, '1GB (SME)', 300, '30days')] },
   glo_cg: { GLO: [PLAN(70, '1GB (CG)', 350, '30days')] }, dstv: { DSTV: [PLAN(90, 'DSTV Yanga', 4500, '30days')] }, waec: { WAEC: [PLAN(1, 'WAEC Result Checker', 3000, '')] } };
 const send = (res, o, http = 200) => { res.statusCode = http; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
 test.before(async () => {
@@ -52,7 +52,7 @@ test('catalogue is built from the provider plans; each role sees only its own pr
   assert.equal(find(a, '46').price, 400 + Math.ceil(400 * 3 / 100));                        // agent: +3%
   assert.equal(find(i, '46').price, 400 + Math.ceil(400 * 8 / 100));                        // individual: +8%
   assert.ok(find(i, '46').price > find(a, '46').price);
-  assert.equal(i.data.find(n => n.code === 1).types.map(t => t.key).sort().join(), 'cg,sme');
+  assert.equal(i.data.find(n => n.code === 1).types.map(t => t.key).sort().join(), 'awoof,cg,sme');
   assert.equal(i.exam.find(e => e.name === 'WAEC').unit, 3000 + 150); assert.equal(a.exam.find(e => e.name === 'WAEC').unit, 3000 + 50);
   assert.ok(!JSON.stringify(i).includes('"cost"'));
   assert.ok(calls.some(c => c.ep === 'get-plans' && c.mode === 'live'));
@@ -180,4 +180,17 @@ test('staff data price: same as the agent price until the admin sets a staff pro
   const back = (await call('boss', 'admin/vtu/get')).groups.find(x => x.key === 'data_mtn'); assert.equal(back.sp, 0); assert.equal(back.sf, 30);
   assert.equal((await call('boss', 'admin/vtu/save', { on, m: mk({ ...base, sp: '', sf: '' }) })).ok, true); assert.equal(await price('wk'), 420);          // both empty: back to the agent price
   assert.equal((await call('boss', 'admin/vtu/get')).groups.find(x => x.key === 'data_mtn').sp, null);
+});
+
+test('admin can price MTN Awoof plans and switch data services off', async () => {
+  const g = await call('boss', 'admin/vtu/get'), m = Object.fromEntries(g.groups.map(x => [x.key, x])), on = g.on;
+  assert.equal((await call('boss', 'admin/vtu/save', { on, m, off: ['mtn_cg'] })).ok, true);
+  assert.equal((await data('ind', '08012345678')).ok, false); // plan 46 is CG, now off
+  const cat = await call('ind', 'vtu/catalog'); assert.ok(!cat.data.find(n => n.code === 1).types.some(t => t.key === 'cg'));
+  const p = g.awoof[0];
+  if (p) {
+    assert.equal((await call('boss', 'admin/vtu/save', { on, m, px: { [p.id]: { c: p.cost - 1 } } })).ok, false);
+    assert.equal((await call('boss', 'admin/vtu/save', { on, m, px: { [p.id]: { c: p.cost + 7, a: p.cost + 3 } } })).ok, true);
+    const c2 = await call('ind', 'vtu/catalog'); assert.equal(c2.data[0].types.find(t => t.key === 'awoof').plans.find(x => x.id === p.id).price, p.cost + 7);
+  } else console.log('NO AWOOF PLAN IN FIXTURE');
 });
