@@ -80,5 +80,25 @@ const OPS = (() => {
     let timer = 0; q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 300); });
     m.append(h('div', { class: 'cd pad ov' }, h('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px' }, h('div', { class: 'ig', style: 'flex:1;min-width:220px;max-width:420px' }, ic('search', 17), q), csvBtn('audit', 'Download CSV')), body)); draw();
   }
-  return { holds, disputes, report, audit };
+  /* ---------- email announcements ---------- */
+  async function announce(m) {
+    m.append(crumb(['Dashboard'], ['Admin'], ['Email Announcements']), titleRow('send', 'Email Announcements', 'Admin'));
+    const r = await api('admin/announce/get'); if (!r.ok) return m.append(h('p', {}, r.msg || 'Could not load.'));
+    const group = h('select', { 'aria-label': 'Send to' }, [['all', 'Everyone'], ['agents', 'Uploaded agent emails'], ['users', 'Registered users'], ['none', 'Only the emails I type below']].map(([v, l]) => h('option', { value: v }, v === 'none' ? l : l + ' (' + r.counts[v] + ')')));
+    const extra = h('textarea', { rows: 3, placeholder: 'Other emails (optional), separated by commas or new lines', 'aria-label': 'Other emails', style: 'width:100%' }), link = h('input', { type: 'checkbox' }); link.checked = true;
+    const subject = h('input', { placeholder: 'Subject', maxlength: 150, 'aria-label': 'Subject' }), message = h('textarea', { rows: 8, maxlength: 5000, placeholder: 'Type your announcement. Leave an empty line between paragraphs.', 'aria-label': 'Message', style: 'width:100%' });
+    const stat = h('p', { class: 'mut' }), test = h('button', { class: 'btn out', type: 'button' }, 'Send test to me'), send = h('button', { class: 'btn', type: 'button' }, 'Send announcement'), cont = h('button', { class: 'btn out', type: 'button' }, 'Continue sending');
+    const paint = j => { stat.textContent = j ? '“' + j.subject + '”: ' + j.sent + ' of ' + j.total + ' sent, ' + j.left + ' waiting, ' + j.failed + ' failed.' : ''; cont.style.display = j && j.left ? '' : 'none'; };
+    const busy = v => { test.disabled = send.disabled = cont.disabled = v; };
+    const form = () => ({ extra: extra.value, link: link.checked, group: group.value, subject: subject.value, message: message.value });
+    const loop = async () => { for (;;) { const x = await api('admin/announce/run', { action: 'send' }); if (x.job) paint(x.job); if (!x.ok) return toast(x.msg || 'Sending paused.'); if (!x.job.left) return toast('Announcement sent.'); if (!stat.isConnected) return; } };
+    test.onclick = async () => { busy(true); const x = await api('admin/announce/test', form()); busy(false); toast(x.msg); };
+    send.onclick = async () => { if (!confirm('Send this to ' + group.selectedOptions[0].textContent + '? It replaces any unfinished announcement.')) return; busy(true); const x = await api('admin/announce/run', { action: 'new', ...form() }); if (x.ok) { paint(x.job); await loop(); } else toast(x.msg); busy(false); };
+    cont.onclick = async () => { busy(true); await loop(); busy(false); };
+    const stop = h('input', { placeholder: 'Email that replied STOP', 'aria-label': 'Email to stop' }), sb = h('button', { class: 'btn out sm', type: 'button', on: { click: async () => { const x = await api('admin/announce/stop', { email: stop.value }); toast(x.msg); if (x.ok) stop.value = ''; } } }, 'Stop emails to this address');
+    paint(r.job);
+    m.append(h('div', { class: 'cd pad', style: 'max-width:720px' }, r.mailReady ? null : h('p', { style: 'color:var(--er)' }, 'No email service is set up yet.'), h('label', { class: 'lbl' }, 'Send to'), h('div', { class: 'ig' }, group), h('label', { class: 'lbl' }, 'Subject'), h('div', { class: 'ig' }, subject), h('label', { class: 'lbl' }, 'Message'), h('div', { class: 'mbox' }, message), h('label', { class: 'lbl' }, 'Other emails'), h('div', { class: 'mbox' }, extra), h('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px' }, link, 'Add a register link for people who have not registered'), h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-top:12px' }, send, test, cont), stat),
+      h('div', { class: 'cd pad', style: 'max-width:720px;margin-top:18px;display:flex;gap:10px;flex-wrap:wrap' }, h('div', { class: 'ig', style: 'flex:1;min-width:220px' }, stop), sb));
+  }
+  return { holds, disputes, report, audit, announce };
 })();

@@ -829,6 +829,7 @@ VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q
 PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
 BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, express }); // upload a list of businesses: each gets its own one-time agent link by email (see bulk-invites.js)
+require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock }); // email announcements
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit });
 FUN = require('./funnel.js')({ app, auth, adm, wrap, limit, q, all, run, audit }); // sign-up to funding report and last-page tracking: see funnel.js // stuck orders, sales report, audit log and CSV export: see ops.js
 
