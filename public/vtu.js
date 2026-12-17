@@ -52,19 +52,30 @@ window.VTU = (() => {
   const planGrid = (plans, cur, pick) => h('div', { class: 'pgrid' }, plans.map(p => h('button', { type: 'button', class: 'plan' + (cur && cur.id === p.id ? ' on' : ''), on: { click: () => pick(p) } }, h('b', {}, p.name), p.validity ? h('small', {}, p.validity) : null, h('span', {}, N(p.price)))));
 
   /* ---------- Buy Data ---------- */
+  /* tapping a plan opens this box, so nobody has to scroll past the plan list to find where to pay */
+  function dataPopup(net, plan, last) {
+    const phone = h('input', { placeholder: '08012345678', inputmode: 'numeric', autocomplete: 'off', maxlength: 14, value: last.phone || '', 'aria-label': 'Phone number' });
+    const msg = h('div', { class: 'msg' }), go = h('button', { class: 'btn w', type: 'button' }, 'Confirm and pay ' + N(plan.price)), no = h('button', { class: 'btn out w', type: 'button', style: 'margin-top:10px' }, 'Cancel');
+    const form = h('div', {}, h('dl', { class: 'kv' }, [['Network', net.name], ['Plan', plan.name + (plan.validity ? ' · ' + plan.validity : '')], [ME.admin ? 'Provider price' : 'You pay', N(plan.price)]].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+      field('Phone number to receive the data', 'phone', phone, 'Check the number well. Delivered data cannot be reversed.'), walletRow(), msg, go);
+    const out = { body: h('div') };
+    const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Buy data' }, h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:12px' }, 'Buy data'), form, out.body, no));
+    let busy = false; const close = () => { if (busy) return; box.remove(); window.removeEventListener('hashchange', leave); }, leave = () => { busy = false; close(); };
+    no.onclick = close; box.addEventListener('click', e => { if (e.target === box) close(); }); window.addEventListener('hashchange', leave);
+    go.onclick = async () => { msg.className = 'msg'; msg.textContent = ''; if (!/^(\+?234|0)[789]\d{9}$/.test(phone.value.replace(/[\s-]/g, ''))) { phone.focus(); return msg.textContent = 'Enter a valid 11-digit phone number.'; }
+      last.phone = phone.value.trim(); busy = true; no.disabled = true; form.style.display = 'none';
+      const ok = await buy(go, msg, { kind: 'data', network: net.code, dataplan: plan.id, mobileno: last.phone }, out);
+      busy = false; no.disabled = false; if (ok) no.textContent = 'Close'; else form.style.display = ''; };
+    document.body.append(box); phone.focus();
+  }
   async function data(m) {
     head(m, 'data', 'Buy Data', 'Instant delivery'); const r = await catalog(m, 'data'); if (!r) return;
-    let net = r.data[0], typ = net.types[0], plan = null; const left = h('div', { class: 'cb' }), feeV = h('b', {}, '—'), msg = h('div', { class: 'msg' });
-    const phone = h('input', { placeholder: '08012345678', inputmode: 'numeric', autocomplete: 'off', maxlength: 14 }), go = h('button', { class: 'btn w' }, ic('phone', 17), 'Buy Data'), rb = resultBox('Receipt', 'Choose a plan, enter the phone number and press Buy Data.');
-    const draw = () => { put(left, h('p', { class: 'd' }, 'Pick a network and plan, then enter the phone number that should receive the data.'),
-      h('label', { class: 'lbl' }, 'Network'), chips(r.data.map(n => [n.code, n.name]), net.code, c => { net = r.data.find(n => n.code === c); typ = net.types[0]; plan = null; draw(); }),
-      net.types.length > 1 ? [h('label', { class: 'lbl' }, 'Plan type'), chips(net.types.map(t => [t.key, t.label]), typ.key, k => { typ = net.types.find(t => t.key === k); plan = null; draw(); })] : null,
-      h('label', { class: 'lbl' }, 'Choose a plan ', h('i', {}, '*')), planGrid(typ.plans, plan, p => { plan = p; draw(); }),
-      field('Phone number', 'phone', phone), feeRow(feeV), walletRow(), msg, go); feeV.textContent = plan ? N(plan.price) : '—'; };
-    go.onclick = () => { msg.className = 'msg'; msg.textContent = ''; if (!plan) return msg.textContent = 'Choose a data plan first.'; if (!/^(\+?234|0)[789]\d{9}$/.test(phone.value.replace(/[\s-]/g, ''))) return msg.textContent = 'Enter a valid 11-digit phone number.';
-      confirmBuy('Confirm data purchase', [['Network', net.name], ['Plan', plan.name + (plan.validity ? ' · ' + plan.validity : '')], ['Phone number', phone.value.trim()], ['You pay', N(plan.price)]], plan.price,
-        () => buy(go, msg, { kind: 'data', network: net.code, dataplan: plan.id, mobileno: phone.value.trim() }, rb)); };
-    draw(); m.append(h('div', { class: 'two' }, h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('phone', 18), 'Buy Data', h('span', { class: 'pl2' }, 'Instant')), left), rb.res));
+    let net = r.data[0], typ = net.types[0]; const left = h('div', { class: 'cb' }), last = {};
+    const draw = () => { put(left, h('p', { class: 'd' }, 'Pick a network, then tap a plan. A box will open for the phone number and payment.'),
+      h('label', { class: 'lbl' }, 'Network'), chips(r.data.map(n => [n.code, n.name]), net.code, c => { net = r.data.find(n => n.code === c); typ = net.types[0]; draw(); }),
+      net.types.length > 1 ? [h('label', { class: 'lbl' }, 'Plan type'), chips(net.types.map(t => [t.key, t.label]), typ.key, k => { typ = net.types.find(t => t.key === k); draw(); })] : null,
+      h('label', { class: 'lbl' }, 'Tap a plan to buy it'), planGrid(typ.plans, null, p => dataPopup(net, p, last))); };
+    draw(); m.append(h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('phone', 18), 'Buy Data', h('span', { class: 'pl2' }, 'Instant')), left));
   }
 
   /* ---------- Cable TV ---------- */
