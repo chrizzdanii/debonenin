@@ -22,15 +22,6 @@ window.VTU = (() => {
   const feeRow = (feeV) => h('div', { class: 'fee' }, ic('tag', 18), h('span', { style: 'font-weight:600' }, ME.admin ? 'Provider price (no markup):' : ME.staff ? 'Staff price:' : ME.agent ? 'Agent price:' : 'You pay:'), feeV);
   const walletRow = () => h('div', { class: 'sub' }, h('span', {}, 'Prepaid wallet deduction'), h('span', {}, 'Wallet Balance: ', h('b', { class: 'balv' }, balTxt())));
 
-  /* the "are you sure" step: a wrong phone number or meter cannot be undone */
-  function confirmBuy(title, rows, price, go) {
-    const ok = h('button', { class: 'btn' }, 'Confirm and pay ' + N(price)), no = h('button', { class: 'btn out', style: 'margin-left:10px' }, 'Cancel');
-    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, on: { click: e => { if (e.target === m) m.remove(); } } },
-      h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:6px' }, title), h('p', { class: 'mut', style: 'margin-bottom:12px' }, 'Check the details. This cannot be undone once it is delivered.'),
-        h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])), h('div', { style: 'margin-top:14px' }, ok, no)));
-    no.onclick = () => m.remove(); ok.onclick = () => { m.remove(); go(); }; document.body.append(m); ok.focus();
-  }
-
   /* ---------- result card: token, pins and details ---------- */
   function card(d) {
     const dl = h('dl', { class: 'kv' }), extra = [];
@@ -78,49 +69,76 @@ window.VTU = (() => {
     draw(); m.append(h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('phone', 18), 'Buy Data', h('span', { class: 'pl2' }, 'Instant')), left));
   }
 
+  /* ---------- the pay box (same idea as Buy Data): tap something on the page, a box opens for the details and payment ---------- */
+  function sheet(title) {
+    const holder = h('div'), body = h('div'), no = h('button', { class: 'btn out w', type: 'button', style: 'margin-top:10px' }, 'Cancel');
+    const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:12px' }, title), holder, body, no));
+    let busy = false; const close = () => { if (busy) return; box.remove(); window.removeEventListener('hashchange', leave); }, leave = () => { busy = false; close(); };
+    no.onclick = close; box.addEventListener('click', e => { if (e.target === box) close(); }); window.addEventListener('hashchange', leave);
+    /* pay(): hides the form, shows progress and the receipt inside the box; on a failure the form comes back with the reason */
+    const pay = async (go, msg, order) => { busy = true; no.disabled = true; holder.style.display = 'none'; const ok = await buy(go, msg, order, { body }); busy = false; no.disabled = false; if (ok) no.textContent = 'Close'; else holder.style.display = ''; return ok; };
+    return { holder, no, pay, open: () => { document.body.append(box); const f = holder.querySelector('input,select'); if (f) f.focus(); } };
+  }
+  const info = (...rows) => h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+  const verifiedBox = (v, lines) => h('div', { class: 'vinfo' }, h('b', {}, v.name || 'Found'), h('div', { class: 'mut' }, lines.filter(Boolean).join(' · ')));
+  const tiles_ = (items, pick) => h('div', { class: 'pgrid' }, items.map(([t, sub, price, key]) => h('button', { type: 'button', class: 'plan', on: { click: () => pick(key) } }, h('b', {}, t), sub ? h('small', {}, sub) : null, price ? h('span', {}, price) : null)));
+  const shell = (m, icon, title, left) => m.append(h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic(icon, 18), title, h('span', { class: 'pl2' }, 'Instant')), left));
+
   /* ---------- Cable TV ---------- */
+  function tvPopup(co, plan, last) {
+    const S = sheet('Pay for ' + co.name); let verified = null; const msg = h('div', { class: 'msg' }), vbox = h('div');
+    const iuc = h('input', { placeholder: 'Smart card / IUC number', inputmode: 'numeric', autocomplete: 'off', maxlength: 20, value: last.iuc || '', 'aria-label': 'Smart card number' });
+    const vb = h('button', { class: 'btn out w', type: 'button', style: 'margin-top:12px' }, ic('shieldck', 16), 'Verify smart card'), go = h('button', { class: 'btn w', type: 'button', disabled: true, style: 'margin-top:12px' }, 'Confirm and pay ' + N(plan.price));
+    const paint = () => { vbox.replaceChildren(); if (verified) vbox.append(verifiedBox(verified, [verified.package ? 'Current package: ' + verified.package : null, verified.status ? 'Status: ' + verified.status : null, verified.due ? 'Due: ' + verified.due : null])); go.disabled = !verified; vb.style.display = verified ? 'none' : ''; };
+    iuc.addEventListener('input', () => { if (verified) { verified = null; paint(); } });
+    vb.onclick = async () => { msg.textContent = ''; if (!iuc.value.trim()) { iuc.focus(); return msg.textContent = 'Enter the smart card number.'; } vb.disabled = true; const x = await api('vtu/verify', { kind: 'tv', company: co.code, iucno: iuc.value }); vb.disabled = false; if (!x.ok) { msg.className = 'msg'; return msg.textContent = x.msg; } verified = x.info; last.iuc = iuc.value.trim(); paint(); };
+    go.onclick = () => { msg.className = 'msg'; msg.textContent = ''; S.pay(go, msg, { kind: 'tv', company: co.code, package: plan.id, iucno: iuc.value }); };
+    put(S.holder, info(['Provider', co.name], ['Package', plan.name], [ME.admin ? 'Provider price' : 'You pay', N(plan.price)]),
+      field('Smart card / IUC number', 'tv', iuc, 'Check the number well, then verify it. We show the name on the card before you pay.'), vb, vbox, walletRow(), msg, go); paint(); S.open();
+  }
   async function tv(m) {
     head(m, 'tv', 'Cable TV', 'DSTV · GOtv · Startimes'); const r = await catalog(m, 'tv'); if (!r) return;
-    let co = r.tv[0], plan = null, verified = null; const left = h('div', { class: 'cb' }), feeV = h('b', {}, '—'), msg = h('div', { class: 'msg' }), vbox = h('div');
-    const iuc = h('input', { placeholder: 'Smart card / IUC number', inputmode: 'numeric', autocomplete: 'off', maxlength: 20 }), vb = h('button', { class: 'btn out', type: 'button', style: 'margin-top:12px' }, ic('shieldck', 16), 'Verify smart card'), go = h('button', { class: 'btn w' }, ic('tv', 17), 'Pay subscription'), rb = resultBox('Receipt', 'Verify the smart card, choose a package and press Pay.');
-    const paint = () => { vbox.replaceChildren(); if (verified) vbox.append(h('div', { class: 'vinfo' }, h('b', {}, verified.name || 'Customer found'), h('div', { class: 'mut' }, [verified.package ? 'Current package: ' + verified.package : null, verified.status ? 'Status: ' + verified.status : null, verified.due ? 'Due: ' + verified.due : null, verified.renewal ? 'Renewal: ' + N(verified.renewal) : null, verified.balance != null ? 'Balance: ' + N(verified.balance) : null].filter(Boolean).join(' · ')))); go.disabled = !(verified && plan); feeV.textContent = plan ? N(plan.price) : '—'; };
-    const draw = () => { put(left, h('p', { class: 'd' }, 'Enter the smart card number, verify it, then choose the package to pay for.'), h('label', { class: 'lbl' }, 'TV provider'),
-      chips(r.tv.map(c => [c.code, c.name]), co.code, c => { co = r.tv.find(x => x.code === c); plan = null; verified = null; draw(); }), field('Smart card / IUC number', 'tv', iuc), vb, vbox,
-      h('label', { class: 'lbl' }, 'Choose a package ', h('i', {}, '*')), planGrid(co.plans, plan, p => { plan = p; draw(); }), feeRow(feeV), walletRow(), msg, go); paint(); };
-    iuc.addEventListener('input', () => { if (verified) { verified = null; paint(); } });
-    vb.onclick = async () => { msg.textContent = ''; vb.disabled = true; const x = await api('vtu/verify', { kind: 'tv', company: co.code, iucno: iuc.value }); vb.disabled = false; if (!x.ok) { verified = null; paint(); msg.className = 'msg'; return msg.textContent = x.msg; } verified = x.info; paint(); };
-    go.onclick = () => { msg.textContent = ''; confirmBuy('Confirm TV subscription', [['Provider', co.name], ['Package', plan.name], ['Smart card', iuc.value.trim()], ['Customer', verified.name || '—'], ['You pay', N(plan.price)]], plan.price,
-      () => buy(go, msg, { kind: 'tv', company: co.code, package: plan.id, iucno: iuc.value }, rb)); };
-    draw(); m.append(h('div', { class: 'two' }, h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('tv', 18), 'Cable TV', h('span', { class: 'pl2' }, 'Instant')), left), rb.res));
+    let co = r.tv[0]; const left = h('div', { class: 'cb' }), last = {};
+    const draw = () => put(left, h('p', { class: 'd' }, 'Pick your TV provider, then tap a package. A box will open for the smart card number and payment.'), h('label', { class: 'lbl' }, 'TV provider'),
+      chips(r.tv.map(c => [c.code, c.name]), co.code, c => { co = r.tv.find(x => x.code === c); draw(); }), h('label', { class: 'lbl' }, 'Tap a package to pay'), planGrid(co.plans, null, p => tvPopup(co, p, last)));
+    draw(); shell(m, 'tv', 'Cable TV', left);
   }
 
   /* ---------- Electricity ---------- */
-  async function electricity(m) {
-    head(m, 'electricity', 'Electricity', 'Prepaid & postpaid'); const r = await catalog(m, 'electricity'); if (!r) return; const E_ = r.electricity;
-    let type = 1, verified = null, total = null; const left = h('div', { class: 'cb' }), feeV = h('b', {}, '—'), msg = h('div', { class: 'msg' }), vbox = h('div');
-    const co = h('select', {}, [h('option', { value: '' }, 'Choose your electricity company…'), ...E_.discos.map(d => h('option', { value: d[0] }, d[1]))]), meter = h('input', { placeholder: 'Meter number', inputmode: 'numeric', autocomplete: 'off', maxlength: 24 }), amt = h('input', { placeholder: 'Amount (minimum ₦' + E_.min.toLocaleString() + ')', inputmode: 'numeric', autocomplete: 'off', maxlength: 7 });
-    const vb = h('button', { class: 'btn out', type: 'button', style: 'margin-top:12px' }, ic('shieldck', 16), 'Verify meter'), go = h('button', { class: 'btn w' }, ic('bolt', 17), 'Buy electricity'), rb = resultBox('Receipt', 'Verify the meter and press Buy electricity. Your token appears here.');
-    const body = () => ({ company: +co.value, metertype: type, meterno: meter.value, amount: +amt.value.replace(/\D/g, '') });
-    const paint = () => { vbox.replaceChildren(); if (verified) vbox.append(h('div', { class: 'vinfo' }, h('b', {}, verified.name || 'Meter found'), h('div', { class: 'mut' }, [verified.address, verified.type, verified.arrears ? 'Arrears: ' + N(verified.arrears) : null].filter(Boolean).join(' · ')))); go.disabled = !verified; feeV.textContent = total != null ? N(total) : '—'; };
+  function electricityPopup(E_, disco, last) {
+    const S = sheet(disco[1]); let type = last.type || 1, verified = null, total = null; const msg = h('div', { class: 'msg' }), vbox = h('div'), feeV = h('b', {}, '—'), tbox = h('div', { class: 'tabs', style: 'margin:0 0 4px' });
+    const meter = h('input', { placeholder: 'Meter number', inputmode: 'numeric', autocomplete: 'off', maxlength: 24, value: last.meter || '', 'aria-label': 'Meter number' }), amt = h('input', { placeholder: 'Amount (minimum ₦' + E_.min.toLocaleString() + ')', inputmode: 'numeric', autocomplete: 'off', maxlength: 7, 'aria-label': 'Amount' });
+    const vb = h('button', { class: 'btn out w', type: 'button', style: 'margin-top:12px' }, ic('shieldck', 16), 'Verify meter'), go = h('button', { class: 'btn w', type: 'button', disabled: true }, 'Confirm and pay');
+    const body = () => ({ company: +disco[0], metertype: type, meterno: meter.value, amount: +amt.value.replace(/\D/g, '') });
+    const paint = () => { vbox.replaceChildren(); if (verified) vbox.append(verifiedBox(verified, [verified.address, verified.type, verified.arrears ? 'Arrears: ' + N(verified.arrears) : null]), h('div', { class: 'fee' }, ic('tag', 18), h('span', { style: 'font-weight:600' }, ME.admin ? 'Provider price (no markup):' : 'You pay:'), h('b', {}, N(total)))); go.disabled = !verified; go.textContent = verified ? 'Confirm and pay ' + N(total) : 'Confirm and pay'; vb.style.display = verified ? 'none' : ''; };
     const reset = () => { if (verified) { verified = null; total = null; paint(); } };
-    [co, meter, amt].forEach(x => x.addEventListener('input', reset)); co.addEventListener('change', reset);
-    const draw = () => { put(left, h('p', { class: 'd' }, 'Verify the meter first, then pay. Your token is shown here and saved in My Results.'), h('label', { class: 'lbl' }, 'Electricity company ', h('i', {}, '*')), h('div', { class: 'ig' }, ic('bolt', 17), co),
-      h('label', { class: 'lbl' }, 'Meter type'), chips([[1, 'Prepaid'], [2, 'Postpaid']], type, v => { type = v; reset(); draw(); }), field('Meter number', 'file', meter), field('Amount (₦)', 'tag', amt), vb, vbox, feeRow(feeV), walletRow(), msg, go); paint(); };
-    vb.onclick = async () => { msg.textContent = ''; vb.disabled = true; const x = await api('vtu/verify', { kind: 'electricity', ...body() }); vb.disabled = false; if (!x.ok) { verified = null; total = null; paint(); msg.className = 'msg'; return msg.textContent = x.msg; } verified = x.info; total = x.price; paint(); };
-    go.onclick = () => { msg.textContent = ''; const b = body(); confirmBuy('Confirm electricity payment', [['Company', co.options[co.selectedIndex].text], ['Meter', b.meterno + ' (' + (type === 1 ? 'Prepaid' : 'Postpaid') + ')'], ['Customer', verified.name || '—'], ['Token value', N(b.amount)], ['You pay', N(total)]], total, () => buy(go, msg, { kind: 'electricity', ...b }, rb)); };
-    draw(); m.append(h('div', { class: 'two' }, h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('bolt', 18), 'Electricity', h('span', { class: 'pl2' }, 'Instant')), left), rb.res));
+    const types = () => { tbox.replaceChildren(...[[1, 'Prepaid'], [2, 'Postpaid']].map(([v, l]) => h('button', { type: 'button', class: 'tab' + (v === type ? ' on' : ''), on: { click: () => { type = v; last.type = v; reset(); types(); } } }, l))); };
+    [meter, amt].forEach(x => x.addEventListener('input', reset));
+    const quick = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' }, [1000, 2000, 3000, 5000].filter(a => a >= E_.min).map(a => h('button', { type: 'button', class: 'btn out sm', on: { click: () => { amt.value = a; reset(); } } }, N(a))));
+    vb.onclick = async () => { msg.textContent = ''; vb.disabled = true; const x = await api('vtu/verify', { kind: 'electricity', ...body() }); vb.disabled = false; if (!x.ok) { msg.className = 'msg'; return msg.textContent = x.msg; } verified = x.info; total = x.price; last.meter = meter.value.trim(); paint(); };
+    go.onclick = () => { msg.className = 'msg'; msg.textContent = ''; S.pay(go, msg, { kind: 'electricity', ...body() }); };
+    types(); put(S.holder, h('label', { class: 'lbl' }, 'Meter type'), tbox, field('Meter number', 'file', meter), field('Amount (₦)', 'tag', amt), quick, vb, vbox, walletRow(), msg, go); paint(); S.open();
+  }
+  async function electricity(m) {
+    head(m, 'electricity', 'Electricity', 'Prepaid & postpaid'); const r = await catalog(m, 'electricity'); if (!r) return; const E_ = r.electricity, last = {};
+    const left = h('div', { class: 'cb' }, h('p', { class: 'd' }, 'Tap your electricity company. A box will open for the meter number, amount and payment. Your token is shown there and saved in My Results.'), h('label', { class: 'lbl' }, 'Tap your electricity company'),
+      tiles_(E_.discos.map(d => [d[1], '', '', d[0]]), k => electricityPopup(E_, E_.discos.find(d => String(d[0]) === String(k)), last)));
+    shell(m, 'bolt', 'Electricity', left);
   }
 
   /* ---------- Exam pins ---------- */
+  function examPopup(b) {
+    const S = sheet(b.name + ' pins'); const msg = h('div', { class: 'msg' }), tot = h('b', {}, N(b.unit));
+    const qty = h('input', { type: 'number', min: 1, max: 50, value: 1, inputmode: 'numeric', 'aria-label': 'Number of pins' }), go = h('button', { class: 'btn w', type: 'button' });
+    const n = () => Math.max(0, Math.min(50, Math.floor(+qty.value) || 0)), upd = () => { tot.textContent = n() ? N(b.unit * n()) : '—'; go.textContent = n() ? 'Confirm and pay ' + N(b.unit * n()) : 'Confirm and pay'; go.disabled = !n(); };
+    qty.addEventListener('input', upd);
+    go.onclick = () => { msg.className = 'msg'; msg.textContent = ''; if (!n()) return msg.textContent = 'Enter how many pins you need (1 to 50).'; S.pay(go, msg, { kind: 'exam', exam_board: b.code, no_of_pins: n() }); };
+    put(S.holder, info(['Exam', b.name], ['Price per pin', N(b.unit)]), field('Number of pins (1 to 50)', 'badge', qty), h('div', { class: 'fee' }, ic('tag', 18), h('span', { style: 'font-weight:600' }, ME.admin ? 'Provider price (no markup):' : 'You pay:'), tot), walletRow(), msg, go); upd(); S.open();
+  }
   async function exam(m) {
     head(m, 'exam', 'Exam Pins', 'WAEC · NECO · NABTEB · NBAIS'); const r = await catalog(m, 'exam'); if (!r) return;
-    let b = r.exam[0]; const left = h('div', { class: 'cb' }), feeV = h('b', {}, '—'), msg = h('div', { class: 'msg' }), qty = h('input', { type: 'number', min: 1, max: 50, value: 1, inputmode: 'numeric' }), go = h('button', { class: 'btn w' }, ic('cap', 17), 'Buy pins'), rb = resultBox('Your pins', 'Choose the exam and how many pins you need, then press Buy pins.');
-    const n = () => Math.max(0, Math.min(50, Math.floor(+qty.value) || 0)), upd = () => { feeV.textContent = n() ? N(b.unit * n()) : '—'; };
-    qty.addEventListener('input', upd);
-    const draw = () => { put(left, h('p', { class: 'd' }, 'Result-checker and registration pins are delivered instantly and saved in My Results.'), h('label', { class: 'lbl' }, 'Exam board'), chips(r.exam.map(e => [e.code, e.name + ' · ' + N(e.unit)]), b.code, c => { b = r.exam.find(e => e.code === c); draw(); }),
-      field('Number of pins (1 to 50)', 'badge', qty), feeRow(feeV), walletRow(), msg, go); upd(); };
-    go.onclick = () => { msg.textContent = ''; if (!n()) return msg.textContent = 'Enter how many pins you need (1 to 50).'; confirmBuy('Confirm exam pins', [['Exam', b.name], ['Number of pins', n()], ['Price per pin', N(b.unit)], ['You pay', N(b.unit * n())]], b.unit * n(), () => buy(go, msg, { kind: 'exam', exam_board: b.code, no_of_pins: n() }, rb)); };
-    draw(); m.append(h('div', { class: 'two' }, h('div', { class: 'cd' }, h('div', { class: 'ch' }, ic('cap', 18), 'Exam Pins', h('span', { class: 'pl2' }, 'Instant')), left), rb.res));
+    const left = h('div', { class: 'cb' }, h('p', { class: 'd' }, 'Tap the exam you need. A box will open for the number of pins and payment. Your pins are shown there and saved in My Results.'), h('label', { class: 'lbl' }, 'Tap an exam to buy pins'), tiles_(r.exam.map(e => [e.name, 'per pin', N(e.unit), e.code]), k => examPopup(r.exam.find(e => e.code === k))));
+    shell(m, 'cap', 'Exam Pins', left);
   }
 
   /* ---------- admin: connection, prices, plans ---------- */

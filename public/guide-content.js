@@ -288,8 +288,8 @@ customer: { title: 'For customers', sections: [
   ['p', 'These are paid from your wallet, instantly. Open them from **Data and Bills** in the menu or the Data & Bills tab on the Dashboard. The price is shown before you pay and you confirm on a summary screen. Receipts and tokens are saved in My Results.'],
   ['list', [
     '**Buy Data:** choose the network, the plan type and the plan, type the phone number, then confirm.',
-    '**Cable TV:** choose the TV company, type the smart card (IUC) number and tap **Verify** to see the customer name, choose the package, then confirm.',
-    '**Electricity:** choose the company and Prepaid or Postpaid, type the meter number and amount, tap **Verify** to see the customer name, then confirm. Your token is shown on the screen and saved in My Results.',
+    '**Cable TV:** choose the TV company and tap a package. A box opens: type the smart card (IUC) number, tap **Verify** to see the customer name, then tap **Confirm and pay**.',
+    '**Electricity:** tap your company. A box opens: choose Prepaid or Postpaid, type the meter number and amount, tap **Verify** to see the customer name, then tap **Confirm and pay**. Your token is shown in the box and saved in My Results.',
     '**Exam Pins:** choose WAEC, NECO, NABTEB or NBAIS and how many pins (1 to 50). The pins are shown at once and saved in My Results.']],
   ['tip', 'Check the phone number, smart card or meter number carefully before you confirm. If an order fails, the money returns to your wallet automatically. If it says “pending”, do not buy again: wait and check Transactions.'],
 ]},
