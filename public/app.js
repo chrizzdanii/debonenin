@@ -180,7 +180,7 @@ function buildPages(list){
 }
 /* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
-const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/funnel','Sign-up Funnel','chart'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
@@ -190,7 +190,7 @@ const NAV=()=>[
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
   ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
-const curView=()=>location.hash.slice(2)||'dashboard';
+const curView=()=>(location.hash.slice(2)||'dashboard').split('?')[0];
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
   NAV().forEach(([t,items])=>{sb.append(h('div',{class:'sec'},t));items.forEach(([v,l,i,bd])=>{
@@ -229,11 +229,12 @@ function render(){
   if(!ME)return;const v=curView(),m=$('#main');m.replaceChildren();$('#app').classList.remove('open');window.scrollTo(0,0);
   document.querySelectorAll('.it[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v||(v==='more'&&0)));
   const p=PAGES.find(x=>x.id===v);
+  FUNNEL.track(v.startsWith('transfer/')?'transfer':v.startsWith('support/')?'support':v);
   setTimeout(()=>{const t=document.querySelector('#main h1');document.title=(t&&t.textContent.trim()?t.textContent.trim()+' – ':'')+'DEBONE Digital Hub'},350);
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
-  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
+  const map={data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,'a/funnel':FUNNEL.page,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -248,6 +249,13 @@ function hero(){
       h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/send'},ic('send',15),'Send Money'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
 }
 const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c'+(n%5)},ic(i,24),hot&&!lock?h('i',{class:'hot'},'HOT'):null,lock?h('i',{class:'hot lk'},'AGENTS'):null),h('span',{},t));
+function fundStart(){
+  if(!CF.needsFunding||ME.admin)return null;
+  const go=a=>{location.hash='#/deposit'+(a?'?amt='+a:'')};
+  return h('div',{class:'cd pad',style:'border:1px solid var(--pri,#0a7);display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px'},
+    h('div',{style:'flex:1;min-width:230px'},h('b',{style:'font-size:16px'},'Add money to get started'),h('p',{class:'mut',style:'margin:4px 0 0;font-size:13.5px'},'Your wallet pays for every service. Add money once, then verify, buy data or pay bills in seconds. Bank transfer has no extra fee.')),
+    h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
+}
 function dashboard(m){
   const box=h('div',{class:'tiles'});
   const tabs=['All Services','Data & Bills','Identity','NIN Agency','Business & ID',...(ME.admin?['Admin']:[])];
@@ -263,7 +271,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),guideCard()||'',agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
+  m.append(hero(),fundStart()||'',guideCard()||'',agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -359,6 +367,7 @@ function deposit(m){
   const live=!!CF.paystackLive;let mode='bank';
   m.append(crumb(['Dashboard'],['Wallet','#/wallet'],['Deposit & Funding']),h('div',{class:'trow'},h('div',{},h('h1',{style:'font-size:24px'},'Fund Your Wallet'),h('p',{class:'mut'},live?'Pay by bank transfer or with Paystack.':'Fund your wallet by bank transfer. Paystack is temporarily unavailable.')),h('div',{class:'sp'},h('a',{class:'btn out',href:'#/wallet'},'← Back to Wallet'))));
   const amt=h('input',{type:'number',min:100,max:500000,step:1,inputmode:'numeric',placeholder:'Enter amount in naira'}),msg=h('div',{class:'msg',role:'alert'});
+  {const pre=Number(new URLSearchParams((location.hash.split('?')[1]||'')).get('amt'));if(pre>=100&&pre<=500000)amt.value=pre}
   const go=h('button',{class:'btn w'},ic('bank',17),'Continue to bank transfer');
   const quote=h('div',{class:'sub',style:'margin-top:0'});
   const upd=()=>{const a=Math.floor(Number(amt.value));quote.replaceChildren();if(mode==='paystack'&&a>=100&&a<=500000){const g=grossFor(a);quote.append(h('span',{},'Paystack fee: '+N(g-a)),h('span',{},'You pay: ',h('b',{},N(g))))}};amt.addEventListener('input',upd);
@@ -581,7 +590,7 @@ function aUsers(m){
   const load=async()=>{const r=await api('admin/users',{q:s.value});list.replaceChildren();
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search.'));return}
     const bl=await api('admin/p2p/blocked');const blocked=new Set(bl&&bl.ok?bl.ids:[]);
-    const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Last active','Status','Agent',''].map(x=>h('th',{},x))));
+    const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Last active','Last page','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
@@ -591,7 +600,7 @@ function aUsers(m){
       const t2=u.totp_on&&!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Turn off two-step login for '+u.email+'?\n\nOnly do this after you have confirmed it is really the owner (registered email, phone number, recent transactions). The user will be signed out on every device and notified.'))return;const x=await api('admin/user/2fa-reset',{id:u.id});toast(x.msg);if(x.ok)load()}}},'Reset 2-step'):null;
       const bk=!self&&bl&&bl.ok&&!(u.email===ME.email)?h('button',{class:'btn out sm',on:{click:async()=>{const on=!blocked.has(u.id);if(!confirm((on?'Stop ':'Allow ')+u.email+(on?' from sending money to other users? They can still receive money and use everything else.':' to send money to other users again?')))return;const x=await api('admin/p2p/block',{id:u.id,blocked:on});toast(x.msg);if(x.ok)load()}}},blocked.has(u.id)?'Allow sending':'Block sending'):null;
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!confirm('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{class:'mut',style:'white-space:nowrap',title:u.last_login?'Last login: '+fmt(u.last_login):''},r.seen===false?h('span',{title:'Run supabase/8-last-active.sql in Supabase once to turn this on'},'Setup needed'):u.last_seen||u.last_login?fmt(u.last_seen||u.last_login):'Not yet'),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
+      t.append(h('tr',{},h('td',{},u.name||'—'),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{class:'mut',style:'white-space:nowrap',title:u.last_login?'Last login: '+fmt(u.last_login):''},r.seen===false?h('span',{title:'Run supabase/8-last-active.sql in Supabase once to turn this on'},'Setup needed'):u.last_seen||u.last_login?fmt(u.last_seen||u.last_login):'Not yet'),h('td',{class:'mut',title:u.last_page_at?fmt(u.last_page_at):''},u.last_page?FUNNEL.say(u.last_page):'—'),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
   m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();

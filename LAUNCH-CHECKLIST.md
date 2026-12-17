@@ -16,7 +16,7 @@ The code cannot do these for you. Tick each one before you promote the site.
 - [ ] Paystack live keys set; webhook URL added in the Paystack dashboard.
 
 ## Database
-- [ ] Run these in Supabase SQL editor, in order, once: `5-wallet-transfers.sql`, `6-recovery-codes.sql`, `7-order-safety-and-disputes.sql`, `8-last-active.sql`.
+- [ ] Run these in Supabase SQL editor, in order, once: `5-wallet-transfers.sql`, `6-recovery-codes.sql`, `7-order-safety-and-disputes.sql`, `8-last-active.sql`, `10-activity-funnel.sql`.
 - [ ] Turn on daily backups (Supabase paid plan) or schedule an export. Do one test restore into a scratch project.
 
 ## Domain and email

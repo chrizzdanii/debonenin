@@ -10,6 +10,8 @@ New: forgot password by email, email confirmation and notices, in-app notificati
 
 **1d. Stuck-order safety net and transfer reports (once).** Run `supabase/7-order-safety-and-disputes.sql`. It adds the Stuck Orders and Transfer Reports admin pages.
 
+**1f. Sign-up Funnel and last page (once).** Run `supabase/10-activity-funnel.sql`. Admin then gets a Sign-up Funnel page and the Users page shows each customer's last page.
+
 **1e. Last active times (once).** Run `supabase/8-last-active.sql`. The Users page then shows when each customer last logged in and was last active.
 
 **2. Email (so reset links, receipts and notices can be sent).** Free option that needs no domain:
