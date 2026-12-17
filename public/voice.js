@@ -104,15 +104,15 @@ const VOICE = (() => {
       else { status.textContent = 'Sorry, I did not find that.'; say('Sorry, I did not find that. Please try another word, or pick from the menu.'); miss(t); const sug = rank(t.split(' ')[0] || t).slice(0, 3); const pop = targets().filter(x => ['deposit', 'data', 'nin', 'bvn', 'transactions', 'support'].includes(x.id)).slice(0, 4); show(sug.length ? sug : pop); }
     }
     function listen() {
-      if (!canListen) return; stopRec(); heard.textContent = ''; results.replaceChildren();
+      if (!canListen) return; stopRec(); heard.textContent = ''; results.replaceChildren(); status.textContent = 'Starting the microphone… tap Allow if asked.';
       try {
         rec = new Rec(); rec.lang = 'en-NG'; rec.interimResults = true; rec.maxAlternatives = 3; rec.continuous = false; let final = '', alts = [];
         rec.onstart = () => { listening = true; mic.classList.add('on'); status.textContent = 'I am listening… say what you want.'; };
         rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) { final = t; alts = [...e.results[i]].map(a => a.transcript); } } heard.textContent = '“' + t + '”'; };
         rec.onerror = e => { listening = false; mic.classList.remove('on'); status.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone, then tap the mic again. You can also type below.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'No internet for voice. You can type below.' : 'I could not hear you well. Tap the mic or type below.'; if (e.error === 'no-speech') say('I did not hear anything. Please try again.'); };
-        rec.onend = () => { listening = false; mic.classList.remove('on'); if (final) { const best = alts.map(a => ({ a, d: decide(a) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
+        rec.onend = () => { listening = false; mic.classList.remove('on'); if (!final && !/mic|allow|internet|hear/.test(status.textContent)) { status.textContent = 'I did not catch that. Tap the mic and try again, or type below.'; return; } if (final) { const best = alts.map(a => ({ a, d: decide(a) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
         rec.start();
-      } catch (e) { status.textContent = 'Voice is not working on this phone. Please type below.'; }
+      } catch (e) { status.textContent = 'Voice is not working on this phone. Please type below.'; mic.classList.remove('on'); }
     }
     mic.onclick = () => listening ? stopRec() : listen();
     const typed = () => decideNow(inp.value); inp.addEventListener('keydown', e => { if (e.key === 'Enter') typed(); });
@@ -120,7 +120,7 @@ const VOICE = (() => {
     box = modal('What are you looking for?', h('p', { class: 'mut', style: 'margin:0 0 12px;text-align:center' }, canListen ? 'Tap the mic and just say it, for example “buy data”, “fund my wallet” or “NIN verification”.' : 'Voice is not supported in this browser, but you can type what you want below.'),
       canListen ? h('div', { style: 'display:flex;justify-content:center;margin:6px 0' }, mic) : '', status, heard, h('div', { style: 'display:flex;gap:8px' }, inp, h('button', { type: 'button', class: 'btn', on: { click: typed } }, 'Find')), results, canListen && SS ? h('div', { style: 'margin-top:12px;text-align:center' }, speaker) : '');
     box.querySelector('.btn:last-child') && box.querySelectorAll('.mbox > div:last-child .btn').forEach(b => b.addEventListener('click', () => { stopRec(); try { SS && SS.cancel(); } catch (e) { /* ok */ } }));
-    if (canListen) { status.textContent = 'Hello, what would you like to do?'; setTimeout(() => { say('Hello. What would you like to do? Just tell me.'); }, 200); setTimeout(listen, 2600); } else inp.focus();
+    if (canListen) listen(); else { status.textContent = 'Voice does not work in this browser (for example inside WhatsApp or Facebook). Open the site in Chrome or Safari, or type below.'; inp.focus(); }
     if (opts.text) { inp.value = opts.text; decideNow(opts.text); }
   }
 
