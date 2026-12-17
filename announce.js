@@ -31,22 +31,22 @@ module.exports = function mountAnnounce({ app, E, q, all, run, adm, wrap, limit,
   const view = j => j && { subject: j.subject, total: j.total, sent: j.sent, failed: j.failed, left: j.todo.length };
   const read = b => ({ subject: String(b.subject || '').trim().slice(0, 150), message: String(b.message || '').replace(/\r/g, '').trim().slice(0, 5000), group: GROUPS.includes(b.group) ? b.group : '' });
 
-  app.post('/api/admin/announce/get', adm, wrap(async (req, res) => {
+  app.post('/api/admin/mailing/get', adm, wrap(async (req, res) => {
     const counts = {}; for (const g of GROUPS) counts[g] = (await people(g)).length;
     res.json({ ok: true, mailReady: mail.ready(), counts, job: view(await load()) });
   }));
-  app.post('/api/admin/announce/test', adm, limit('anntest', 20, 60 * 60e3), wrap(async (req, res) => {
+  app.post('/api/admin/mailing/test', adm, limit('anntest', 20, 60 * 60e3), wrap(async (req, res) => {
     const x = read(req.body || {}); if (!x.subject || !x.message) return res.json({ ok: false, msg: 'Type a subject and a message.' });
     const r = await deliver(req.user.email, '[TEST] ' + x.subject, x.message, req.body.link ? { url: site(req) + '/register', label: 'Register now' } : { url: site(req) + '/app.html', label: 'Open DEBONE' });
     res.json({ ok: r.ok, msg: r.ok ? 'Test sent to ' + req.user.email : 'Not sent: ' + (r.err || 'email service is not set up') });
   }));
-  app.post('/api/admin/announce/stop', adm, wrap(async (req, res) => {
+  app.post('/api/admin/mailing/stop', adm, wrap(async (req, res) => {
     const e = String((req.body || {}).email || '').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(e)) return res.json({ ok: false, msg: 'Enter a valid email.' });
     if (!(await stopped()).has(e)) await run('INSERT INTO agent_invite_optouts(email) VALUES(?)', e);
     res.json({ ok: true, msg: e + ' will not get more emails.' });
   }));
   /* action: new = save a new announcement (replaces the old one), send = send the next few */
-  app.post('/api/admin/announce/run', adm, limit('annrun', 900, 60 * 60e3), wrap(async (req, res) => {
+  app.post('/api/admin/mailing/run', adm, limit('annrun', 900, 60 * 60e3), wrap(async (req, res) => {
     if (!mail.ready()) return res.json({ ok: false, msg: 'No email service is set up yet.' });
     const lock = lockKey('announce'); if (!(await getLock(lock))) return res.json({ ok: false, msg: 'Still sending. Wait a moment.' });
     try {

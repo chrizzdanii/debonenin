@@ -135,5 +135,21 @@ const VOICE = (() => {
       h('button', { type: 'button', class: 'sq', 'aria-label': 'Hide this tip', style: 'width:32px;height:32px', on: { click: () => { try { localStorage.setItem('dv_voice_card', '0'); } catch (e) { /* ok */ } c.remove(); } } }, ic('x', 15)));
     return c;
   }
-  return { open, card, rank, decide, canListen };
+  /* speak the customer's words into any text box: used by the chat assistant. Tap again to stop. */
+  function dictate(o) {
+    if (!canListen) return null; let rec = null, final = '', alts = [], done = false;
+    const end = () => { if (done) return; done = true; o.onState && o.onState(false); };
+    try {
+      rec = new Rec(); rec.lang = 'en-NG'; rec.interimResults = true; rec.maxAlternatives = 3; rec.continuous = false;
+      rec.onstart = () => { o.onState && o.onState(true); };
+      rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) { final = t; alts = [...e.results[i]].map(a => a.transcript); } } o.onInterim && o.onInterim(t); };
+      rec.onerror = e => { end(); o.onError && o.onError(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone (tap the padlock next to the address), then try again.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'Voice needs internet. You can type your question instead.' : 'I could not hear you well. Try again or type.'); };
+      rec.onend = () => { end(); if (final) o.onFinal && o.onFinal(final, alts); };
+      rec.start();
+    } catch (e) { end(); o.onError && o.onError('Voice is not working here. Please type your question.'); return null; }
+    return { stop: () => { try { rec.stop(); } catch (e) { /* already stopped */ } } };
+  }
+  /* shared by the chat so it reads answers in the same woman's voice */
+  const style = u => { const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-NG'; const female = v && FEMALE.test(v.name) && !MALE.test(v.name); u.rate = 0.95; u.pitch = female ? 1.05 : 1.3; return u; };
+  return { open, card, rank, decide, canListen, dictate, style, isMuted: () => muted };
 })();

@@ -96,3 +96,17 @@ test('small talk and the guide search', () => {
   const top = E.searchSections(idxPub, 'wallet').slice(0, 4).map(x => x.id); assert.ok(top.includes('c-wallet'));
   assert.equal(E.searchSections(idxPub, 'zzzzqqq').length, 0);
 });
+
+test('twisted word order, spelling mistakes and pidgin filler still reach the right answer', () => {
+  const CASES = [['wallet my fund how i can', 'c-fund-bank'], ['abeg how i go take fund my walet', 'c-fund-bank'], ['hw do i chnge my pasword', 'c-profile'], ['pasword forgot i', 'c-account'], ['wetin be transfer pin', 'c-send'], ['sorry to disturb, i sent mony to rong person', 'c-send'],
+    ['how i can become agnet', 'a-apply'], ['whre is my slip', 's-words'], ['electrcity tokn how i buy', 'c-data'], ['recovry codes wetin', 'c-security'], ['can i buy airtim', 'c-data'], ['stay loged in how', 'c-account']];
+  const bad = []; for (const [q, sec] of CASES) { const r = E.ask(idxPub, q); if (r.kind !== 'answer' || r.src.id !== sec) bad.push(q + ' -> ' + r.kind + ' ' + (r.src && r.src.id)) }
+  assert.deepEqual(bad, [], bad.join('\n'));
+});
+test('questions that have nothing to do with the site are not answered with a wrong guess', () => {
+  for (const q of ['how to bake a cake', 'tell me a joke', 'who won the match', 'best jollof rice recipe', 'what is bitcoin price', 'who is the president of nigeria']) assert.equal(E.ask(idxPub, q).kind, 'low', q);
+});
+test('the assistant says what it read when it fixed a spelling, and marks uncertain answers', () => {
+  const f = E.fixes(idxPub, 'how do i fund my walet'); assert.ok(f.some(x => x[0] === 'walet' && x[1] === 'wallet'));
+  assert.equal(E.fixes(idxPub, 'how do i fund my wallet').length, 0);
+});

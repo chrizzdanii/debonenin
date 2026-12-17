@@ -425,3 +425,4 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 
 /* login: remember me + forgot password on one line */
 .lrow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-2px 0 8px;font-size:13.5px}.lrow a{color:var(--y);font-weight:700}.rem{display:inline-flex;align-items:center;gap:8px;color:var(--txt);cursor:pointer;min-height:32px}.rem input{width:18px;height:18px;accent-color:var(--y);margin:0}
+.chatform .chatmic{color:var(--y);background:#f1ecfb;width:44px;height:44px;border-radius:50%;opacity:1}.chatform .chatmic.on{background:var(--y);color:#fff;animation:vpulse 1.6s ease-out infinite}.chatform .chatmic svg{stroke:currentColor}

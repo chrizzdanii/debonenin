@@ -90,7 +90,12 @@ async function chatReply(q) {
   if (CHAT.lastQ && (/^(and|what about|how about|also|then|so|for|why|what of|is it|does it|can i)\b/i.test(q.trim()) || (DVChat.tokens(q).length <= 2 && r.kind !== 'answer'))) { // a short follow-up: read it together with the last question
     const r2 = DVChat.ask(idx, CHAT.lastQ + ' ' + q, { admin: adm }); if (r2.kind === 'answer' && (r.kind !== 'answer' || r2.conf > r.conf)) r = r2;
   }
-  if (r.kind === 'answer') { CHAT.lastQ = q; return { blocks: r.blocks, chips: r.related.map(x => x.q), src: r.src, wa: false } }
+  if (r.kind === 'answer') {
+    CHAT.lastQ = q; const pre = [];
+    const fx = DVChat.fixes ? DVChat.fixes(idx, q) : []; if (fx.length) pre.push({ t: 'p', text: 'I read ' + fx.map(x => '“' + x[0] + '” as “' + x[1] + '”').join(' and ') + '.' });
+    if (r.guess) pre.push({ t: 'p', text: 'I am not fully sure, but I think you are asking: “' + (r.said || (r.src && r.src.title) || 'this') + '”.' });
+    return { blocks: pre.concat(r.blocks), chips: r.related.map(x => x.q), src: r.src, wa: false }
+  }
   return { blocks: [{ t: 'p', text: 'I am not sure I understood that. I can only answer questions about DEBONE Digital Hub. Try asking in other words, or pick one of these:' }], chips: r.related.length ? r.related.map(x => x.q) : WELCOME_CHIPS(), src: null, wa: true, low: true };
 }
 
@@ -115,7 +120,13 @@ function chatBuild() {
   if (typeof TTS === 'undefined' || !TTS.ok) speak.classList.add('hide');
   const clear = h('button', { class: 'chatic', title: 'Clear chat', 'aria-label': 'Clear chat', on: { click: () => { CHAT.msgs = []; CHAT.lastQ = ''; chatSave(); chatStopSpeech(); chatPaint(true) } } }, ic('bin', 17));
   const close = h('button', { class: 'chatic', title: 'Close', 'aria-label': 'Close the assistant', on: { click: () => chatToggle(false) } }, ic('xx', 18));
-  const form = h('form', { class: 'chatform', on: { submit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { input.value = ''; chatAsk(v) } } } }, input, send);
+  const mic = h('button', { class: 'chatic chatmic', type: 'button', title: 'Ask with your voice', 'aria-label': 'Ask with your voice' }, ic('mic', 19));
+  if (typeof VOICE === 'undefined' || !VOICE.canListen) mic.classList.add('hide');
+  mic.onclick = () => {
+    if (CHATMIC) { CHATMIC.stop(); return; } chatStopSpeech(); input.value = '';
+    CHATMIC = VOICE.dictate({ onState: on => { mic.classList.toggle('on', on); input.placeholder = on ? 'Listening… speak now' : 'Ask anything about the site…'; if (!on) CHATMIC = null; }, onInterim: t => { input.value = t }, onFinal: t => { input.value = ''; chatAsk(t, true) }, onError: m => toast(m) });
+  };
+  const form = h('form', { class: 'chatform', on: { submit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { input.value = ''; chatAsk(v) } } } }, input, mic, send);
   const el = h('section', { class: 'chatp hide', role: 'dialog', 'aria-label': 'DEBONE assistant' },
     h('header', { class: 'chath' }, h('span', { class: 'chata' }, ic('spark', 18)), h('div', { style: 'flex:1;min-width:0' }, h('b', {}, 'DEBONE Assistant'), h('small', {}, 'Answers from the full guide · instant')), speak, clear, close),
     log, chips, form, h('div', { class: 'chatfoot' }, 'Automated helper, not a person. Never share your password or PIN.'));
@@ -129,10 +140,11 @@ function chatToggle(on) {
 }
 function chatOpen(q) { chatToggle(true); if (q) chatAsk(q) }
 function chatStopSpeech() { try { speechSynthesis.cancel() } catch {} }
+let CHATMIC = null;
 function chatSay(blocks) {
   if (typeof TTS === 'undefined' || !TTS.ok) return; chatStopSpeech();
   const text = blocks.map(b => b.t === 'prices' ? b.rows.map(r => r.label + ' ' + N(r.mine)).join('. ') : b.t === 'list' || b.t === 'steps' ? (b.items || []).join('. ') : b.text || '').join('. ');
-  chunkText(speechText(text)).forEach(piece => { const u = new SpeechSynthesisUtterance(piece); const v = ttsPick(); if (v) { u.voice = v; u.lang = v.lang } u.rate = TTS.rate || 1; speechSynthesis.speak(u) });
+  chunkText(speechText(text)).forEach(piece => { const u = new SpeechSynthesisUtterance(piece); const v = ttsPick(); if (v) { u.voice = v; u.lang = v.lang } if (typeof VOICE !== 'undefined' && VOICE.style) VOICE.style(u); else u.rate = TTS.rate || 1; speechSynthesis.speak(u) });
 }
 function chatRows(b) {
   const f = x => N(x), r = b.rows, mode = b.mode, head = mode === 'ind' ? ['Service', 'You pay'] : mode === 'agent' ? ['Service', 'You pay', 'Individual pays'] : ['Service', 'You pay', 'Agent', 'Individual'];
@@ -166,12 +178,12 @@ function chatPaint(greet) {
   const last = CHAT.msgs[CHAT.msgs.length - 1]; CHAT.chips.replaceChildren(...((last && last.chips) || []).slice(0, 4).map(c => h('button', { class: 'chatchip', on: { click: () => chatAsk(c) } }, c)));
   CHAT.log.scrollTop = CHAT.log.scrollHeight;
 }
-async function chatAsk(q) {
+async function chatAsk(q, byVoice) {
   q = String(q).slice(0, 300); if (CHAT.busy) return; CHAT.busy = true; chatToggle(true);
   CHAT.msgs.push({ r: 'u', t: q }); CHAT.chips.replaceChildren(); chatPaint(false);
   const dots = h('div', { class: 'cm b' }, h('span', { class: 'chata sm' }, ic('spark', 14)), h('div', { class: 'cb typing', 'aria-label': 'Typing' }, h('i'), h('i'), h('i'))); CHAT.log.append(dots); CHAT.log.scrollTop = CHAT.log.scrollHeight;
   let r; try { r = await chatReply(q) } catch (e) { r = { blocks: [{ t: 'p', text: 'Sorry, something went wrong on my side. Please try again, or open the Guide.' }], chips: WELCOME_CHIPS(), wa: true } }
   await new Promise(ok => setTimeout(ok, 280));
   CHAT.msgs.push({ r: 'b', blocks: r.blocks, chips: r.chips, src: r.src || null, wa: !!r.wa, go: r.go || null }); chatSave(); CHAT.busy = false; chatPaint(false);
-  if (CHAT.speak) chatSay(r.blocks);
+  if (CHAT.speak || byVoice) chatSay(r.blocks); // asked by voice: the answer is read back, like a conversation
 }

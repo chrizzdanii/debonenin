@@ -6,7 +6,7 @@ var DVChat = (function () {
   'use strict';
   const STOP = new Set(('a an the is are was were be been being am i me my mine we our you your yours it its of to in on at for with and or but if so do does did can could should would will shall may might have has had ' +
     'this that these those there here nigeria nigerian what whats wat wats wht hw take which who whom why how when where please pls plz abeg oga sir madam hello hi hey dear thanks thank just also as by from into out up not dont doesnt cant wont im ive id u ur ' +
-    'then than too very really na dey wetin go abi sef oh ok okay yes tell about like want need let know i\'m it\'s what\'s don\'t can\'t').split(' '));
+    'then than too very really na dey wetin go abi sef oh ok okay yes tell about like want need let know sorry disturb disturbing bother kindly morning afternoon evening goodday wan wanna wanted ooo oooo ooh abeggi biko pls please i\'m it\'s what\'s don\'t can\'t').split(' '));
 
   /* words that mean the same thing for our purposes. The first word of each row is the one we keep. */
   const GROUPS = [
@@ -57,6 +57,7 @@ var DVChat = (function () {
     ['send', 'sent'], ['reference', 'ref'], ['bank', 'banks']
   ];
   const PHRASES = [
+    [/\b(o{2,}|ooo+|sha|jare|abeg|biko|kindly)\b/g, ' '], [/\bgood (morning|afternoon|evening|day)\b/g, ' '], [/\bi (have|get|wan ask|want to ask|dey ask) (a |one )?question\b/g, ' '], [/\b(can|could|will|would) you (please )?(tell|show|explain|help)( me)?\b/g, ' '], [/\bsorry (to|for) (disturb|bother)\b/g, ' '],
     [/\blog[\s-]?in\b/g, ' signin '], [/\bsign[\s-]?in\b/g, ' signin '], [/\b(log|sign)[\s-]?out\b/g, ' signout '],
     [/\bsign[\s-]?up\b/g, ' register '], [/\btop[\s-]?up\b/g, ' fund '], [/\bmoney back\b/g, ' refund '], [/\bhow much\b/g, ' price '],
     [/\btwo[\s-]?step\b/g, ' twofa '], [/\b(send(ing)?|transfer(r?ing)?|pay(ing)?) (some )?(money|cash|naira|funds?)( to)?\b/g, ' send money transfer '], [/\bwallet[\s-]to[\s-]wallet\b/g, ' send money transfer '], [/\bopay\b/g, ' send money transfer '], [/\b2[\s-]?fa\b/g, ' twofa '], [/\bpay(ing|ed)? again\b/g, ' charge again '],
@@ -84,6 +85,7 @@ var DVChat = (function () {
     for (const [re, to] of PHRASES) t = t.replace(re, to);
     return t.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   }
+  const STOPLIST = [...STOP];
   const STOPN = new Set([...STOP].map(w => w.replace(/[’']/g, '')));
   function rawWords(s) { return norm(s).split(' ').filter(Boolean) }
   function tokens(s) { return rawWords(s).filter(w => !STOPN.has(w)).map(w => canon(stem(w))) }
@@ -140,6 +142,7 @@ var DVChat = (function () {
   }
 
   /* map each query word to a word the guide knows: exact, start-of-word, or a close spelling */
+  const skel = w => w.replace(/[aeiouy]/g, '').replace(/(.)\1+/g, '$1'); // "walet" and "wallet" both become "wlt": catches sound-alike spellings
   function resolve(idx, w) {
     if (idx.vocab[w]) return w;
     if (w.length >= 3 && !/^\d+$/.test(w)) {
@@ -152,11 +155,14 @@ var DVChat = (function () {
       for (const x of SYNKEYS) { const d = dist(w, x, max); if (d < bd) { best = canon(x); bd = d; bdf = 0 } }
       if (best && bd <= max) return best;
     }
+    if (w.length >= 3) { // sound-alike spelling with more than two slips: same consonants in the same order, similar length
+        const k = skel(w); if (k.length >= 3) { let b2 = null, bdf2 = -1; for (const x of idx.words) if (Math.abs(x.length - w.length) <= 2 && x[0] === w[0] && skel(x) === k && (idx.df[x] || 0) > bdf2) { b2 = x; bdf2 = idx.df[x] || 0 } if (b2) return b2; }
+      }
     return null;
   }
   function queryTokens(idx, q) {
     const out = [], unknown = [];
-    for (const w of tokens(q)) { const r = resolve(idx, w); if (r) out.push(r); else unknown.push(w) }
+    for (const raw of rawWords(q)) { if (STOPN.has(raw)) continue; const w = canon(stem(raw)), r = resolve(idx, w); if (r) out.push(r); else if (raw.length >= 4 && STOPLIST.some(x => x.length >= 4 && Math.abs(x.length - raw.length) <= 1 && dist(raw, x, 1) <= 1)) continue; /* a mistyped filler word such as "whre" or "pleas" */ else unknown.push(w) }
     return { toks: [...new Set(out)], all: out, unknown };
   }
   const K1 = 1.4, B = 0.72;
@@ -165,12 +171,12 @@ var DVChat = (function () {
     const qb = []; for (let i = 1; i < qt.all.length; i++) qb.push(qt.all[i - 1] + ' ' + qt.all[i]);
     let totalIdf = qt.toks.reduce((a, w) => a + idx.idf(w), 0) + qt.unknown.length * idx.idf('x_unknown_') * 0.55;
     for (const d of idx.docs) {
-      let sc = 0, hit = 0;
-      for (const w of qt.toks) { const tf = d.tf[w]; if (!tf) continue; const i = idx.idf(w); sc += i * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * d.len / idx.avg)); hit += i }
+      let sc = 0, hit = 0, n = 0;
+      for (const w of qt.toks) { const tf = d.tf[w]; if (!tf) continue; n++; const i = idx.idf(w); sc += i * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * d.len / idx.avg)); hit += i }
       if (!sc) continue;
       for (const b of qb) if (d.bi.has(b)) sc += 1.1;
       if (d.type === 'qa') sc *= 1.25;
-      res.push({ d, sc, cov: totalIdf ? hit / totalIdf : 0 });
+      res.push({ d, sc, n, cov: totalIdf ? hit / totalIdf : 0 });
     }
     return res.sort((a, b) => b.sc - a.sc);
   }
@@ -215,11 +221,12 @@ var DVChat = (function () {
     if (!rank.length) return { kind: 'low', blocks: [], related: [], conf: 0 };
     const top = rank[0], conf = top.sc, cov = top.cov;
     const ok = conf >= 2.0 && cov >= 0.55 || conf >= 12 && cov >= 0.4;
+    const guess = !ok && conf >= 0.7 && cov >= 0.28 && top.n >= 2; // not sure, but there is a real match: answer it and say so
     /* suggestions: other good questions or chapters, one per chapter */
     const seen = new Set([top.d.sec]), related = [];
     for (const r of rank.slice(1, 40)) { if (seen.has(r.d.sec) || r.sc < top.sc * 0.3) continue; seen.add(r.d.sec); related.push(r.d.type === 'qa' ? { label: r.d.q, q: r.d.q } : { label: r.d.secTitle, q: r.d.secTitle }); if (related.length >= 3) break }
     const src = top.d.sec ? { id: top.d.sec, title: top.d.secTitle } : null;
-    if (!ok) return { kind: 'low', blocks: [], related, conf, cov, src };
+    if (!ok && !guess) return { kind: 'low', blocks: [], related, conf, cov, src };
     const blocks = [];
     if (top.d.type === 'qa') {
       blocks.push({ t: 'p', text: top.d.text });
@@ -229,9 +236,12 @@ var DVChat = (function () {
       if (top.d.type === 'li' || items.length > 1) { if (top.d.hd) blocks.push({ t: 'p', text: '**' + top.d.hd + '**' }); blocks.push({ t: 'list', items: (items.length ? items : [top]).map(r => r.d.text) }); same.filter(r => r.d.type !== 'li' && r.d.type !== 'steps').slice(0, 1).forEach(r => blocks.push(show(r.d))); }
       else same.slice(0, top.d.type === 'steps' ? 2 : 3).forEach(r => blocks.push(show(r.d)));
     }
-    return { kind: 'answer', blocks, src, related, conf, cov, qa: top.d.type === 'qa', docId: top.d.i };
+    return { kind: 'answer', blocks, src, related, conf, cov, guess, qa: top.d.type === 'qa', docId: top.d.i, said: top.d.q || '' };
   }
 
-  return { build, ask, searchSections, hiWords, tokens, stem, norm, smalltalk, queryTokens, scoreDocs, resolve };
+    /* words that were mis-spelled and what they were read as, so the assistant can say "I read walet as wallet" */
+  function fixes(idx, q) { const out = []; for (const w of rawWords(q)) { if (STOPN.has(w) || w.length < 4 || /^\d+$/.test(w) || idx.vocab[canon(stem(w))] || idx.vocab[w]) continue; const r = resolve(idx, canon(stem(w))); if (r && r !== w && dist(w, r, 3) <= 3 && !out.some(x => x[0] === w)) out.push([w, r]) } return out.slice(0, 3) }
+
+  return { build, ask, fixes, searchSections, hiWords, tokens, stem, norm, smalltalk, queryTokens, scoreDocs, resolve };
 })();
 if (typeof module !== 'undefined') module.exports = DVChat;
