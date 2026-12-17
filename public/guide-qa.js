@@ -4,6 +4,9 @@
    **text** makes text bold. Keep answers short and in plain words. Live prices and balances are answered from the real site, not from this file. */
 var GUIDE_QA = [
 
+/* ---- finding things ---- */
+['How do I find a page by voice?', 'Tap the **mic** button at the top of the page, or the **Search with voice** button on your dashboard, then say what you want, for example “buy data”, “fund my wallet” or “NIN verification”. The page opens for you. You can also type it in the same box. Voice only opens pages; it never pays or sends money. If your browser has no voice, type what you want.', 's-welcome', 'voice speak microphone mic talk say search find locate where is lost cannot find struggling'],
+
 /* ---- about the site ---- */
 ['What is DEBONE Digital Hub?', 'DEBONE Digital Hub is a website where you can check official records quickly: NIN, BVN, CAC (company), TIN (tax), voter’s card, driver’s licence, passport, vehicle, bank account and electricity meter. You put money in your wallet, pick a service, type the details and get the result (and a PDF slip) in seconds.', 's-welcome', 'about site website what do you do services offered purpose'],
 ['Who can use the site?', 'Anyone. Everyone can use every service. Normal customers pay the individual price. Verified agents pay a lower agent price. The owner (admin) pays the provider price.', 's-welcome', 'who users types of people individual agent admin'],

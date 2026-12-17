@@ -36,6 +36,20 @@ module.exports = function install({ app, auth, adm, wrap, limit, q, all, run, au
     res.json({ ok: true });
   }));
 
+  /* phrases the voice / smart finder could not match: stored without any name, numbers removed, so the owner can teach the finder */
+  let missOK = false, missAt = 0;
+  const missReady = async () => { if (Date.now() - missAt < 60e3) return missOK; missAt = Date.now(); try { await q('SELECT 1 x FROM voice_misses LIMIT 1'); missOK = true; } catch { missOK = false; } return missOK; };
+  app.post('/api/voice/miss', auth, limit('vmiss', 30, 60e3), wrap(async (req, res) => {
+    const t = String((req.body && req.body.phrase) || '').toLowerCase().replace(/[^a-z0-9\s'-]/g, ' ').replace(/\d{3,}/g, '#').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (t.length >= 3 && !req.user.admin && await missReady()) await run('INSERT INTO voice_misses(phrase) VALUES(?)', t);
+    res.json({ ok: true });
+  }));
+  app.post('/api/admin/voice/misses', adm, wrap(async (req, res) => {
+    if (!(await missReady())) return res.json({ ok: true, on: false, rows: [] });
+    const rows = await all("SELECT phrase, COUNT(*) n, MAX(at) last FROM voice_misses WHERE at > now() - interval '30 day' GROUP BY phrase ORDER BY n DESC, last DESC LIMIT 40");
+    res.json({ ok: true, on: true, rows: rows.map(r => ({ phrase: r.phrase, n: Number(r.n), last: r.last })) });
+  }));
+
   // "funded" means real money came in (card, bank transfer or admin top-up), not a referral bonus or a received transfer
   const FUNDED = "EXISTS (SELECT 1 FROM tx t WHERE t.uid=u.id AND t.amt>0 AND t.status='credited' AND t.svc LIKE 'Wallet funding%')";
   const STARTED = "(EXISTS (SELECT 1 FROM pay p WHERE p.uid=u.id) OR EXISTS (SELECT 1 FROM transfers r WHERE r.uid=u.id))";
@@ -75,5 +89,5 @@ module.exports = function install({ app, auth, adm, wrap, limit, q, all, run, au
     res.json({ ok: true, user: u, visits });
   }));
 
-  return { ready, clean, cleanup: () => run("DELETE FROM page_visits WHERE at < now() - interval '60 day'") };
+  return { ready, clean, cleanup: async () => { await run("DELETE FROM page_visits WHERE at < now() - interval '60 day'").catch(() => {}); await run("DELETE FROM voice_misses WHERE at < now() - interval '90 day'").catch(() => {}); } };
 };

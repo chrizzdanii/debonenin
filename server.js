@@ -90,6 +90,7 @@ const cfgAll = async () => Object.fromEntries((await all("SELECT k,v FROM settin
 const ADMIN = (E.ADMIN_EMAIL || '').trim().toLowerCase();
 const isAdmin = e => !!ADMIN && String(e).toLowerCase() === ADMIN;
 const PASS_FEE = E.PASS_PAYSTACK_FEE !== '0';
+const bankLive = c => c.bank_on !== '0'; // bank transfer is on unless the admin switches it off (Admin > Bank Transfers)
 const paystackLive = c => !!E.PAYSTACK_SECRET && (c.paystack_on != null ? c.paystack_on === '1' : E.PAYSTACK_ENABLED === '1'); // off unless you switch it on in Admin
 const grossFor = a => { if (!PASS_FEE) return a; let g = Math.ceil(a / 0.985); if (g >= 2500) g = Math.ceil((a + 100) / 0.985); if (g - a > 2000) g = a + 2000; return g; };
 const COST = {nin_premium: 100, nin_standard: 100, nin_regular: 100, nin_vnin: 100, nin_basic: 100, phone_premium: 100, phone_standard: 100, phone_regular: 100, nin_demo: 120, bvn_premium: 80, bvn_standard: 80, bvn_retrieval: 550, ipe: 500, validation: 500, personalization: 140, tin: 270, tin_by_nin: 270, tin_by_phone: 270, tin_by_cac: 270, tcc: 270, business_tax: 270, cac_basic: 230, cac_advance: 360, cac_premium: 1350, scuml: 180, voters_card: 720, drivers_license: 230, passport: 270, plate_number: 180, plate_advance: 230, vin_chassis: 230, bank_account: 90, bank_account_match: 140, bvn_bank_verify: 90, meter_address: 360};  // provider (API) prices in naira
@@ -479,7 +480,9 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
     }
   }
   await regen(req); req.session.uid = u.id; await touch(u.id, true);
-  if (isAdmin(u.email)) req.session.cookie.maxAge = 12 * 36e5; // admin sessions end after 12 hours
+  if (req.body.remember === false) req.session.cookie.maxAge = null; // "Remember me" unticked: the cookie ends when the browser closes (the server also drops it after a day)
+  else if (isAdmin(u.email)) req.session.cookie.maxAge = 12 * 36e5; // admin sessions end after 12 hours
+  if (req.body.remember === false && isAdmin(u.email)) req.session.cookie.maxAge = null;
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => req.session.destroy(() => res.clearCookie('dv.sid').json({ ok: true })));
@@ -490,7 +493,7 @@ app.post('/api/me', auth, wrap(async (req, res) => {
     q("SELECT COALESCE(SUM(CASE WHEN status='credited' THEN amt END),0) funded, -COALESCE(SUM(CASE WHEN status!='credited' THEN amt END),0) spent FROM tx WHERE uid=?", req.user.id),
     q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll(), req.user.staff || req.user.admin ? staffPrices() : {}]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
-  res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, needsFunding: !req.user.admin && !req.user.staff && !(await q("SELECT 1 x FROM tx WHERE uid=? AND amt>0 AND status='credited' AND svc LIKE 'Wallet funding%' LIMIT 1", req.user.id)), pending: pend.n,
+  res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankOn: bankLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, needsFunding: !req.user.admin && !req.user.staff && !(await q("SELECT 1 x FROM tx WHERE uid=? AND amt>0 AND status='credited' AND svc LIKE 'Wallet funding%' LIMIT 1", req.user.id)), pending: pend.n,
     services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost, sellStaff: staffSet(SP, sv.key), staffPrice: staffOf(P[sv.key], staffSet(SP, sv.key)) } : {}) })) });
 }));
@@ -745,11 +748,17 @@ async function settle(ref) {
   if (v.data.status !== 'success') return ['failed', 'abandoned', 'reversed'].includes(v.data.status) ? 'failed' : 'pending';
   const due = (p.charged || p.amt) * 100;
   if (v.data.amount !== due || v.data.currency !== 'NGN') { await run("UPDATE pay SET status='review' WHERE ref=? AND status='pending'", ref); await audit('system', 'paystack_mismatch', ref + ': paid ' + v.data.amount / 100 + ', expected ' + due / 100); await alertAdmin('pay', 'Paystack payment needs checking: ' + ref, { title: 'Paystack payment needs your review', intro: 'A card payment was made, but the amount did not match. The wallet was NOT credited.', lines: ['Reference: ' + ref, 'Paid: ' + N0(v.data.amount / 100) + ' · Expected: ' + N0(due / 100)], hash: '/a/payments' }); return 'failed'; }
-  await tx(async X => { if ((await X.run("UPDATE pay SET status='paid' WHERE ref=? AND status='pending'", ref)).changes) { await refund(p.uid, p.amt, X); await log(p.uid, 'Wallet funding (Paystack)', p.amt, 'credited', X); } }); // credited exactly once
+  let fresh = false;
+  await tx(async X => { if ((await X.run("UPDATE pay SET status='paid' WHERE ref=? AND status='pending'", ref)).changes) { await refund(p.uid, p.amt, X); await log(p.uid, 'Wallet funding (Paystack)', p.amt, 'credited', X); fresh = true; } }); // credited exactly once
+  if (fresh) { // the owner hears about every successful payment at once (only the call that really credited sends it, so no double emails)
+    try { const u = (await q('SELECT name,email FROM users WHERE id=?', p.uid)) || {}; const fee = (p.charged || p.amt) - p.amt;
+      await alertAdmin('pay', 'Payment received: ' + N0(p.amt) + ' from ' + (u.name || u.email || 'a customer'), { title: 'Payment received', intro: (u.name || u.email || 'A customer') + ' funded their wallet with ' + N0(p.amt) + '. It has already been credited.', lines: ['Customer: ' + (u.name || '-') + ' (' + (u.email || '-') + ')', 'Wallet credited: ' + N0(p.amt), fee > 0 ? 'Customer paid: ' + N0(p.charged) + ' (includes ' + N0(fee) + ' fee)' : '', 'Reference: ' + ref], hash: '/a/payments' }); } catch (e) { console.error('pay alert', e.message); }
+  }
   return 'paid';
 }
 app.post('/api/pay/init', auth, limit('pay', 10, 10 * 60e3), wrap(async (req, res) => {
-  if (!paystackLive(await cfgAll())) return res.json({ ok: false, msg: 'Paystack is temporarily unavailable. Please fund your wallet by bank transfer instead.' });
+  const cfg = await cfgAll();
+  if (!paystackLive(cfg)) return res.json({ ok: false, msg: bankLive(cfg) ? 'Paystack is temporarily unavailable. Please fund your wallet by bank transfer instead.' : 'Funding is temporarily unavailable. Please try again later.' });
   const amt = Number(req.body.amount);
   if (!Number.isInteger(amt) || amt < 100 || amt > 500000) return res.json({ ok: false, msg: 'Enter a whole amount from ₦100 to ₦500,000.' });
   const ref = 'DV' + Date.now() + crypto.randomBytes(3).toString('hex'), total = grossFor(amt);
@@ -832,7 +841,8 @@ async function transferWaiting(req, t, how) { // a customer paid by bank transfe
 const myTransfer = req => q('SELECT * FROM transfers WHERE ref=? AND uid=?', String(req.body.ref || ''), req.user.id);
 const T_COLS = 'id,ref,uid,amt,credited,status,reason,proof_name,proof_mime,at,upd';
 app.post('/api/transfer/create', auth, limit('tcreate', 10, 10 * 60e3), wrap(async (req, res) => {
-  const banks = bankAccounts(await cfgAll());
+  const cfg = await cfgAll(), banks = bankAccounts(cfg);
+  if (!bankLive(cfg)) return res.json({ ok: false, msg: 'This way of paying is not available right now. Please use the payment button on the Fund Wallet page.' });
   if (!banks.length) return res.json({ ok: false, msg: 'Bank transfer is not set up yet. Please contact support.' });
   const amt = Number(req.body.amount);
   if (!Number.isInteger(amt) || amt < 100 || amt > 500000) return res.json({ ok: false, msg: 'Enter a whole amount from ₦100 to ₦500,000.' });
@@ -910,7 +920,7 @@ app.post('/api/admin/transfer/reject', adm, wrap(async (req, res) => {
   await tellUser(t.uid, 'wallet', 'Payment proof not accepted', 'Your transfer ' + t.ref + ' was not accepted: ' + reason, '#/deposit', 'Your payment proof was not accepted', { title: 'We could not confirm your payment', intro: 'Your bank transfer ' + esc(t.ref) + ' for ' + esc(N0(t.amt)) + ' was not accepted.', lines: ['Reason: ' + esc(reason), 'Please open Fund Wallet and upload a clear receipt again, or contact support.'], button: { label: 'Fund Wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/deposit' } });
   res.json({ ok: true, msg: 'Rejected. The customer can upload a new receipt.' });
 }));
-app.post('/api/admin/bank', adm, wrap(async (req, res) => { const c = await cfgAll(); res.json({ ok: true, accounts: [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })), paystackOn: paystackLive(c), paystackKey: !!E.PAYSTACK_SECRET }); }));
+app.post('/api/admin/bank', adm, wrap(async (req, res) => { const c = await cfgAll(); res.json({ ok: true, accounts: [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })), paystackOn: paystackLive(c), bankOn: bankLive(c), paystackKey: !!E.PAYSTACK_SECRET }); }));
 app.post('/api/admin/bank/save', adm, wrap(async (req, res) => {
   const list = Array.isArray(req.body.accounts) ? req.body.accounts.slice(0, 2) : [];
   for (const [i, a] of list.entries()) {
@@ -921,8 +931,14 @@ app.post('/api/admin/bank/save', adm, wrap(async (req, res) => {
   }
   await audit(req.user.email, 'bank_accounts_changed', list.map(a => (a.bank || '-') + ' ' + String(a.number || '').slice(-4)).join(' | ')); res.json({ ok: true, msg: 'Bank details saved.' });
 }));
+app.post('/api/admin/banktransfer', adm, wrap(async (req, res) => {
+  const on = !!req.body.on, c = await cfgAll();
+  if (!on && !paystackLive(c)) return res.json({ ok: false, msg: 'Turn Paystack on first. If both are off, customers would have no way to add money.' });
+  await setSet('bank_on', on ? '1' : '0'); await audit(req.user.email, 'bank_transfer_switch', on ? 'on' : 'off');
+  res.json({ ok: true, on, msg: on ? 'Bank transfer is back on for customers.' : 'Bank transfer is off. Customers now pick an amount and pay online; Paystack is not named to them.' });
+}));
 app.post('/api/admin/paystack', adm, wrap(async (req, res) => {
-  const on = !!req.body.on; if (on && !E.PAYSTACK_SECRET) return res.json({ ok: false, msg: 'Add PAYSTACK_SECRET to your environment variables first.' });
+  const on = !!req.body.on; if (!on && !bankLive(await cfgAll())) return res.json({ ok: false, msg: 'Turn bank transfer on first. If both are off, customers would have no way to add money.' }); if (on && !E.PAYSTACK_SECRET) return res.json({ ok: false, msg: 'Add PAYSTACK_SECRET to your environment variables first.' });
   await setSet('paystack_on', on ? '1' : '0'); await audit(req.user.email, 'paystack_switch', on ? 'on' : 'off'); res.json({ ok: true, on, msg: on ? 'Paystack is now available to customers.' : 'Paystack now shows "temporarily unavailable".' });
 }));
 app.post('/api/admin/results', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT id,at,email,label,hint,outcome,price,pdf IS NOT NULL AS has_pdf FROM results ORDER BY id DESC LIMIT 300') })));

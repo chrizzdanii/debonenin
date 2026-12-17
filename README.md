@@ -108,7 +108,7 @@ Tests: `tests/vtu.test.js` (needs `TEST_DATABASE_URL`, like the others).
 - **Transfer PIN:** `user_pin` (bcrypt hash). When a PIN is set it replaces the password to confirm a send; the authenticator code is still needed when two-step login is on. 5 wrong tries lock sending for 15 minutes.
 - **Admin controls:** Reverse a transfer (once, only while the receiver still holds the money, written to the audit log), Block sending per user (`p2p_blocked`), Reset 2-step for a user who lost their phone.
 - **Recovery codes** (`supabase/6-recovery-codes.sql`): 8 one-time codes at two-step setup, stored hashed, accepted at sign-in and when turning two-step off, regenerated from Security & Account.
-- **SQL to run once in Supabase:** `supabase/5-wallet-transfers.sql`, `supabase/6-recovery-codes.sql`, `supabase/7-order-safety-and-disputes.sql` `supabase/8-last-active.sql` and `supabase/10-activity-funnel.sql`. All are safe to run again. Until they are run, the site works and these features show a friendly "being set up" message.
+- **SQL to run once in Supabase:** `supabase/5-wallet-transfers.sql`, `supabase/6-recovery-codes.sql`, `supabase/7-order-safety-and-disputes.sql` `supabase/8-last-active.sql` and `supabase/10-activity-funnel.sql` and `supabase/11-voice-misses.sql`. All are safe to run again. Until they are run, the site works and these features show a friendly "being set up" message.
 - **Help content updated:** user guide chapters (Send Money, Security & Account, Data & Bills), admin chapters (Users, User Transfers), assistant answers, tour steps, landing page, FAQ and Terms & Privacy. `tests/chat.test.js` checks the new questions.
 
 ## Anti-abuse notes
@@ -135,6 +135,8 @@ Also emailed now: suspended / reactivated account, two-step login turned off, re
 - **Transfer Reports**: senders report a transfer, receivers answer, admin reverses or keeps (with a reason). Receipts can be printed or saved as PDF.
 - **Sales Report**, **Audit Log** and **CSV exports** (transactions, users, user transfers, audit). Exports neutralise spreadsheet formulas and never include password hashes.
 - **Sign-up Funnel and last page** (`supabase/10-activity-funnel.sql`, `funnel.js`, `public/funnel.js`): admin page showing how many new customers confirm email, open Fund Wallet, start a payment, fund and order, where non-funders stopped, and a per-customer list of pages opened (kept 60 days, admins not tracked). Customers with no funding see an "Add money to get started" card on the dashboard.
+- **Bank transfer switch** (`/api/admin/banktransfer`, Admin > Bank Transfers): when off, Fund Wallet shows amount + "Continue to pay" only and never names Paystack in the app. Both methods cannot be off together. Admin gets an email on every successful Paystack payment (`settle()` in server.js).
+- **Voice and smart finder** (`public/voice.js`, `supabase/11-voice-misses.sql`): mic button in the top bar and a "Struggling to find something?" card on the dashboard. The customer says or types what they want (any word order, spelling slips allowed) and the matching page opens. It only navigates, replies in the best woman's voice the device has, and works typed-only where voice is unsupported. Phrases that matched nothing are listed (no names) on the Sign-up Funnel page. Add everyday words per page in the `WORDS` list at the top of `voice.js`.
 - **Last active** (`supabase/8-last-active.sql`): last login and last activity per customer, written at most once every 5 minutes per person.
 - **Sign-up email alert** to the admin, switchable under Settings.
 

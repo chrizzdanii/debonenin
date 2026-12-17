@@ -46,6 +46,9 @@ const FUNNEL = (() => {
         h('td', {}, p.started ? h('span', { class: 'badge y' }, 'Started, not paid') : h('span', { class: 'mut' }, 'Never started')))));
       body.append(h('div', { class: 'cd pad', style: 'margin-top:14px;overflow:auto' }, h('h3', { style: 'margin:0 0 4px' }, 'Customers who have not funded (' + r.people.length + (r.people.length === 100 ? '+, newest 100' : '') + ')'), h('p', { class: 'mut', style: 'margin:0 0 10px;font-size:13px' }, 'Reach out to the ones who started a payment but did not finish: they wanted to pay and something stopped them.'), r.people.length ? t : h('p', { class: 'mut' }, 'Everyone in this period has funded. 🎉')));
     }
+    const vm = h('div', {}); m.append(vm);
+    api('admin/voice/misses').then(r => { if (!r || !r.ok) return; const c = h('div', { class: 'cd pad', style: 'margin-top:14px;overflow:auto' }, h('h3', { style: 'margin:0 0 4px' }, 'Searches that found nothing'), h('p', { class: 'mut', style: 'margin:0 0 10px;font-size:13px' }, 'Words customers said or typed in the finder (last 30 days, no names). Tell me the common ones and I will teach the finder.'));
+      if (!r.on) c.append(emptyBox('lock', 'One database update is needed', 'Run supabase/11-voice-misses.sql in Supabase once, then reload.')); else if (!r.rows.length) c.append(h('p', { class: 'mut' }, 'Nothing yet. Good: the finder understood everyone.')); else { const t = h('table', { class: 'tbl' }, h('tr', {}, ['What they said', 'Times', 'Last'].map(x => h('th', {}, x)))); r.rows.forEach(x => t.append(h('tr', {}, h('td', {}, x.phrase), h('td', {}, h('b', {}, x.n)), h('td', { class: 'mut' }, fmt(x.last))))); c.append(t); } vm.append(c); });
     sel.onchange = () => { days = Number(sel.value); load(); }; load();
   }
   return { page, track, say, journey };
