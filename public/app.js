@@ -168,7 +168,7 @@ async function authView(){
     h('div',{class:'l'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'Digital Hub'))),
       h('div',{},h('span',{class:'pill'},ic('shield',14),'Secure Access Portal')),
       h('h1',{},'Fast and secure agency services and verifications'),
-      fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
+      fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds, plus NIN modification.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
       h('small',{class:'mut'},'© '+new Date().getFullYear()+' DEBONE PHOTOS. All rights reserved.')),
     h('div',{class:'r'},h('div',{class:'acard'},PRO.noticeBar(pub),title,sub,agNote,stepper,s1W,s2W,fgt,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
@@ -245,8 +245,9 @@ function render(){
   if(!ME)return;const v=curView(),m=$('#main');m.replaceChildren();$('#app').classList.remove('open');window.scrollTo(0,0);
   document.querySelectorAll('.it[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v||(v==='more'&&0)));
   const p=PAGES.find(x=>x.id===v);
+  PREFS.mountMic();
   FUNNEL.track(v.startsWith('transfer/')?'transfer':v.startsWith('support/')?'support':v);
-  setTimeout(()=>{const t=document.querySelector('#main h1');document.title=(t&&t.textContent.trim()?t.textContent.trim()+' – ':'')+'DEBONE Digital Hub'},350);
+  setTimeout(()=>{const t=document.querySelector('#main h1');document.title=(CF.unread?'('+CF.unread+') ':'')+(t&&t.textContent.trim()?t.textContent.trim()+' – ':'')+'DEBONE Digital Hub'},350);
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
@@ -500,7 +501,7 @@ function profile(m){
   m.append(crumb(['Dashboard'],['Profile Settings']),titleRow('user','Profile Settings'));
   const name=h('input',{value:ME.name||'',autocomplete:'name'}),cur=h('input',{type:'password',autocomplete:'current-password',placeholder:'Only needed to change your password'}),pass=h('input',{type:'password',placeholder:'At least 8 characters',autocomplete:'new-password'}),msg=h('div',{class:'msg',role:'alert'}),b=h('button',{class:'btn'},'Save changes');
   b.onclick=async()=>{const x=await api('profile',{name:name.value,current:cur.value,pass:pass.value});msg.className='msg'+(x.ok?' good':'');msg.textContent=x.msg;if(x.ok){ME.name=name.value;cur.value='';pass.value=''}};
-  m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass),msg,b));
+  m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass),msg,b),PREFS.card());
 }
 /* ===== admin ===== */
 async function aOverview(m){

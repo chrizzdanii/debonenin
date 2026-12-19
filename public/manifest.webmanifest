@@ -1,7 +1,7 @@
 {
  "name": "DEBONE Digital Hub",
  "short_name": "DEBONE",
- "description": "NIN, BVN, CAC and ID verification in Nigeria",
+ "description": "NIN and BVN verification, NIN modification, CAC and ID checks in Nigeria",
  "start_url": "/app",
  "scope": "/",
  "display": "standalone",

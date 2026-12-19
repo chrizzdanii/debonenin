@@ -23,7 +23,7 @@ window.MAN = (() => {
     return new Promise(res => {
       const list = h('ol', { class: 'cons' }, c.items.map(([t, x]) => h('li', {}, h('b', {}, t + '. '), x)));
       const p = popup(c.title, h('div', {}, h('p', { class: 'mut', style: 'margin:0 0 12px' }, c.intro), list), [], { wide: true, scroll: true, sticky: true });
-      const no = btn('Not agreed', 'out', () => { p.close(); res(false); }), yes = btn('I agree', '', async () => { yes.disabled = true; const x = await api('manual/consent', { ver: c.ver }); if (!x.ok) { yes.disabled = false; toast(x.msg || 'Could not save. Try again.'); return; } if (CAT) CAT.accepted = true; p.close(); res(true); });
+      const no = btn('Not agreed', 'out', () => { p.close(); toast('You need to agree to use this service. Taking you back to the dashboard.'); location.hash = '#/dashboard'; res(false); }), yes = btn('I agree', '', async () => { yes.disabled = true; const x = await api('manual/consent', { ver: c.ver }); if (!x.ok) { yes.disabled = false; toast(x.msg || 'Could not save. Try again.'); return; } if (CAT) CAT.accepted = true; p.close(); res(true); });
       p.box.querySelector('.mbox > div:last-child').append(yes, no); yes.focus();
     });
   }
@@ -77,7 +77,7 @@ window.MAN = (() => {
       for (const d of v.fields) { if (d.head) continue; const el = inputs[d.k]; if (d.type === 'file') { file = el.files[0] || null; if (!file) { msg.textContent = 'Upload the picture of the NPC certificate.'; el.focus(); return; } if (file.size > 5 * 1024 * 1024) { msg.textContent = 'The certificate file is larger than 5 MB.'; return; } continue; }
         f[d.k] = el.value; if (d.req && !String(f[d.k]).trim()) { msg.textContent = d.label.replace(/ \((optional|compulsory)\)$/, '') + ' is required.'; el.focus(); return; } }
       if (!pin.value) { msg.textContent = r.pin ? 'Enter your 4-digit transaction PIN.' : 'Enter your account password.'; pin.focus(); return; }
-      if (!(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) { msg.textContent = 'You must agree to the consent agreement to submit this request.'; return; } }
+      if (!(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) return; /* Not agreed: consent() already took them back to the dashboard */ }
       go.disabled = true; go.lastChild.textContent = 'Submitting…';
       const body = { variant: v.key, f, opId: opId.v, ...(r.pin ? { pin: pin.value } : { pass: pin.value }), ...(code ? { code: code.value } : {}) };
       try { if (file) body.file = await fileData(file); } catch { go.disabled = false; go.lastChild.textContent = 'Submit request'; msg.textContent = 'Could not read that file. Choose it again.'; return; }

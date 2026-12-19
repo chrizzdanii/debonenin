@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>https://deboneverify.vercel.app/</loc><lastmod>2026-12-03</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/nin-verification</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/nin-slip</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/bvn-verification</loc><lastmod>2026-12-03</lastmod></url>
@@ -9,15 +9,21 @@
 <url><loc>https://deboneverify.vercel.app/nin-personalisation</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/cac-tin-verification</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/vehicle-and-id-verification</loc><lastmod>2026-12-03</lastmod></url>
-<url><loc>https://deboneverify.vercel.app/guides</loc><lastmod>2026-12-03</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/guides</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/how-to-verify-nin-with-phone-number</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/nin-slip-types-explained</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/what-is-ipe-clearance</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/how-to-check-bvn</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/send-money</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/data-and-bills</loc><lastmod>2026-12-12</lastmod></url>
-<url><loc>https://deboneverify.vercel.app/terms</loc><lastmod>2026-12-15</lastmod></url>
-<url><loc>https://deboneverify.vercel.app/privacy</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/terms</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/privacy</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://deboneverify.vercel.app/contact</loc><lastmod>2026-12-15</lastmod></url>
-<url><loc>https://deboneverify.vercel.app/about</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/about</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/nin-modification</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/nin-attestation</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/nin-date-of-birth-correction</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/nin-delinking-and-self-service-modification</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/ipe-modification-clearance</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://deboneverify.vercel.app/how-to-change-details-on-nin</loc><lastmod>2026-12-19</lastmod></url>
 </urlset>

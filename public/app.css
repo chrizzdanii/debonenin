@@ -442,3 +442,12 @@ input[type=number]:not(.ig input):focus{outline:2px solid var(--y);outline-offse
 .mscroll{max-height:58vh;overflow:auto;padding-right:4px}.cons{margin:0;padding-left:20px;font-size:13.5px;line-height:1.55}.cons li{margin-bottom:10px}
 .jrow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}.jrow span{flex:0 0 42%}.jrow b{flex:1;word-break:break-word}.cpy{background:var(--card2);border:0;border-radius:8px;padding:6px 8px;color:var(--mut)}
 @media (max-width:600px){.fgrid{grid-template-columns:1fr}.jrow span{flex-basis:38%}}
+
+/* floating voice button, alerts settings (prefs.js) */
+.vfab{position:fixed;z-index:54;width:54px;height:54px;border-radius:50%;border:0;background:var(--y);color:#fff;display:grid;place-items:center;cursor:grab;box-shadow:0 8px 22px rgba(0,0,0,.28);touch-action:none;user-select:none;-webkit-user-select:none;transition:transform .15s,box-shadow .15s}
+.vfab:hover{transform:scale(1.06)}.vfab.drag{cursor:grabbing;transform:scale(1.12);box-shadow:0 12px 30px rgba(0,0,0,.35);transition:none}.vfab:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 5px var(--y)}
+.vfab .ic{border:0;height:auto;padding:0;color:#fff}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}.prow.col{display:block;cursor:default}
+.prow b{display:block;font-size:14px}.prow small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}.prow input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--y)}
+.prow input[type=range]{flex:1;min-width:110px;accent-color:var(--y)}
+@media print{.vfab{display:none}}

@@ -107,6 +107,30 @@
     {
       "source": "/how-to-check-bvn",
       "destination": "/how-to-check-bvn.html"
+    },
+    {
+      "source": "/nin-modification",
+      "destination": "/nin-modification.html"
+    },
+    {
+      "source": "/nin-attestation",
+      "destination": "/nin-attestation.html"
+    },
+    {
+      "source": "/nin-date-of-birth-correction",
+      "destination": "/nin-date-of-birth-correction.html"
+    },
+    {
+      "source": "/nin-delinking-and-self-service-modification",
+      "destination": "/nin-delinking-and-self-service-modification.html"
+    },
+    {
+      "source": "/ipe-modification-clearance",
+      "destination": "/ipe-modification-clearance.html"
+    },
+    {
+      "source": "/how-to-change-details-on-nin",
+      "destination": "/how-to-change-details-on-nin.html"
     }
   ],
   "headers": [
@@ -150,8 +174,14 @@
     {
       "source": "/(.*)\\.(js|css)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
       ]
     },
     {

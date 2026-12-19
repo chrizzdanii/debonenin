@@ -42,7 +42,10 @@ function bell(){
         it.onclick=async()=>{panel.classList.add('hide');if(!n.seen){n.seen=1;const x=await api('notifs/read',{id:n.id});paint(x.unread||0)}notifPopup(n)};return it})):h('div',{class:'nempty'},'Nothing yet. Receipts, refunds and replies will show up here.'))};
   btn.onclick=e=>{e.stopPropagation();panel.classList.toggle('hide');if(!panel.classList.contains('hide'))load()};
   window.addEventListener('click',e=>{if(!e.target.closest('.nwrap'))panel.classList.add('hide')});
-  clearInterval(bellTimer);bellTimer=setInterval(async()=>{if(!ME||document.hidden)return;const r=await api('notifs');if(r.rows)paint(r.unread)},60000);
+    const check=async()=>{if(!ME)return;const r=await api('notifs');if(!r.rows)return;const was=CF.unread||0;paint(r.unread);document.title=(r.unread?'('+r.unread+') ':'')+document.title.replace(/^\(\d+\) /,'');
+    if(r.unread>was){PREFS.ping();const n=r.rows.find(x=>!x.seen);if(n)toast('New notification: '+n.title)}};
+  clearInterval(bellTimer);bellTimer=setInterval(check,45000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
   return box}
 
 /* ---------- printing and receipts ---------- */
