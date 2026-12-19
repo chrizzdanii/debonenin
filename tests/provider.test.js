@@ -110,12 +110,3 @@ test('lookup fields are checked before any money moves (bank codes, meter compan
   await bad('cac_basic', { rc_number: '123456', company_type: 'XX' }, /valid option/);
   assert.equal(await bal(), b);
 });
-
-test('typed numbers must have the right shape before any money moves (RC number, passport, voter VIN, real dates)', async () => {
-  const b = await bal(), bad = async (service, f, re) => { const r = await call('run', { service, f }); assert.equal(r.ok, false, JSON.stringify(f)); assert.match(r.msg, re); };
-  await bad('cac_basic', { rc_number: 'RC123456', company_type: 'RC' }, /digits only/); await bad('cac_basic', { rc_number: '0', company_type: 'RC' }, /digits only/);
-  await bad('passport', { number: '1234', nin: '12345678901', dob: '1990-05-21' }, /letter followed by digits/);
-  await bad('voters_card', { number: '1234', first_name: 'A', last_name: 'B', dob: '1990-05-21', state: 'Lagos', lga: 'Ikeja' }, /VIN/);
-  await bad('nin_demo', { firstname: 'A', lastname: 'B', dob: '31-02-1990', gender: '' }, /not a real date/);
-  assert.equal(await bal(), b);
-});

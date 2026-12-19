@@ -16,7 +16,6 @@
 'use strict';
 const crypto = require('crypto');
 const Mailer = require('./mailer');
-const V8 = require('./validators');
 
 module.exports = function mountManual(ctx) {
   const { app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT, normPhone, STATES, secret, express } = ctx;
@@ -24,6 +23,13 @@ module.exports = function mountManual(ctx) {
 
   /* ---------- the forms ---------- */
   const T = (k, label, o = {}) => ({ k, label, type: 'text', req: true, max: 80, ...o });
+  /* Format rules. NPC digital certificate number: 2 letters + 15 digits (17 characters). Source: NPC e-CRVS digital birth ID format as published by NIMC enrolment partners.
+     If NPC ever changes it, change NPC_RE here (and NPC_RE in public/manual.js) and nothing else. */
+  const NPC_RE = /^[A-Z]{2}\d{15}$/;
+  const NPC = (k, label, o = {}) => T(k, label, { type: 'npc', max: 24, ph: 'e.g. AB123456789012345', hint: '17 characters: 2 letters followed by 15 numbers. Copy it exactly from the NPC certificate.', ...o });
+  const POSTAL = (k, label) => T(k, label, { type: 'postal', req: false, max: 10, ph: '6-digit postal code' });
+  const PLACE = (k, label, o = {}) => T(k, label, { type: 'place', max: 80, ...o });
+  const ADDRESS = (k, label, o = {}) => T(k, label, { type: 'address', max: 200, ...o });
   const NIN = T('nin', 'NIN number', { type: 'nin', ph: 'Enter your NIN', max: 14 });
   const NIN11 = { ...NIN, label: 'NIN', ph: '11-digit NIN' };
   const PHONE = (k, label, ph) => T(k, label, { type: 'phone', ph: ph || 'e.g. 08031234567', max: 14 });
@@ -31,14 +37,13 @@ module.exports = function mountManual(ctx) {
   const DATE = (k, label) => T(k, label, { type: 'date' });
   const SEL = (k, label, opts, o = {}) => T(k, label, { type: 'select', opts, ph: 'Select ' + label.toLowerCase(), ...o });
   const STATE = (k, label) => T(k, label, { type: 'state', ph: 'Select state' });
-  const NPC = T('npc_no', 'NPC certificate number', { type: 'npc', max: 24, ph: 'e.g. AB followed by 15 digits', hint: '17 characters: 2 letters then 15 digits, exactly as printed on the certificate.' });
   const FILE = T('cert', 'Picture of the NPC certificate (JPG, PNG or PDF, 5 MB)', { type: 'file' });
   const GENDERS = ['Male', 'Female'], MARITAL = ['Single', 'Married', 'Divorced', 'Widowed', 'Separated'];
   const EDU = ['No formal education', 'Primary', 'Secondary', 'OND / NCE', 'HND / Bachelor’s degree', 'Master’s degree', 'Doctorate'];
   const TRACK = T('tracking', 'Modification tracking ID', { type: 'track', ph: 'e.g. 0TAYVH7SXOOJOYD', max: 20, hint: '10 to 20 letters and numbers. This is handled manually, so it can take a while. We update your history as soon as it is done. If it fails, your money comes back to your wallet automatically.' });
   const LOGIN = [T('nimc_email', 'Self-service email', { type: 'email', max: 120, sec: true }), T('nimc_pass', 'Self-service password', { type: 'secret', max: 100, sec: true })];
-  const addr = (p = '') => [T(p + 'addr1', 'House number and street', { max: 120 }), T(p + 'addr2', 'Address line 2 (optional)', { req: false, max: 120 }), T(p + 'town', 'Town / city'), T(p + 'lga', 'Local government area'), STATE(p + 'state', 'State'), T(p + 'postal', 'Postal code (optional)', { type: 'postal', req: false, max: 10, ph: '6 digits, e.g. 500001' })];
-  const parent = (p, who) => [NAME(p + 'sur', who + '’s surname'), NAME(p + 'first', who + '’s first name'), NAME(p + 'mid', who + '’s middle name' + (p === 'm_' ? ' (compulsory)' : ' (optional)'), { req: p === 'm_' }), STATE(p + 'soo', 'State of origin'), T(p + 'lgo', 'LGA of origin'), T(p + 'vil', 'Village / town')];
+  const addr = (p = '') => [ADDRESS(p + 'addr1', 'House number and street', { max: 120 }), T(p + 'addr2', 'Address line 2 (optional)', { req: false, max: 120 }), PLACE(p + 'town', 'Town / city'), PLACE(p + 'lga', 'Local government area'), STATE(p + 'state', 'State'), POSTAL(p + 'postal', 'Postal code (optional)')];
+  const parent = (p, who) => [NAME(p + 'sur', who + '’s surname'), NAME(p + 'first', who + '’s first name'), NAME(p + 'mid', who + '’s middle name' + (p === 'm_' ? ' (compulsory)' : ' (optional)'), { req: p === 'm_' }), STATE(p + 'soo', 'State of origin'), PLACE(p + 'lgo', 'LGA of origin'), PLACE(p + 'vil', 'Village / town')];
   const person = [NAME('first', 'First name'), NAME('last', 'Last name'), NAME('mid', 'Middle name (optional)', { req: false })];
 
   /* key: [service, type, npc, label, default price, fields, flags]
@@ -46,26 +51,26 @@ module.exports = function mountManual(ctx) {
   const V = {
     mod_name: ['modify', 'name', '', 'Update name', 5000, [...person, NIN]],
     mod_phone: ['modify', 'phone', '', 'Update phone number', 5000, [...person, NIN, PHONE('phone', 'New phone number', 'Enter new phone number')]],
-    mod_dob_yes: ['modify', 'dob', 'yes', 'Update date of birth', 35000, [NIN, NPC, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), FILE]],
+    mod_dob_yes: ['modify', 'dob', 'yes', 'Update date of birth', 35000, [NIN, NPC('npc_no', 'NPC certificate number'), DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), FILE]],
     mod_dob_no: ['modify', 'dob', 'no', 'Update date of birth (we raise the attestation)', 55000, [
       { head: 'Applicant’s details' }, NAME('sur', 'Last name / surname'), NAME('first', 'First name'), NAME('mid', 'Middle name (optional)', { req: false }), PHONE('gsm', 'GSM', 'Enter phone number'), NIN, DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth'),
-      SEL('gender', 'Gender', GENDERS), SEL('marital', 'Marital status', MARITAL), STATE('soo', 'State of origin'), T('lgo', 'LGA of origin'), T('town', 'Town / village of origin'),
-      T('pob', 'Place of birth'), STATE('sob', 'State of birth'), T('lob', 'LGA of birth'), SEL('edu', 'Highest level of education', EDU), T('occ', 'Occupation'),
-      T('res', 'Current residential address', { max: 200, wide: true }), T('work', 'Address of place of work', { max: 200, wide: true }),
-      { head: 'Father’s details' }, NAME('f_sur', 'Father’s surname'), NAME('f_first', 'Father’s first name'), STATE('f_soo', 'State of origin'), T('f_lgo', 'LGA of origin'), T('f_vil', 'Village / town'),
+      SEL('gender', 'Gender', GENDERS), SEL('marital', 'Marital status', MARITAL), STATE('soo', 'State of origin'), PLACE('lgo', 'LGA of origin'), PLACE('town', 'Town / village of origin'),
+      PLACE('pob', 'Place of birth'), STATE('sob', 'State of birth'), PLACE('lob', 'LGA of birth'), SEL('edu', 'Highest level of education', EDU), PLACE('occ', 'Occupation'),
+      ADDRESS('res', 'Current residential address', { wide: true }), ADDRESS('work', 'Address of place of work', { wide: true }),
+      { head: 'Father’s details' }, NAME('f_sur', 'Father’s surname'), NAME('f_first', 'Father’s first name'), STATE('f_soo', 'State of origin'), PLACE('f_lgo', 'LGA of origin'), PLACE('f_vil', 'Village / town'),
       { head: 'Mother’s details' }, ...parent('m_', 'Mother')]],
     mod_address: ['modify', 'address', '', 'Update address', 5000, [...person, ...addr(), NIN]],
     mod_gender: ['modify', 'gender', '', 'Update gender', 15000, [NIN, SEL('gender', 'New gender', GENDERS)]],
 
     attest: ['attest', 'attest', '', 'NIN attestation', 20000, [
       { head: 'Personal information' }, NIN11, NAME('sur', 'Surname'), NAME('first', 'First name'), NAME('mid', 'Middle name (optional)', { req: false }), DATE('dob', 'Date of birth'), PHONE('phone', 'Phone number', 'Enter phone number'), T('email', 'Email address', { type: 'email', max: 120 }),
-      { head: 'Residential information' }, T('addr', 'Address', { max: 200, wide: true }), T('town', 'Town / city'), T('state', 'State'), T('lga', 'LGA'),
-      { head: 'Origin information' }, T('soo', 'State of origin'), T('lgo', 'LGA of origin'),
+      { head: 'Residential information' }, ADDRESS('addr', 'Address', { wide: true }), PLACE('town', 'Town / city'), STATE('state', 'State'), PLACE('lga', 'LGA'),
+      { head: 'Origin information' }, STATE('soo', 'State of origin'), PLACE('lgo', 'LGA of origin'),
       { head: 'Father’s information' }, NAME('f_first', 'First name'), NAME('f_sur', 'Surname'), NAME('f_mid', 'Middle name (optional)', { req: false }), DATE('f_dob', 'Date of birth (optional)', { req: false }), T('f_town', 'Town / city (optional)', { req: false }), T('f_state', 'State (optional)', { req: false }), T('f_lga', 'LGA (optional)', { req: false }), T('f_addr', 'Address (optional)', { req: false, max: 200 }), T('f_soo', 'State of origin (optional)', { req: false }), T('f_lgo', 'LGA of origin (optional)', { req: false }),
       { head: 'Mother’s information' }, NAME('m_first', 'First name'), NAME('m_sur', 'Surname'), NAME('m_mid', 'Middle name (optional)', { req: false }), DATE('m_dob', 'Date of birth (optional)', { req: false }), T('m_town', 'Town / city (optional)', { req: false }), T('m_state', 'State (optional)', { req: false }), T('m_lga', 'LGA (optional)', { req: false }), T('m_addr', 'Address (optional)', { req: false, max: 200 }), T('m_soo', 'State of origin (optional)', { req: false }), T('m_lgo', 'LGA of origin (optional)', { req: false })]],
 
-    dob5_a: ['dobold', 'a', '', '6 – 10 years', 80000, [NIN11, NAME('full', 'Full name as on NIN', { ph: 'Full name as on NIN', max: 120 }), STATE('state', 'State'), T('lga', 'Local government', { ph: 'Enter local government' }), DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth')]],
-    dob5_b: ['dobold', 'b', '', '11 – 15 years', 90000, [NIN11, NAME('full', 'Full name as on NIN', { ph: 'Full name as on NIN', max: 120 }), STATE('state', 'State'), T('lga', 'Local government', { ph: 'Enter local government' }), DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth')]],
+    dob5_a: ['dobold', 'a', '', '6 – 10 years', 80000, [NIN11, NAME('full', 'Full name as on NIN', { ph: 'Full name as on NIN', max: 120 }), STATE('state', 'State'), PLACE('lga', 'Local government', { ph: 'Enter local government' }), DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth')]],
+    dob5_b: ['dobold', 'b', '', '11 – 15 years', 90000, [NIN11, NAME('full', 'Full name as on NIN', { ph: 'Full name as on NIN', max: 120 }), STATE('state', 'State'), PLACE('lga', 'Local government', { ph: 'Enter local government' }), DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth')]],
 
     ipe_mod: ['ipemod', 'ipe', '', 'Modification tracking ID', 900, [TRACK]],
 
@@ -76,7 +81,7 @@ module.exports = function mountManual(ctx) {
     del_name: ['delink', 'name', '', 'Name', 5000, [NIN11, NAME('first', 'New first name'), NAME('mid', 'New middle name (optional)', { req: false }), NAME('sur', 'New surname'), ...LOGIN], { login: true }],
     del_phone: ['delink', 'phone', '', 'Phone number', 5000, [NIN11, PHONE('phone', 'New phone number'), ...LOGIN], { login: true }],
     del_address: ['delink', 'address', '', 'Address', 5000, [NIN11, ...addr(), ...LOGIN], { login: true }],
-    del_dob_yes: ['delink', 'dob', 'yes', 'Date of birth', 35000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), NPC, FILE, ...LOGIN], { login: true }],
+    del_dob_yes: ['delink', 'dob', 'yes', 'Date of birth', 35000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), NPC('npc_no', 'NPC certificate number'), FILE, ...LOGIN], { login: true }],
     del_dob_no: ['delink', 'dob', 'no', 'Date of birth (we raise the attestation)', 55000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), ...LOGIN], { login: true }],
   };
   const SERVICES = {
@@ -158,15 +163,16 @@ module.exports = function mountManual(ctx) {
       if (v.length > (d.max || 80)) return { err: nm + ' is too long.' };
       if (d.type === 'nin') { v = v.replace(/[\s-]/g, ''); if (!/^\d{11}$/.test(v)) return { err: 'The NIN must be exactly 11 digits.' }; }
       else if (d.type === 'phone') { const p = normPhone(v); if (!p) return { err: nm + ' must be a valid Nigerian number, like 08031234567.' }; v = p; }
-      else if (d.type === 'date') { if (!isDate(v)) return { err: nm + ' is not a valid date.' }; }
+      else if (d.type === 'date') { if (!isDate(v)) return { err: nm + ' is not a valid date.' }; if (v > new Date().toISOString().slice(0, 10) || v < '1900-01-01') return { err: nm + ' must be a real date between 1900 and today.' }; }
       else if (d.type === 'name') { if (!/^[\p{L}\p{M}][\p{L}\p{M}' .\-]*$/u.test(v)) return { err: nm + ' can only have letters, spaces, hyphens and apostrophes.' }; }
       else if (d.type === 'select') { const hit = d.opts.find(o => o.toLowerCase() === v.toLowerCase()); if (!hit) return { err: 'Choose a valid option for ' + nm.toLowerCase() + '.' }; v = hit; }
       else if (d.type === 'state') { const hit = STATES.find(o => o.toLowerCase() === v.toLowerCase()); if (!hit) return { err: 'Choose a valid state for ' + nm.toLowerCase() + '.' }; v = hit; }
       else if (d.type === 'track') { v = v.replace(/\s/g, ''); if (!/^[A-Za-z0-9]{10,20}$/.test(v)) return { err: 'The tracking ID must be 10 to 20 letters and numbers.' }; v = v.toUpperCase(); }
-      else if (d.type === 'npc') { const x = V8.npcNumber(v); if (x.err) return { err: x.err }; v = x.v; }
-      else if (d.type === 'postal') { const x = V8.postalCode(v); if (x.err) return { err: x.err }; v = x.v; }
-      else if (d.type === 'text') { if (!V8.looksLikeText(v)) return { err: nm + ' must have real words in it, not just numbers or one letter.' }; }
       else if (d.type === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { err: nm + ' is not a valid email address.' }; }
+      else if (d.type === 'npc') { v = v.replace(/[\s-]/g, '').toUpperCase(); if (!NPC_RE.test(v)) return { err: 'The NPC certificate number must be 17 characters: 2 letters followed by 15 numbers (for example AB123456789012345). Copy it exactly from the certificate.' }; const dg = v.slice(2); if (/^(\d)\1{14}$/.test(dg) || '12345678901234567890'.includes(dg) || '09876543210987654321'.includes(dg)) return { err: 'That NPC certificate number is not real. Copy it exactly from the certificate.' }; }
+      else if (d.type === 'postal') { v = v.replace(/\s/g, ''); if (!/^\d{6}$/.test(v)) return { err: nm + ' must be 6 digits, or leave it empty.' }; }
+      else if (d.type === 'place') { if (!/^[\p{L}\p{M}][\p{L}\p{M}0-9' .,()\/&\-]*$/u.test(v) || !/\p{L}.*\p{L}/u.test(v)) return { err: nm + ' must be a real name with letters, not just numbers or symbols.' }; }
+      else if (d.type === 'address') { if (v.length < 5 || !/\p{L}/u.test(v) || !/^[\p{L}\p{M}0-9][\p{L}\p{M}0-9' .,()#\/&:;\-]*$/u.test(v)) return { err: nm + ' must be a proper address with letters and at least 5 characters.' }; }
       out[d.k] = v;
     }
     if (out.old_dob && out.new_dob && out.old_dob === out.new_dob) return { err: 'The new date of birth is the same as the current one.' };

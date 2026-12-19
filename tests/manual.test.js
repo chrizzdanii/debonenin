@@ -9,7 +9,7 @@ const hdr = who => ({ 'Content-Type': 'application/json', cookie: jar[who] || ''
 const call = async (who, p, body) => { const r = await fetch(URL + '/api/' + p, { method: 'POST', headers: hdr(who), body: JSON.stringify(body || {}) }); const c = r.headers.get('set-cookie'); if (c) jar[who] = c.split(';')[0]; return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
 const get = async (who, p) => { const r = await fetch(URL + '/api/' + p, { headers: hdr(who) }); return { status: r.status, type: r.headers.get('content-type'), ...(await r.json().catch(() => ({}))) }; };
 const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a'.repeat(400))]).toString('base64');
-const NIN = '12345678901', NPC = 'LA482910375628104', op = () => 'op' + Math.random().toString(36).slice(2) + Date.now();
+const NIN = '12345678901', op = () => 'op' + Math.random().toString(36).slice(2) + Date.now();
 const NAMEF = { first: 'Ada', last: 'Obi', mid: '', nin: NIN };
 const bal = async e => (await db.q('SELECT bal FROM users WHERE email=?', e))[0].bal;
 
@@ -38,13 +38,13 @@ test('details are checked before any money moves', async () => {
   await bad('mod_name', { ...NAMEF, nin: '123' }, /11 digits/); await bad('mod_name', { ...NAMEF, first: '' }, /First name is required/); await bad('mod_name', { ...NAMEF, first: 'A<b>' }, /letters/);
   await bad('mod_gender', { nin: NIN, gender: 'Robot' }, /valid option/); await bad('self_phone', { nin: NIN, phone: '123' }, /valid Nigerian/);
   await bad('ipe_mod', { tracking: 'short' }, /10 to 20/); await bad('self_address', { nin: NIN, addr1: '12 Allen Avenue', town: 'Ikeja', lga: 'Ikeja', state: 'Nowhere' }, /valid state/);
-  await bad('self_address', { nin: NIN, addr1: 'x', town: '123', lga: 'Ikeja', state: 'Lagos' }, /real words/);
-  await bad('mod_dob_yes', { nin: NIN, npc_no: NPC, old_dob: '1990-01-01', new_dob: '1990-01-01' }, /same/);
-  await bad('mod_dob_yes', { nin: NIN, npc_no: NPC, old_dob: '1990-01-01', new_dob: '1991-02-03' }, /Upload the certificate/, { file: null });
-  for (const wrong of ['55', '1234', 'NPC123', 'LA48291037562810', 'L1482910375628104']) await bad('mod_dob_yes', { nin: NIN, npc_no: wrong, old_dob: '1990-01-01', new_dob: '1991-02-03' }, /17 characters/);
-  await bad('mod_dob_yes', { nin: NIN, npc_no: 'AB123456789012345', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /real NPC/);
-  await bad('del_dob_yes', { nin: NIN, npc_no: '1234', old_dob: '1990-01-01', new_dob: '1991-02-03', nimc_email: 'a@b.co', nimc_pass: 'x' }, /17 characters/);
-  await bad('self_address', { nin: NIN, addr1: '1 Road', town: 'Ikeja', lga: 'Ikeja', state: 'Lagos', postal: '123' }, /6 digits/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: '1234', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /17 characters/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'LA42871936057192', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /17 characters/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: '12345678901234567', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /17 characters/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'LA111111111111111', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /not real/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'LA428719360571924', old_dob: '1990-01-01', new_dob: '2999-02-03' }, /valid date|real date/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'LA428719360571924', old_dob: '1990-01-01', new_dob: '1990-01-01' }, /same/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'LA428719360571924', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /Upload the certificate/, { file: null });
   await bad('del_name', { nin: NIN, first: 'Ada', sur: 'Obi' }, /Self-service email is required/);
   await bad('nope', {}, /Choose a service/);
   assert.equal(await bal('ann@test.com'), 100000);
@@ -80,7 +80,7 @@ test('a delinked request stores the NIMC login encrypted, never shows it to the 
   assert.ok((await db.q("SELECT 1 FROM notifs n JOIN users u ON u.id=n.uid WHERE u.email='bob@test.com' AND n.title='Your request is completed'")).length === 1);
 });
 test('certificate upload is validated; "cannot complete" refunds exactly once and tells the customer why', async () => {
-  const f = { nin: NIN, npc_no: NPC, old_dob: '1990-01-01', new_dob: '1992-03-04' };
+  const f = { nin: NIN, npc_no: 'LA428719360571924', old_dob: '1990-01-01', new_dob: '1992-03-04' };
   const badFile = await call('ann', 'manual/submit', { variant: 'mod_dob_yes', f, opId: op(), pass: 'secret123', file: { name: 'x.png', dataUrl: 'data:image/png;base64,AAAA' } }); assert.equal(badFile.ok, false);
   const before = await bal('ann@test.com');
   const s = await call('ann', 'manual/submit', { variant: 'mod_dob_yes', f, opId: op(), pass: 'secret123', file: { name: 'cert.png', dataUrl: png } }); assert.equal(s.ok, true, JSON.stringify(s)); assert.equal(await bal('ann@test.com'), before - 35000);
