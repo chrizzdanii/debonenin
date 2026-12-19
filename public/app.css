@@ -34,13 +34,16 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}a{color:inh
 #app{display:grid;grid-template-columns:268px 1fr;min-height:100vh}#app.mini{grid-template-columns:80px 1fr}
 .sb{background:var(--side);border-right:1px solid var(--line);height:100vh;position:sticky;top:0;overflow-y:auto;padding:18px 14px}
 .sb .top{display:flex;align-items:center;justify-content:space-between;padding:0 6px 14px}.sb .top button{background:none;border:0;color:var(--mut)}
-.sec{font-size:11px;letter-spacing:.08em;color:var(--mut);font-weight:700;padding:18px 12px 6px}
+.sec{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:none;border:0;text-align:left;cursor:pointer;font-family:inherit;font-size:11px;letter-spacing:.08em;color:var(--mut);font-weight:700;padding:18px 12px 6px;text-transform:uppercase}
+.sec:hover{color:var(--txt)}.sec:focus-visible{outline:2px solid var(--y);outline-offset:-2px;border-radius:8px}
+.sec .ic{display:inline-flex;transition:transform .18s}.sec.shut .ic{transform:rotate(180deg)}
+.grpb.shut{display:none}
 .it{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;color:var(--mut);font-weight:600;position:relative;width:100%;background:none;border:0;text-align:left}
 .it:hover{background:var(--card2);color:var(--txt)}.it.on{background:var(--yt);color:var(--y);font-weight:700}
 .it.on::before{content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;border-radius:3px;background:var(--y)}
 .it .bd{margin-left:auto;font-size:10px;font-weight:800;background:var(--y);color:#fff;border-radius:999px;padding:2px 9px}
 .it.red{color:var(--er)}
-#app.mini .lb,#app.mini .sec,#app.mini .bd,#app.mini .brand div{display:none}#app.mini .it{justify-content:center}#app.mini .sb .top{flex-direction:column;gap:10px}
+#app.mini .lb,#app.mini .sec,#app.mini .bd,#app.mini .brand div{display:none}#app.mini .grpb.shut{display:block}#app.mini .it{justify-content:center}#app.mini .sb .top{flex-direction:column;gap:10px}
 .mn{min-width:0}
 .tbar{display:flex;align-items:center;gap:12px;padding:12px 32px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
 .sq{width:40px;height:40px;border-radius:11px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;color:var(--txt);position:relative}.sq:hover{background:var(--card2)}

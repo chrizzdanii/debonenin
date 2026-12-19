@@ -4,6 +4,7 @@
 require('dotenv').config();
 const express = require('express'), session = require('express-session'), bcrypt = require('bcryptjs');
 const crypto = require('crypto'), path = require('path'), { Pool, types } = require('pg');
+const VAL = require('./validators.js'); // format rules for numbers customers type in
 const E = process.env, B = E.VP_BASE || 'https://verifyplatform.com/api/verification/';
 const ON_VERCEL = !!E.VERCEL, PROD = ON_VERCEL || (E.BASE_URL || '').startsWith('https');
 types.setTypeParser(20, v => parseInt(v, 10)); types.setTypeParser(1700, v => parseFloat(v)); // counts and sums come back as numbers, not strings
@@ -57,6 +58,7 @@ const DISCOS = [['AEDC', 'AEDC - Abuja'], ['ABA', 'ABA - Aba Power'], ['BEDC', '
 const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT - Abuja', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara'];
 // rules: [pattern, message, stripSpacesAndDashes] - checked before any money moves
 const DIG = (n, what) => [new RegExp('^\\d{' + n + '}$'), `${what} must be exactly ${n} digits.`, true];
+const RC_RULE = { rc_number: [/^(?!0+$)\d{1,9}$/, 'The RC / BN number must be digits only, with no letters, for example 1234567.', true] };
 const FALLBACK = {
   bank_code: [['044', 'Access Bank'], ['011', 'First Bank of Nigeria'], ['058', 'Guaranty Trust Bank'], ['033', 'United Bank For Africa'], ['057', 'Zenith Bank'], ['999992', 'OPay Digital Services Limited (OPay)'], ['999991', 'PalmPay'], ['50515', 'Moniepoint MFB'], ['50211', 'Kuda Bank'], ['070', 'Fidelity Bank'], ['214', 'First City Monument Bank'], ['035', 'Wema Bank'], ['032', 'Union Bank of Nigeria'], ['232', 'Sterling Bank'], ['221', 'Stanbic IBTC Bank'], ['050', 'Ecobank Nigeria'], ['076', 'Polaris Bank'], ['082', 'Keystone Bank']],
   bankCode: [['000014', 'Access Bank'], ['000016', 'First Bank Of Nigeria'], ['000013', 'GTBank'], ['000004', 'UNITED BANK FOR AFRICA'], ['000015', 'Zenith Bank'], ['100004', 'OPay'], ['100033', 'PalmPay'], ['090405', 'Moniepoint'], ['090267', 'Kuda MFB'], ['000007', 'Fidelity Bank'], ['000003', 'First City Monument Bank'], ['000017', 'Wema Bank'], ['000018', 'Union Bank Of Nigeria'], ['000001', 'Sterling Bank'], ['000012', 'Stanbic IBTC Bank'], ['000010', 'Ecobank Nigeria'], ['000008', 'Polaris Bank'], ['000002', 'Keystone Bank']] };
@@ -68,13 +70,13 @@ lk('tin_by_phone', 'Tax & TIN', 'Get TIN with phone', 450, { number: 'Phone numb
 lk('tin_by_cac', 'Tax & TIN', 'Get TIN with RC number', 450, { number: 'RC number' });
 lk('tcc', 'Tax & TIN', 'Tax clearance certificate', 450, { tcc_number: 'TCC number', tin_or_firs_id: 'TIN or FIRS ID' }, { rules: { tcc_number: [/^\d{8,20}$/, 'TCC number must be 8 to 20 digits.', true], tin_or_firs_id: [/^[A-Za-z0-9\/-]{5,30}$/, 'TIN or FIRS ID must be 5 to 30 letters, digits, "-" or "/".'] } });
 lk('business_tax', 'Tax & TIN', 'Business tax number', 450, { tax_number: 'Tax number' }, { rules: { tax_number: [/^\d{10,15}$/, 'Tax number must be 10 to 15 digits.', true] } });
-lk('cac_basic', 'CAC', 'CAC search - Basic', 400, cac, { choices: { company_type: COMPANY_TYPES } });
-lk('cac_advance', 'CAC', 'CAC search with directors', 600, cac, { choices: { company_type: COMPANY_TYPES } });
-lk('cac_premium', 'CAC', 'CAC search - Premium', 1800, cac, { choices: { company_type: COMPANY_TYPES } });
+lk('cac_basic', 'CAC', 'CAC search - Basic', 400, cac, { choices: { company_type: COMPANY_TYPES }, rules: RC_RULE });
+lk('cac_advance', 'CAC', 'CAC search with directors', 600, cac, { choices: { company_type: COMPANY_TYPES }, rules: RC_RULE });
+lk('cac_premium', 'CAC', 'CAC search - Premium', 1800, cac, { choices: { company_type: COMPANY_TYPES }, rules: RC_RULE });
 lk('scuml', 'CAC', 'SCUML check', 350, { company_number: 'Company / SCUML number' });
-lk('voters_card', 'ID documents', "Voter's card (PVC)", 1000, { number: 'VIN on card', first_name: 'First name', last_name: 'Last name', dob: 'Date of birth (YYYY-MM-DD)', state: 'State', lga: 'LGA' }, { choices: { state: STATES } });
+lk('voters_card', 'ID documents', "Voter's card (PVC)", 1000, { number: 'VIN on card', first_name: 'First name', last_name: 'Last name', dob: 'Date of birth (YYYY-MM-DD)', state: 'State', lga: 'LGA' }, { choices: { state: STATES }, rules: { number: [/^[A-Za-z0-9]{10,19}$/, 'The VIN is the letters and numbers printed beside "VIN" on the card (up to 19 characters). Copy it exactly.', true] } });
 lk('drivers_license', 'ID documents', "Driver's licence", 400, { number: 'Licence number', first_name: 'First name', last_name: 'Last name' });
-lk('passport', 'ID documents', 'International passport', 450, { number: 'Passport number', nin: 'NIN', dob: 'Date of birth (YYYY-MM-DD)' });
+lk('passport', 'ID documents', 'International passport', 450, { number: 'Passport number', nin: 'NIN', dob: 'Date of birth (YYYY-MM-DD)' }, { rules: { number: [/^[A-Za-z]{1,2}\d{6,9}$/, 'A passport number is a letter followed by digits, like A12345678.', true] } });
 lk('plate_number', 'Vehicle', 'Plate number check', 350, { vehicle_number: 'Plate number' });
 lk('plate_advance', 'Vehicle', 'Plate number - Advanced', 400, { vehicle_number: 'Plate number' });
 lk('vin_chassis', 'Vehicle', 'Chassis (VIN) check', 400, { vin: 'Chassis number' });
@@ -299,7 +301,12 @@ function clean(sv, body) {
       v = v.replace(/[\s-]/g, ''); if (/^\+234\d{10}$/.test(v)) v = '0' + v.slice(4);
       if (!/^\d{11}$/.test(v)) return { err: `${lab} must be exactly 11 digits.` };
     }
-    if (f === 'dob' && !(sv.dobDmy ? /^\d{2}-\d{2}-\d{4}$/ : /^\d{4}-\d{2}-\d{2}$/).test(v)) return { err: `${lab} must look like ${sv.dobDmy ? '21-05-1990' : '1990-05-21'}.` };
+    if (f === 'dob') {
+      const m = (sv.dobDmy ? /^(\d{2})-(\d{2})-(\d{4})$/ : /^(\d{4})-(\d{2})-(\d{2})$/).exec(v);
+      if (!m) return { err: `${lab} must look like ${sv.dobDmy ? '21-05-1990' : '1990-05-21'}.` };
+      const [y, mo, d] = sv.dobDmy ? [+m[3], +m[2], +m[1]] : [+m[1], +m[2], +m[3]];
+      if (!VAL.realDay(y, mo, d)) return { err: `${lab} is not a real date.` };
+    }
     const rule = (sv.rules || {})[f];
     if (rule) { if (rule[2]) v = v.replace(/[\s-]/g, ''); if (!rule[0].test(v)) return { err: rule[1] }; }
     out[f] = v;

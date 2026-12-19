@@ -30,7 +30,7 @@ brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
 wa:'<path d="M3 21l1.5-5A9 9 0 1 1 8 19.5z"/><path d="M9 9c0 3 3 6 6 6l1-2-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/>',
 out:'<path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/>',
-chev:'<path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/>',panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+chev:'<path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/>',dd:'<path d="M6 5l6 6 6-6M6 12l6 6 6-6"/>',panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
 file:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
 badge:'<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c1-3 7-3 8 0"/>',
 demo:'<path d="M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17c1-3 8-3 9 0"/>',
@@ -213,13 +213,31 @@ const NAV=()=>[
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
   ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
 const curView=()=>(location.hash.slice(2)||'dashboard').split('?')[0];
+/* Sidebar groups open and close like the original menu. Main Portal and NIN Modification start open, the rest start closed,
+   the group holding the page you are on is always open, and your choices are remembered on this device. */
+const GRP_OPEN=['MAIN PORTAL','NIN MODIFICATION'];
+const grpLoad=()=>{try{const j=JSON.parse(localStorage.getItem('sbgrp')||'null');return j&&typeof j==='object'&&!Array.isArray(j)?j:{}}catch{return{}}};
+const grpSave=m=>{try{localStorage.setItem('sbgrp',JSON.stringify(m))}catch{}};
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
-  NAV().forEach(([t,items])=>{sb.append(h('div',{class:'sec'},t));items.forEach(([v,l,i,bd])=>{
-    const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
-    if(v==='wa'){if(CF.whatsapp)sb.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
-    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
-    else sb.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
+  const saved=grpLoad(),cur=curView();
+  NAV().forEach(([t,items])=>{
+    const here=items.some(x=>x[0]===cur);
+    let open=here||(t in saved?!!saved[t]:GRP_OPEN.includes(t));
+    const body=h('div',{class:'grpb'});
+    const head=h('button',{class:'sec',type:'button','data-g':t,'aria-expanded':String(open)},h('span',{},t),ic('dd',15));
+    const paint=()=>{head.setAttribute('aria-expanded',String(open));head.classList.toggle('shut',!open);body.classList.toggle('shut',!open)};
+    head.addEventListener('click',()=>{open=!open;const m=grpLoad();m[t]=open;grpSave(m);paint()});
+    paint();
+    items.forEach(([v,l,i,bd])=>{
+      const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
+      if(v==='wa'){if(CF.whatsapp)body.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
+      else if(v==='logout')body.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
+      else body.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))});
+    sb.append(head,body)});
+  /* opening a page from anywhere (search, a tile, the back button) opens the group it lives in */
+  const reveal=()=>{const v=curView();NAV().forEach(([t,items])=>{if(items.some(x=>x[0]===v)){const hd=sb.querySelector('.sec[data-g="'+t.replace(/"/g,'')+'"]');if(hd&&hd.getAttribute('aria-expanded')==='false')hd.click()}})};
+  if(window.__sbReveal)window.removeEventListener('hashchange',window.__sbReveal);window.__sbReveal=reveal;window.addEventListener('hashchange',reveal);
   return sb;
 }
 function toggleSide(){const a=$('#app');if(innerWidth<=900)a.classList.toggle('open');else a.classList.toggle('mini')}

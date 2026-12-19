@@ -16,6 +16,7 @@
 'use strict';
 const crypto = require('crypto');
 const Mailer = require('./mailer');
+const V8 = require('./validators');
 
 module.exports = function mountManual(ctx) {
   const { app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT, normPhone, STATES, secret, express } = ctx;
@@ -30,12 +31,13 @@ module.exports = function mountManual(ctx) {
   const DATE = (k, label) => T(k, label, { type: 'date' });
   const SEL = (k, label, opts, o = {}) => T(k, label, { type: 'select', opts, ph: 'Select ' + label.toLowerCase(), ...o });
   const STATE = (k, label) => T(k, label, { type: 'state', ph: 'Select state' });
+  const NPC = T('npc_no', 'NPC certificate number', { type: 'npc', max: 24, ph: 'e.g. AB followed by 15 digits', hint: '17 characters: 2 letters then 15 digits, exactly as printed on the certificate.' });
   const FILE = T('cert', 'Picture of the NPC certificate (JPG, PNG or PDF, 5 MB)', { type: 'file' });
   const GENDERS = ['Male', 'Female'], MARITAL = ['Single', 'Married', 'Divorced', 'Widowed', 'Separated'];
   const EDU = ['No formal education', 'Primary', 'Secondary', 'OND / NCE', 'HND / Bachelor’s degree', 'Master’s degree', 'Doctorate'];
   const TRACK = T('tracking', 'Modification tracking ID', { type: 'track', ph: 'e.g. 0TAYVH7SXOOJOYD', max: 20, hint: '10 to 20 letters and numbers. This is handled manually, so it can take a while. We update your history as soon as it is done. If it fails, your money comes back to your wallet automatically.' });
   const LOGIN = [T('nimc_email', 'Self-service email', { type: 'email', max: 120, sec: true }), T('nimc_pass', 'Self-service password', { type: 'secret', max: 100, sec: true })];
-  const addr = (p = '') => [T(p + 'addr1', 'House number and street', { max: 120 }), T(p + 'addr2', 'Address line 2 (optional)', { req: false, max: 120 }), T(p + 'town', 'Town / city'), T(p + 'lga', 'Local government area'), STATE(p + 'state', 'State'), T(p + 'postal', 'Postal code (optional)', { req: false, max: 10 })];
+  const addr = (p = '') => [T(p + 'addr1', 'House number and street', { max: 120 }), T(p + 'addr2', 'Address line 2 (optional)', { req: false, max: 120 }), T(p + 'town', 'Town / city'), T(p + 'lga', 'Local government area'), STATE(p + 'state', 'State'), T(p + 'postal', 'Postal code (optional)', { type: 'postal', req: false, max: 10, ph: '6 digits, e.g. 500001' })];
   const parent = (p, who) => [NAME(p + 'sur', who + '’s surname'), NAME(p + 'first', who + '’s first name'), NAME(p + 'mid', who + '’s middle name' + (p === 'm_' ? ' (compulsory)' : ' (optional)'), { req: p === 'm_' }), STATE(p + 'soo', 'State of origin'), T(p + 'lgo', 'LGA of origin'), T(p + 'vil', 'Village / town')];
   const person = [NAME('first', 'First name'), NAME('last', 'Last name'), NAME('mid', 'Middle name (optional)', { req: false })];
 
@@ -44,7 +46,7 @@ module.exports = function mountManual(ctx) {
   const V = {
     mod_name: ['modify', 'name', '', 'Update name', 5000, [...person, NIN]],
     mod_phone: ['modify', 'phone', '', 'Update phone number', 5000, [...person, NIN, PHONE('phone', 'New phone number', 'Enter new phone number')]],
-    mod_dob_yes: ['modify', 'dob', 'yes', 'Update date of birth', 35000, [NIN, T('npc_no', 'NPC certificate number', { max: 40, ph: 'Enter NPC certificate number' }), DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), FILE]],
+    mod_dob_yes: ['modify', 'dob', 'yes', 'Update date of birth', 35000, [NIN, NPC, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), FILE]],
     mod_dob_no: ['modify', 'dob', 'no', 'Update date of birth (we raise the attestation)', 55000, [
       { head: 'Applicant’s details' }, NAME('sur', 'Last name / surname'), NAME('first', 'First name'), NAME('mid', 'Middle name (optional)', { req: false }), PHONE('gsm', 'GSM', 'Enter phone number'), NIN, DATE('old_dob', 'Old date of birth'), DATE('new_dob', 'New date of birth'),
       SEL('gender', 'Gender', GENDERS), SEL('marital', 'Marital status', MARITAL), STATE('soo', 'State of origin'), T('lgo', 'LGA of origin'), T('town', 'Town / village of origin'),
@@ -74,7 +76,7 @@ module.exports = function mountManual(ctx) {
     del_name: ['delink', 'name', '', 'Name', 5000, [NIN11, NAME('first', 'New first name'), NAME('mid', 'New middle name (optional)', { req: false }), NAME('sur', 'New surname'), ...LOGIN], { login: true }],
     del_phone: ['delink', 'phone', '', 'Phone number', 5000, [NIN11, PHONE('phone', 'New phone number'), ...LOGIN], { login: true }],
     del_address: ['delink', 'address', '', 'Address', 5000, [NIN11, ...addr(), ...LOGIN], { login: true }],
-    del_dob_yes: ['delink', 'dob', 'yes', 'Date of birth', 35000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), T('npc_no', 'NPC certificate number', { max: 40 }), FILE, ...LOGIN], { login: true }],
+    del_dob_yes: ['delink', 'dob', 'yes', 'Date of birth', 35000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), NPC, FILE, ...LOGIN], { login: true }],
     del_dob_no: ['delink', 'dob', 'no', 'Date of birth (we raise the attestation)', 55000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), ...LOGIN], { login: true }],
   };
   const SERVICES = {
@@ -161,6 +163,9 @@ module.exports = function mountManual(ctx) {
       else if (d.type === 'select') { const hit = d.opts.find(o => o.toLowerCase() === v.toLowerCase()); if (!hit) return { err: 'Choose a valid option for ' + nm.toLowerCase() + '.' }; v = hit; }
       else if (d.type === 'state') { const hit = STATES.find(o => o.toLowerCase() === v.toLowerCase()); if (!hit) return { err: 'Choose a valid state for ' + nm.toLowerCase() + '.' }; v = hit; }
       else if (d.type === 'track') { v = v.replace(/\s/g, ''); if (!/^[A-Za-z0-9]{10,20}$/.test(v)) return { err: 'The tracking ID must be 10 to 20 letters and numbers.' }; v = v.toUpperCase(); }
+      else if (d.type === 'npc') { const x = V8.npcNumber(v); if (x.err) return { err: x.err }; v = x.v; }
+      else if (d.type === 'postal') { const x = V8.postalCode(v); if (x.err) return { err: x.err }; v = x.v; }
+      else if (d.type === 'text') { if (!V8.looksLikeText(v)) return { err: nm + ' must have real words in it, not just numbers or one letter.' }; }
       else if (d.type === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { err: nm + ' is not a valid email address.' }; }
       out[d.k] = v;
     }
