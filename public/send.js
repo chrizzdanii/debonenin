@@ -98,7 +98,9 @@ const SEND = (() => {
     const stepAmount = (toVal, rcp) => {
       const amt = h('input', { type: 'number', min: info.min, max: info.max, step: 1, inputmode: 'numeric', placeholder: 'Amount in naira', 'aria-label': 'Amount in naira' }), note = h('input', { type: 'text', maxlength: 60, placeholder: 'What is it for? (optional)', 'aria-label': 'Note' }), msg = h('div', { class: 'msg', role: 'alert' }),
         go = h('button', { class: 'btn w' }, ic('arrow', 16), 'Review transfer');
-      const quick = h('div', { class: 'rchips' }, [500, 1000, 2000, 5000].filter(v => v <= info.max).map(v => { const b = h('button', { class: 'rchip', type: 'button' }, N(v)); b.onclick = () => { amt.value = v; amt.focus(); }; return b; }));
+      const after = h('div', { class: 'mut', style: 'font-size:13px;margin-top:8px' }); const upd = () => { const v = Number(amt.value); after.textContent = v > 0 ? 'Balance after sending: ' + N(Math.max(0, ME.bal - v)) + (v > ME.bal ? ' (not enough balance)' : '') : 'Your balance: ' + N(ME.bal); }; amt.addEventListener('input', upd); upd();
+      const maxAmt = Math.max(0, Math.min(info.max, ME.bal, leftDone));
+      const quick = h('div', { class: 'rchips' }, [500, 1000, 2000, 5000].filter(v => v <= info.max).map(v => { const b = h('button', { class: 'rchip', type: 'button' }, N(v)); b.onclick = () => { amt.value = v; upd(); amt.focus(); }; return b; }).concat(maxAmt >= info.min ? [(() => { const b = h('button', { class: 'rchip', type: 'button' }, 'Most I can send'); b.onclick = () => { amt.value = maxAmt; upd(); amt.focus(); }; return b; })()] : []));
       const review = () => {
         const v = Number(amt.value);
         if (!Number.isInteger(v) || v < info.min || v > info.max) { msg.textContent = 'Enter a whole amount from ' + N(info.min) + ' to ' + N(info.max) + '.'; return; }
@@ -109,7 +111,7 @@ const SEND = (() => {
       go.onclick = review; [amt, note].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); review(); } }));
       const back = h('button', { class: 'btn out sm', type: 'button' }, 'Change'); back.onclick = () => stepWho(toVal);
       left.replaceChildren(h('h3', { style: 'margin:0 0 10px' }, 'Sending to'), person(rcp.name, rcp.hint, back),
-        h('label', { class: 'lbl' }, 'Amount (₦)'), h('div', { class: 'ig' }, ic('wallet', 17), amt), quick, h('label', { class: 'lbl' }, 'Note'), h('div', { class: 'ig' }, ic('file', 17), note), msg, go);
+        h('label', { class: 'lbl' }, 'Amount (₦)'), h('div', { class: 'ig' }, ic('wallet', 17), amt), after, quick, h('label', { class: 'lbl' }, 'Note'), h('div', { class: 'ig' }, ic('file', 17), note), msg, go);
       setTimeout(() => amt.focus(), 30);
     };
 
@@ -163,6 +165,7 @@ const SEND = (() => {
       go.onclick = submit; no.onclick = () => md.remove(); [pass, code].forEach(i => i && i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }));
       md = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Confirm transfer', style: 'z-index:1200' },
         h('div', { class: 'cd pad mbox' }, h('h2', { style: 'margin-bottom:4px' }, 'Confirm transfer'), h('div', { class: 'ramt out' }, N(amount)),
+          h('div', { class: 'rightp' }, h('span', {}, 'Is this the right person?'), h('b', {}, rcp.name), h('small', {}, rcp.hint)),
           rows([['To', rcp.name + ' (' + rcp.hint + ')'], ['Note', noteText || '—'], ['Fee', 'None'], ['Balance after', N(ME.bal - amount)]]),
           h('label', { class: 'lbl' }, info.pin ? 'Confirm with your transfer PIN' : 'Confirm with your password'), h('div', { class: 'ig' }, ic('lock', 17), pass),
           code ? [h('label', { class: 'lbl' }, 'Authenticator code'), h('div', { class: 'ig' }, ic('shield', 17), code)] : null, err, go, no,

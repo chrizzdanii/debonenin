@@ -13,3 +13,7 @@ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isInter
 els.forEach(function(e){io.observe(e)});
 });
 })();
+(function(){if(matchMedia('(max-width:760px)').matches===false&&!matchMedia('(max-width:760px)').addEventListener)return;
+var d=document;function mk(){if(d.getElementById('mbar')||/^\/(login|register|app)/.test(location.pathname))return;
+var b=d.createElement('div');b.id='mbar';b.innerHTML='<a class="ml" href="/login">Login</a><a class="mr" href="/register">Register free</a>';d.body.appendChild(b);d.body.classList.add('hasmbar')}
+if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',mk);else mk()})();

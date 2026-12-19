@@ -103,3 +103,14 @@ a,button,.btn,.ico{touch-action:manipulation}
 }
 
 .prose h2{font-size:26px;margin:32px 0 12px}.prose p,.prose li{color:var(--mut);line-height:1.7;margin:0 0 12px}.prose ol,.prose ul{padding-left:22px;margin:0 0 16px}.prose li{display:list-item;padding:2px 0}.prose a,.relg a{text-decoration:underline}.relg{padding:0}
+
+/* phone: Login and Register stay one tap away; bigger tap targets; no sideways scroll */
+#mbar{display:none}
+@media (max-width:760px){
+  #mbar{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bg,#fff);border-top:1px solid rgba(120,120,150,.25);box-shadow:0 -8px 24px rgba(0,0,0,.08)}
+  #mbar a{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;font-weight:700}
+  #mbar .ml{border:1.5px solid var(--p);color:var(--p)}#mbar .mr{background:var(--p);color:#fff}
+  body.hasmbar{padding-bottom:78px}
+  .btn{min-height:46px}details summary{min-height:44px}
+}
+html,body{overflow-x:hidden}img{max-width:100%;height:auto}

@@ -88,7 +88,8 @@ async function support(m){
   const r=await api('tickets/list');if(!r.ok)return m.append(h('div',{class:'cd pad'},r.msg||'Could not load.'));
   const cat=h('select',{},r.cats.map(c=>h('option',{value:c},c))),sub=h('input',{placeholder:'Short subject, for example: Data not delivered',maxlength:100}),body=h('textarea',{rows:5,maxlength:2000,placeholder:'Tell us what happened. Include the phone or meter number, the amount and the time if you can.',class:'ta'}),msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn'},ic('chat',16),'Send ticket');
   go.onclick=async()=>{go.disabled=true;const x=await api('tickets/new',{category:cat.value,subject:sub.value,body:body.value});go.disabled=false;say(msg,x);if(x.ok){toast(x.msg);location.hash='#/support/'+x.id}};
-  m.append(h('div',{class:'cd pad',style:'max-width:680px'},h('h3',{style:'margin:0 0 4px'},'Open a new ticket'),h('p',{class:'mut',style:'margin:0 0 6px'},'Faster than chat for payment and order problems. We keep the whole conversation in one place.'),field('What is it about?',cat),field('Subject',sub),field('Message',body),msg,go));
+  m.append(h('div',{class:'cd pad',style:'max-width:680px'},h('h3',{style:'margin:0 0 4px'},'Open a new ticket'),h('p',{class:'mut',style:'margin:0 0 6px'},'Faster than chat for payment and order problems. We keep the whole conversation in one place.'),h('div',{class:'lowb',style:'background:var(--yt);border-color:var(--y);color:var(--txt);margin:8px 0 4px'},h('span',{},'Charged but nothing came? First check ',h('a',{href:'#/transactions',style:'font-weight:700;color:var(--y)'},'History'),' and ',h('a',{href:'#/requests',style:'font-weight:700;color:var(--y)'},'My Requests'),'. Many orders finish a few minutes later.')),field('What is it about?',cat),field('Subject',sub),field('Message',body),h('small',{class:'fh',id:'tkc'},'0 / 2000'),msg,go));
+  body.addEventListener('input',()=>{const c=document.getElementById('tkc');if(c)c.textContent=body.value.length+' / 2000'});
   const c=h('div',{class:'cd pad ov',style:'margin-top:20px'});m.append(c);
   if(!r.rows.length)return c.append(emptyBox('chat','No tickets yet','Tickets you open will appear here with our replies.'));
   const t=h('table',{class:'tbl'},h('tr',{},['Subject','Status','Updated',''].map(x=>h('th',{},x))));
@@ -123,6 +124,7 @@ async function referrals(m){
 /* ---------- security and account ---------- */
 function security(m){
   addIcons();m.append(crumb(['Dashboard'],['Security & Account']),titleRow('shield','Security & Account'));
+  m.append(h('p',{class:'mut',style:'max-width:620px;margin:-6px 0 16px'},'Two-step login protects your wallet even if someone learns your password. It takes about two minutes to set up.'));
   twofaCard(m);
   const pw=h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px'},h('h3',{style:'margin:0 0 8px'},'Password'),h('p',{class:'mut',style:'margin:0'},'Changing your password signs you out on every other device.'),h('a',{class:'btn out',href:'#/profile',style:'margin-top:12px'},'Change password'));
   const ex=h('button',{class:'btn out'},ic('download',16),'Download my data'),exm=h('div',{class:'msg',role:'alert'});

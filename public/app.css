@@ -478,3 +478,51 @@ input[type=date]{min-width:0}
 /* a box that sits on the same line as a label or button should not stretch the whole row */
 label>input:is([type=number],[type=date]),.lrow input{width:auto}
 @media (max-width:600px){.tbl input[type=number]{width:100%;max-width:200px}}
+
+/* ===== easier dashboard: slim loading bar, folding menu, quick buttons, hints, phone bottom bar ===== */
+html.loading body::before{content:"";position:fixed;left:0;top:0;height:3px;width:40%;background:var(--y);z-index:2000;border-radius:0 3px 3px 0;animation:ldbar 1.1s ease-in-out infinite}
+@keyframes ldbar{0%{left:-40%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){html.loading body::before{animation:none;width:100%;opacity:.6}}
+
+/* menu sections fold up so the list is short; the section you are in stays open */
+.secb{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;cursor:pointer;text-align:left;margin:0}
+.secb:hover{color:var(--txt)}.secb .ic{transition:transform .2s;transform:rotate(90deg)}.secb[aria-expanded=true] .ic{transform:rotate(-90deg)}
+.grp{display:none}.grp.open{display:block}
+#app.mini .grp{display:block}#app.mini .secb{display:none}
+
+/* big buttons for what people do most */
+.qacts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:0 0 20px}
+.qact{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--card);min-height:104px;transition:transform .15s,border-color .15s,box-shadow .15s}
+.qact:hover{transform:translateY(-2px);border-color:var(--y);box-shadow:var(--shadow)}
+.qact .qi{width:40px;height:40px;border-radius:12px;background:var(--yt);color:var(--y);display:grid;place-items:center;margin-bottom:8px}
+.qact b{font-size:14px}.qact small{color:var(--mut);font-size:12px}
+.qact.pri{background:var(--y);border-color:var(--y);color:#fff}.qact.pri .qi{background:rgba(255,255,255,.2);color:#fff}.qact.pri small{color:rgba(255,255,255,.85)}
+.tile .th{display:block;color:var(--mut);font-weight:500;font-size:11.5px;line-height:1.3;margin-top:-4px;max-width:150px}
+.tile{padding:4px 2px;border-radius:14px}.tile:focus-visible,.qact:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+.tab{min-height:40px}
+
+/* phone bottom bar */
+.bnav{display:none}
+@media (max-width:900px){
+  .qacts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .qact{min-height:96px;padding:12px}
+  .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.06)}
+  .bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:12px;color:var(--mut);font-size:11px;font-weight:700;min-height:48px;justify-content:center}
+  .bnav a.on{color:var(--y);background:var(--yt)}
+  main{padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
+  .chatfab{bottom:calc(74px + env(safe-area-inset-bottom))!important}
+  .toast{bottom:calc(84px + env(safe-area-inset-bottom))!important}
+  .foot{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+}
+@media (max-width:420px){.qacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{.bnav{display:none!important}}
+
+/* ===== helper lines under fields, low-balance notice, "right person?" box ===== */
+.fh{display:block;color:var(--mut);font-size:12.5px;margin:6px 2px 0;line-height:1.4}.fh.ok{color:var(--ok);font-weight:700}
+.lowb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 0;padding:10px 12px;border-radius:12px;border:1px solid #f1c27d;background:#fff7e8;color:#6b4300;font-size:13.5px}
+[data-theme=dark] .lowb{background:#2b2108;border-color:#6b4f12;color:#f4d9a0}
+.rightp{margin:12px 0 4px;padding:14px;border-radius:14px;background:var(--yt);border:1px solid var(--y);text-align:center}
+.rightp span{display:block;font-size:12.5px;color:var(--mut);font-weight:600}.rightp b{display:block;font-size:20px;margin:4px 0 2px;word-break:break-word}.rightp small{color:var(--mut);word-break:break-all}
+/* nothing should ever push the page wider than a small phone */
+img,video,canvas{max-width:100%;height:auto}
+@media (max-width:420px){main{padding-left:12px!important;padding-right:12px!important}.hero{padding:22px 18px}.trow{flex-wrap:wrap}.btn{white-space:normal}}

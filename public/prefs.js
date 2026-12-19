@@ -37,7 +37,7 @@ window.PREFS = (() => {
   function place() {
     if (!fab) return; const w = fab.offsetWidth || 54, hgt = fab.offsetHeight || 54, W = innerWidth, H = innerHeight, p = load().pos;
     let x, y;
-    if (p && typeof p.fx === 'number') { x = p.fx * (W - w); y = p.fy * (H - hgt); } else { x = W - w - 16; y = H - hgt - (W <= 600 ? 92 : 96); } // default: just above the Ask button
+    if (p && typeof p.fx === 'number') { x = p.fx * (W - w); y = p.fy * (H - hgt); } else { x = W - w - 16; y = H - hgt - (W <= 900 ? 150 : 96); } // default: just above the Ask button
     fab.style.left = clamp(x, 6, Math.max(6, W - w - 6)) + 'px'; fab.style.top = clamp(y, 6, Math.max(6, H - hgt - 6)) + 'px';
   }
   function savePos() { const w = fab.offsetWidth, hgt = fab.offsetHeight, W = innerWidth, H = innerHeight; save({ pos: { fx: clamp(parseFloat(fab.style.left) / Math.max(1, W - w), 0, 1), fy: clamp(parseFloat(fab.style.top) / Math.max(1, H - hgt), 0, 1) } }); }
