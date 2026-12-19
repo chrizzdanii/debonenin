@@ -286,8 +286,7 @@ function hero(){
     h('div',{class:'hf'},h('div',{class:'acct'},ic('shield',16),(ONLY_ONLINE()?'Fund securely online: card, bank transfer or USSD':'Fund securely with Paystack: card, bank transfer or USSD')),
       h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/send'},ic('send',15),'Send Money'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
 }
-const HINTS={nin:'Check a NIN, get the slip',phone:'Find a NIN by phone number',demo:'Find a NIN by name and birth date',bvn:'Check a BVN, get the slip',bvnret:'Find a BVN from a phone number',ipe:'Clear a NIN error status',validation:'Fix a NIN that failed validation',personalization:'Get your slip with a tracking ID',modify:'Correct name, phone or address',attest:'Get an official attestation',dobold:'Correct a date of birth',ipemod:'Clearance before a change',selfmod:'Change details yourself',delink:'Change after delinking',data:'Airtime and data bundles',tv:'DStv, GOtv, Startimes',electricity:'Buy prepaid meter tokens',exam:'WAEC, NECO, JAMB pins'};
-const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c'+(n%5)},ic(i,24),hot&&!lock?h('i',{class:'hot'},'HOT'):null,lock?h('i',{class:'hot lk'},'AGENTS'):null),h('span',{},t),HINTS[href.slice(2)]?h('small',{class:'th'},HINTS[href.slice(2)]):null);
+const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c'+(n%5)},ic(i,24),hot&&!lock?h('i',{class:'hot'},'HOT'):null,lock?h('i',{class:'hot lk'},'AGENTS'):null),h('span',{},t));
 const ONLY_ONLINE=()=>CF&&CF.bankOn===false; // admin switched bank transfer off: customers just pick an amount and pay online, and the payment company is not named
 function fundStart(){
   if(!CF.needsFunding||ME.admin)return null;
@@ -295,18 +294,6 @@ function fundStart(){
   return h('div',{class:'cd pad',style:'border:1px solid var(--pri,#0a7);display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px'},
     h('div',{style:'flex:1;min-width:230px'},h('b',{style:'font-size:16px'},'Add money to get started'),h('p',{class:'mut',style:'margin:4px 0 0;font-size:13.5px'},'Your wallet pays for every service. Add money once, then verify, buy data or pay bills in seconds. Bank transfer has no extra fee.')),
     h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
-}
-function quickActions(){
-  const q=(l,sub,i,href,pri)=>h('a',{class:'qact'+(pri?' pri':''),href},h('span',{class:'qi'},ic(i,22)),h('b',{},l),h('small',{},sub));
-  return h('div',{class:'qacts'},q('Fund Wallet','Add money','plus','#/deposit',1),q('Send Money','To any user','send','#/send'),q('Verify NIN','Get slip','finger','#/nin'),q('Buy Data','Airtime & data','phone','#/data'),q('My Results','Saved slips','file','#/results'),q('History','All activity','clock','#/transactions'));
-}
-function recentCard(){
-  const box=h('div',{class:'cd pad',style:'margin-top:18px'},h('div',{style:'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px'},h('h3',{style:'margin:0'},'Recent activity'),h('a',{href:'#/transactions',style:'font-weight:700;font-size:13px;color:var(--y)'},'See all')));
-  const list=h('div',{},h('p',{class:'mut',style:'margin:10px 0 0'},'Loading…'));box.append(list);
-  api('history').then(r=>{if(!document.body.contains(box))return;const rows=(r&&r.rows||[]).slice(0,4);
-    if(!rows.length){list.replaceChildren(h('p',{class:'mut',style:'margin:10px 0 0'},'Nothing yet. Fund your wallet, then try a service above.'));return}
-    list.replaceChildren(...rows.map(x=>h('div',{class:'rowk'},h('div',{style:'min-width:0'},h('div',{style:'font-weight:600;word-break:break-word'},ONLY_ONLINE()?String(x.svc).replace('(Paystack)','(online payment)'):x.svc),h('span',{class:'mut',style:'font-size:12px'},fmt(x.at))),h('b',{style:'color:'+(x.amt>0?'var(--ok)':x.amt<0?'var(--er)':'var(--mut)')},x.amt?(x.amt>0?'+':'-')+N(Math.abs(x.amt)):'—'))))});
-  return box;
 }
 function dashboard(m){
   const box=h('div',{class:'tiles'});
@@ -324,7 +311,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),fundStart()||'',quickActions(),VOICE.card()||'',agentBanner()||'',h('div',{class:'cd pad'},h('h3',{style:'margin:0 0 4px'},'All services'),h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'},'Tap a service to start. The grey line under each name tells you what it does.'),tb,box),recentCard(),guideCard()||'');paintTabs();draw();
+  m.append(hero(),VOICE.card()||'',fundStart()||'',guideCard()||'',agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));

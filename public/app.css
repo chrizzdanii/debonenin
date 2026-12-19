@@ -490,22 +490,9 @@ html.loading body::before{content:"";position:fixed;left:0;top:0;height:3px;widt
 .grp{display:none}.grp.open{display:block}
 #app.mini .grp{display:block}#app.mini .secb{display:none}
 
-/* big buttons for what people do most */
-.qacts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:0 0 20px}
-.qact{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--card);min-height:104px;transition:transform .15s,border-color .15s,box-shadow .15s}
-.qact:hover{transform:translateY(-2px);border-color:var(--y);box-shadow:var(--shadow)}
-.qact .qi{width:40px;height:40px;border-radius:12px;background:var(--yt);color:var(--y);display:grid;place-items:center;margin-bottom:8px}
-.qact b{font-size:14px}.qact small{color:var(--mut);font-size:12px}
-.qact.pri{background:var(--y);border-color:var(--y);color:#fff}.qact.pri .qi{background:rgba(255,255,255,.2);color:#fff}.qact.pri small{color:rgba(255,255,255,.85)}
-.tile .th{display:block;color:var(--mut);font-weight:500;font-size:11.5px;line-height:1.3;margin-top:-4px;max-width:150px}
-.tile{padding:4px 2px;border-radius:14px}.tile:focus-visible,.qact:focus-visible{outline:2px solid var(--y);outline-offset:2px}
-.tab{min-height:40px}
-
 /* phone bottom bar */
 .bnav{display:none}
 @media (max-width:900px){
-  .qacts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-  .qact{min-height:96px;padding:12px}
   .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.06)}
   .bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:12px;color:var(--mut);font-size:11px;font-weight:700;min-height:48px;justify-content:center}
   .bnav a.on{color:var(--y);background:var(--yt)}
@@ -514,7 +501,6 @@ html.loading body::before{content:"";position:fixed;left:0;top:0;height:3px;widt
   .toast{bottom:calc(84px + env(safe-area-inset-bottom))!important}
   .foot{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 }
-@media (max-width:420px){.qacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{.bnav{display:none!important}}
 
 /* ===== helper lines under fields, low-balance notice, "right person?" box ===== */
