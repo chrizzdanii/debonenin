@@ -69,7 +69,7 @@ function tourSteps(kind) {
 let TOUR = null;
 const tourWait = (find, ms = 3000) => new Promise(res => { const t0 = Date.now(); const tick = () => { const e = find(); if (e) return res(e); if (Date.now() - t0 > ms) return res(null); setTimeout(tick, 100) }; tick() });
 const tourFind = s => () => {
-  if (s.sel) { for (const q of s.sel.split(',')) { const e = document.querySelector(q.trim()); if (e && s.side && !e.getClientRects().length) { const g = e.closest('.grpb.shut'); if (g && g.previousElementSibling) g.previousElementSibling.click() } /* a menu group that is closed opens first, so the tour can point at its item */ if (e && e.getClientRects().length) return e } return null }
+  if (s.sel) { for (const q of s.sel.split(',')) { const e = document.querySelector(q.trim()); if (e && e.getClientRects().length) return e } return null }
   if (s.has) return [...document.querySelectorAll('main .cd')].find(b => b.textContent.includes(s.has) && b.getClientRects().length) || null;
   if (s.txt) return [...document.querySelectorAll('main button, main a')].find(b => b.textContent.includes(s.txt) && b.getClientRects().length) || null;
   return null;
