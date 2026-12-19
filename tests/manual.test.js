@@ -37,9 +37,11 @@ test('details are checked before any money moves', async () => {
   const bad = async (variant, f, re, extra = {}) => { const r = await call('ann', 'manual/submit', { variant, f, opId: op(), pass: 'secret123', ...extra }); assert.equal(r.ok, false, JSON.stringify(f)); assert.match(r.msg, re); };
   await bad('mod_name', { ...NAMEF, nin: '123' }, /11 digits/); await bad('mod_name', { ...NAMEF, first: '' }, /First name is required/); await bad('mod_name', { ...NAMEF, first: 'A<b>' }, /letters/);
   await bad('mod_gender', { nin: NIN, gender: 'Robot' }, /valid option/); await bad('self_phone', { nin: NIN, phone: '123' }, /valid Nigerian/);
+  for (const junk of ['1234', '55', '123456', '987654', '111111', '121212', 'abcdef', 'NONE', 'NPC#12345']) await bad('mod_dob_yes', { nin: NIN, npc_no: junk, old_dob: '1990-01-01', new_dob: '1991-02-03' }, /NPC certificate number/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: NIN, old_dob: '1990-01-01', new_dob: '1991-02-03' }, /NPC certificate number/);
   await bad('ipe_mod', { tracking: 'short' }, /10 to 20/); await bad('self_address', { nin: NIN, addr1: 'x', town: 't', lga: 'l', state: 'Nowhere' }, /valid state/);
-  await bad('mod_dob_yes', { nin: NIN, npc_no: '55', old_dob: '1990-01-01', new_dob: '1990-01-01' }, /same/);
-  await bad('mod_dob_yes', { nin: NIN, npc_no: '55', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /Upload the certificate/, { file: null });
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'NPC/2019/48213', old_dob: '1990-01-01', new_dob: '1990-01-01' }, /same/);
+  await bad('mod_dob_yes', { nin: NIN, npc_no: 'NPC/2019/48213', old_dob: '1990-01-01', new_dob: '1991-02-03' }, /Upload the certificate/, { file: null });
   await bad('del_name', { nin: NIN, first: 'Ada', sur: 'Obi' }, /Self-service email is required/);
   await bad('nope', {}, /Choose a service/);
   assert.equal(await bal('ann@test.com'), 100000);

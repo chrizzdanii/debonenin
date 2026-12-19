@@ -47,6 +47,7 @@ window.MAN = (() => {
     if (d.type === 'phone') return h('input', { ...a, inputmode: 'tel', placeholder: d.ph });
     if (d.type === 'email') return h('input', { ...a, type: 'email', inputmode: 'email', placeholder: d.ph || '' });
     if (d.type === 'secret') return h('input', { ...a, type: 'password', autocomplete: 'new-password', placeholder: d.ph || '' });
+    if (d.type === 'npc') return h('input', { ...a, autocapitalize: 'characters', placeholder: d.ph || '' });
     if (d.type === 'track') return h('input', { ...a, autocapitalize: 'characters', placeholder: d.ph });
     return h('input', { ...a, placeholder: d.ph || '' });
   }
