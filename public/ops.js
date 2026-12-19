@@ -18,7 +18,7 @@ const OPS = (() => {
       if (!x.open.length) box.append(emptyBox('check', 'Nothing is stuck', 'Every paid order has a final answer.'));
       else { const t = h('table', { class: 'tbl' }, h('tr', {}, ['Taken', 'Customer', 'Order', 'Amount', ''].map(c => h('th', {}, c))));
         x.open.forEach(o => { const rf = h('button', { class: 'btn sm', type: 'button' }, 'Refund'), dl = h('button', { class: 'btn out sm', type: 'button' }, 'Delivered');
-          const go = async (action, ask) => { const note = prompt(ask, ''); if (note == null) return; rf.disabled = dl.disabled = true; const y = await api('admin/hold/resolve', { id: o.id, action, note }); toast(y.msg || 'Done'); if (y.ok) draw(); else rf.disabled = dl.disabled = false; };
+          const go = async (action, ask) => { const note = await askText(ask, ''); if (note == null) return; rf.disabled = dl.disabled = true; const y = await api('admin/hold/resolve', { id: o.id, action, note }); toast(y.msg || 'Done'); if (y.ok) draw(); else rf.disabled = dl.disabled = false; };
           rf.onclick = () => go('refund', 'Refund ' + N(o.amt) + ' to ' + o.email + '? Add a short note (optional):'); dl.onclick = () => go('delivered', 'Mark as delivered and keep the ' + N(o.amt) + ' charge? Add a short note (optional):');
           t.append(h('tr', {}, h('td', { class: 'mut' }, fmt(o.created)), h('td', {}, h('div', {}, o.name || '—'), h('div', { class: 'mut', style: 'font-size:12px' }, o.email)), h('td', {}, o.label), h('td', { style: 'font-weight:700' }, N(o.amt)), h('td', {}, h('div', { style: 'display:flex;gap:8px' }, rf, dl)))); });
         box.append(t); }
@@ -39,7 +39,7 @@ const OPS = (() => {
       if (!x.rows.length) return box.append(emptyBox('check', status === 'open' ? 'No open reports' : 'No closed reports', ''));
       x.rows.forEach(d => { const act = status === 'open' ? h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' }) : null;
         if (act) { const rv = h('button', { class: 'btn sm', type: 'button' }, 'Reverse'), kp = h('button', { class: 'btn out sm', type: 'button' }, 'Keep');
-          const go = async (decision, ask) => { const note = prompt(ask, ''); if (note == null) return; rv.disabled = kp.disabled = true; const y = await api('admin/p2p/dispute/decide', { id: d.id, decision, note }); toast(y.msg || 'Done'); if (y.ok) draw(); else rv.disabled = kp.disabled = false; };
+          const go = async (decision, ask) => { const note = await askText(ask, ''); if (note == null) return; rv.disabled = kp.disabled = true; const y = await api('admin/p2p/dispute/decide', { id: d.id, decision, note }); toast(y.msg || 'Done'); if (y.ok) draw(); else rv.disabled = kp.disabled = false; };
           rv.onclick = () => go('reverse', 'Reverse ' + N(d.amt) + ' from ' + d.remail + ' back to ' + d.femail + '? Add a note (optional):'); kp.onclick = () => go('reject', 'Keep this transfer as it is. Tell the sender why (required):'); act.append(rv, kp); }
         box.append(h('div', { class: 'rowk', style: 'display:block;padding:14px 0;border-top:1px solid var(--line)' },
           h('div', { style: 'display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap' }, h('b', {}, N(d.amt) + ' · ' + d.ref), h('span', { class: 'mut' }, fmt(d.opened_at))),
@@ -93,7 +93,7 @@ const OPS = (() => {
     const form = () => ({ extra: extra.value, link: link.checked, group: group.value, subject: subject.value, message: message.value });
     const loop = async () => { for (;;) { const x = await api('admin/mailing/run', { action: 'send' }); if (x.job) paint(x.job); if (!x.ok) return toast(x.msg || 'Sending paused.'); if (!x.job.left) return toast('Announcement sent.'); if (!stat.isConnected) return; } };
     test.onclick = async () => { busy(true); const x = await api('admin/mailing/test', form()); busy(false); toast(x.msg); };
-    send.onclick = async () => { if (!confirm('Send this to ' + group.selectedOptions[0].textContent + '? It replaces any unfinished announcement.')) return; busy(true); const x = await api('admin/mailing/run', { action: 'new', ...form() }); if (x.ok) { paint(x.job); await loop(); } else toast(x.msg); busy(false); };
+    send.onclick = async () => { if (!await askOK('Send this to ' + group.selectedOptions[0].textContent + '? It replaces any unfinished announcement.')) return; busy(true); const x = await api('admin/mailing/run', { action: 'new', ...form() }); if (x.ok) { paint(x.job); await loop(); } else toast(x.msg); busy(false); };
     cont.onclick = async () => { busy(true); await loop(); busy(false); };
     const stop = h('input', { placeholder: 'Email that replied STOP', 'aria-label': 'Email to stop' }), sb = h('button', { class: 'btn out sm', type: 'button', on: { click: async () => { const x = await api('admin/mailing/stop', { email: stop.value }); toast(x.msg); if (x.ok) stop.value = ''; } } }, 'Stop emails to this address');
     paint(r.job);

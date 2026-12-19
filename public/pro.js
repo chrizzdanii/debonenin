@@ -18,6 +18,17 @@ const banners=()=>{const w=noticeBar(CF);
   if(CF.mailOn&&CF.emailVerified===false){const b=h('button',{class:'btn out sm'},'Send me the link');b.onclick=async()=>{b.disabled=true;const x=await api('email/resend');b.disabled=false;toast(x.msg||'Done')};w.append(h('div',{class:'bar b-info'},ic('mail',18),h('span',{},'Please confirm your email address so we can send you receipts and reset links.'),b))}
   return w};
 
+/* tap a notification: read it in full in a popup, with a button that takes you to the right page */
+function notifPopup(n){
+  const go=n.link?h('button',{class:'btn',type:'button'},'Open'):null,cl=h('button',{class:'btn out',type:'button'},go?'Close':'Got it');
+  const box=h('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':n.title},h('div',{class:'cd pad mbox'},
+    h('div',{style:'display:flex;gap:12px;align-items:flex-start'},h('div',{class:'ci',style:'flex:none;width:42px;height:42px'},ic('bell',20)),h('div',{style:'min-width:0'},h('h2',{style:'margin:0 0 4px;font-size:18px'},n.title),h('small',{class:'mut'},ago(n.at)+' · '+fmt(n.at)))),
+    n.body?h('p',{style:'white-space:pre-line;margin:14px 0 0;line-height:1.55'},n.body):null,
+    h('div',{style:'display:flex;gap:10px;margin-top:18px;flex-wrap:wrap'},go,cl)));
+  const close=()=>{box.remove();document.removeEventListener('keydown',key)},key=e=>{if(e.key==='Escape')close()};
+  cl.onclick=close;if(go)go.onclick=()=>{close();location.hash=n.link.startsWith('#')?n.link:'#/dashboard'};box.addEventListener('click',e=>{if(e.target===box)close()});document.addEventListener('keydown',key);
+  document.body.append(box);(go||cl).focus()}
+
 /* ---------- notification bell ---------- */
 let bellTimer=0;
 function bell(){
@@ -28,7 +39,7 @@ function bell(){
     const mk=h('button',{class:'btn out sm',type:'button'},'Mark all read');mk.onclick=async e=>{e.stopPropagation();const x=await api('notifs/read',{all:true});paint(x.unread||0);load()};
     panel.replaceChildren(h('div',{class:'nhead'},h('b',{},'Notifications'),r.unread?mk:null),
       r.rows.length?h('div',{class:'nlist'},r.rows.map(n=>{const it=h('button',{class:'nit'+(n.seen?'':' un'),type:'button'},h('b',{},n.title),n.body?h('span',{},n.body):null,h('small',{},ago(n.at)));
-        it.onclick=async()=>{panel.classList.add('hide');if(!n.seen){const x=await api('notifs/read',{id:n.id});paint(x.unread||0)}if(n.link)location.hash=n.link.startsWith('#')?n.link:'#/dashboard'};return it})):h('div',{class:'nempty'},'Nothing yet. Receipts, refunds and replies will show up here.'))};
+        it.onclick=async()=>{panel.classList.add('hide');if(!n.seen){n.seen=1;const x=await api('notifs/read',{id:n.id});paint(x.unread||0)}notifPopup(n)};return it})):h('div',{class:'nempty'},'Nothing yet. Receipts, refunds and replies will show up here.'))};
   btn.onclick=e=>{e.stopPropagation();panel.classList.toggle('hide');if(!panel.classList.contains('hide'))load()};
   window.addEventListener('click',e=>{if(!e.target.closest('.nwrap'))panel.classList.add('hide')});
   clearInterval(bellTimer);bellTimer=setInterval(async()=>{if(!ME||document.hidden)return;const r=await api('notifs');if(r.rows)paint(r.unread)},60000);
@@ -64,7 +75,8 @@ async function transactions(m){
   const r=await api('history');if(!r.rows||!r.rows.length)return c.append(emptyBox('swap','No activity yet','Fund your wallet and run a verification to get started.'));
   const t=h('table',{class:'tbl'},h('tr',{},['Service','Amount','Status','Date',''].map(x=>h('th',{},x))));
   r.rows.forEach(x=>{const b=x.id&&x.amt?h('button',{class:'btn out sm',type:'button','aria-label':'Open receipt'},ic('receipt',14),'Receipt'):null;if(b)b.onclick=()=>receipt(x.id);
-    t.append(h('tr',{},h('td',{},x.svc),h('td',{style:'font-weight:700;color:'+(x.amt>0?'var(--ok)':x.amt<0?'var(--er)':'var(--mut)')},x.amt?sign(x.amt):'—'),h('td',{},h('span',{class:'badge '+(/refund/.test(x.status)?'r':/credit|success/.test(x.status)?'':'y')},x.status)),h('td',{class:'mut'},fmt(x.at)),h('td',{},b)))});
+    const tr=h('tr',{class:b?'rowlink':'',tabindex:b?'0':null,title:b?'Tap to open the receipt':null});if(b){tr.addEventListener('click',()=>receipt(x.id));tr.addEventListener('keydown',e=>{if(e.key==='Enter')receipt(x.id)});b.addEventListener('click',e=>e.stopPropagation())}
+    tr.append(h('td',{},x.svc),h('td',{style:'font-weight:700;color:'+(x.amt>0?'var(--ok)':x.amt<0?'var(--er)':'var(--mut)')},x.amt?sign(x.amt):'—'),h('td',{},h('span',{class:'badge '+(/refund/.test(x.status)?'r':/credit|success/.test(x.status)?'':'y')},x.status)),h('td',{class:'mut'},fmt(x.at)),h('td',{},b));t.append(tr)});
   c.append(t);labelTables(c)}
 
 /* ---------- support tickets (customer) ---------- */
@@ -113,7 +125,7 @@ function security(m){
   const ex=h('button',{class:'btn out'},ic('download',16),'Download my data'),exm=h('div',{class:'msg',role:'alert'});
   ex.onclick=async()=>{ex.disabled=true;const x=await api('account/export');ex.disabled=false;if(!x.ok)return say(exm,x);save('DEBONE-my-data-'+iso(new Date())+'.json',JSON.stringify(x.data,null,2));say(exm,{ok:true,msg:'Downloaded.'})};
   const dp=h('input',{type:'password',autocomplete:'current-password',placeholder:'Your password'}),dc=h('input',{placeholder:'Authenticator code (if you use one)',inputmode:'numeric',maxlength:7,autocomplete:'off'}),dt=h('input',{placeholder:'Type DELETE to confirm',autocomplete:'off'}),dm=h('div',{class:'msg',role:'alert'}),dd=h('button',{class:'btn out danger'},ic('trash',16),'Delete my account');
-  dd.onclick=async()=>{if(!confirm('This permanently deletes your account and personal details. It cannot be undone. Continue?'))return;dd.disabled=true;const x=await api('account/delete',{pass:dp.value,code:dc.value,confirm:dt.value});dd.disabled=false;if(x.ok){location.hash='';location.reload()}else say(dm,x)};
+  dd.onclick=async()=>{if(!await askOK('This permanently deletes your account and personal details. It cannot be undone. Continue?'))return;dd.disabled=true;const x=await api('account/delete',{pass:dp.value,code:dc.value,confirm:dt.value});dd.disabled=false;if(x.ok){location.hash='';location.reload()}else say(dm,x)};
   m.append(pw,h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px'},h('h3',{style:'margin:0 0 8px'},'Your data'),h('p',{class:'mut',style:'margin:0 0 12px'},'Download a copy of your profile, wallet history, requests and support tickets.'),ex,exm),
     ME.admin?null:h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px;border-color:var(--er)'},h('h3',{style:'margin:0 0 8px;color:var(--er)'},'Delete account'),h('p',{class:'mut',style:'margin:0 0 12px'},'Removes your name, email, phone number and saved results for good. Your wallet must be empty and nothing may be pending. Payment records stay without your personal details, as financial rules require.'),h('div',{class:'ig'},ic('lock'),dp),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('shield'),dc),h('div',{style:'height:10px'}),h('div',{class:'ig'},ic('file'),dt),dm,dd))}
 

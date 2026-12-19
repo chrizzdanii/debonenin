@@ -145,3 +145,7 @@ Also emailed now: suspended / reactivated account, two-step login turned off, re
 - Scripts and styles carry `?v=<hash>` and are cached for a year, so repeat visits open almost instantly. Run `npm run stamp` before every deploy (`npm test` checks it).
 - Web fonts load after the page is shown, so a slow font server cannot blank the page. If the first request is stuck, the app shows a "Slow connection" card with a Try again button.
 - `node scripts/set-domain.js https://yourdomain.com` moves every page, the sitemap and robots.txt to your own domain.
+
+
+## NIN modification services done by hand (manual.js)
+Run `supabase/12-manual-jobs.sql` once. Customers request NIN modification, attestation, DOB above 5 years, IPE modification clearance, self-service and delinked modification; the price is taken from the wallet, you get an email and in-app alert, and you finish each job under Admin -> Modification Jobs (Mark completed, or Cannot complete to refund). Prices per role, on/off switches and a waiting-time note are under Modification Jobs -> Prices & settings. NIMC logins and certificate files are deleted when a job is finished.

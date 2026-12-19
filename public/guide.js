@@ -303,7 +303,7 @@ async function resultsPage(m) {
     const view = h('button', { class: 'btn out sm' }, 'View'), dl = h('button', { class: 'btn sm' }, ic('down', 14), 'Download'), del = h('button', { class: 'btn out sm' }, 'Delete');
     view.onclick = async () => { view.disabled = true; const d = await api('results/get', { id: x.id }); view.disabled = false; if (!d.ok) return toast(d.msg); modal(x.label + ' · ' + fmt(d.at), resultCard({ data: d.data || {}, photo: d.photo, pdf: d.pdf }, 'slip')) };
     dl.onclick = async () => { dl.disabled = true; const d = await api('results/get', { id: x.id }); dl.disabled = false; if (!d.ok) return toast(d.msg); if (!d.pdf) return toast('This result has no PDF slip. Use View to see the details.'); downloadB64Pdf(d.pdf, x.label.replace(/\W+/g, '_') + '_' + x.id + '.pdf'); toast('Downloaded. No charge.') };
-    del.onclick = async () => { if (!confirm('Delete this result now? It cannot be recovered.')) return; const d = await api('results/delete', { id: x.id }); toast(d.msg); if (d.ok) render() };
+    del.onclick = async () => { if (!await askOK('Delete this result now? It cannot be recovered.')) return; const d = await api('results/delete', { id: x.id }); toast(d.msg); if (d.ok) render() };
     t.append(h('tr', {}, h('td', { class: 'mut' }, fmt(x.at)), h('td', { style: 'font-weight:600' }, x.label), h('td', { class: 'mut' }, x.hint || '—'), h('td', {}, h('span', { class: 'badge y' }, left(x.at))), h('td', { style: 'white-space:nowrap;display:flex;gap:8px' }, view, x.has_pdf ? dl : h('span', { class: 'mut', style: 'align-self:center' }, 'no PDF'), del)));
   });
   c.append(t);

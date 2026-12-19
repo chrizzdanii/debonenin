@@ -294,6 +294,7 @@ customer: { title: 'For customers', sections: [
   ['tip', 'Check the phone number, smart card or meter number carefully before you confirm. If an order fails, the money returns to your wallet automatically. If it says “pending”, do not buy again: wait and check Transactions.'],
 ]},
 { id: 'c-agency', title: 'IPE, NIN validation and NIN personalisation', blocks: [
+  ['p', '**NIN modification services.** Under NIN MODIFICATION in the menu you can request NIN modification (name, phone, date of birth, address, gender), NIN attestation, NIN DOB above 5 years, IPE modification clearance, self service modification and modification after delinking. Fill the form, confirm with your PIN and agree to the consent agreement. Your wallet is charged and our team does the work. You are told by email and in the app when it is completed, or your money is returned with the reason. Follow every request under **My Modification Requests**.'],
   ['p', 'These are agency services. They are not instant. You submit the request, we process it with the provider, and you check progress under **My Requests**.'],
   ['table', ['Service', 'What you type'], [
     ['IPE clearance', 'The tracking ID.'],

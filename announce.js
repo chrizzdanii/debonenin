@@ -23,9 +23,14 @@ module.exports = function mountAnnounce({ app, E, q, all, run, adm, wrap, limit,
     const out = await stopped();
     return [...new Set([...inv, ...reg].map(r => r.e))].filter(e => /^\S+@\S+\.\S+$/.test(e) && !/@deleted\.invalid$/.test(e) && !out.has(e));
   }
+  /* Plain, personal-looking email. Gmail sends a message to Promotions when it looks like marketing: coloured banner, big button,
+     many images or styles. So announcements are sent as simple text with a plain link, the way a person writes. */
   function build(subject, message, button) {
     const paras = message.split(/\n{2,}/).map(p => mail.esc(p).replace(/\n/g, '<br>'));
-    return mail.layout({ title: mail.esc(subject), intro: paras[0], lines: paras.slice(1), button, footer: 'You are receiving this from DEBONE Digital Hub. To stop these emails, reply with the word STOP.' });
+    const link = button ? `<p style="margin:0 0 14px">${mail.esc(button.label)}: <a href="${mail.esc(button.url)}">${mail.esc(button.url)}</a></p>` : '';
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#222">${paras.map(x => `<p style="margin:0 0 14px">${x}</p>`).join('')}${link}<p style="margin:18px 0 0">DEBONE Digital Hub</p><p style="margin:10px 0 0;font-size:12px;color:#777">To stop these emails, reply with the word STOP.</p></div>`;
+    const text = message + (button ? '\n\n' + button.label + ': ' + button.url : '') + '\n\nDEBONE Digital Hub\nTo stop these emails, reply with the word STOP.';
+    return { html, text };
   }
   const deliver = (to, subject, message, button) => { const m = build(subject, message, button); return mail.send({ to, subject, html: m.html, text: m.text, replyTo: ADMIN || undefined }); };
   const view = j => j && { subject: j.subject, total: j.total, sent: j.sent, failed: j.failed, left: j.todo.length };

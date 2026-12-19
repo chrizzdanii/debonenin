@@ -57,7 +57,7 @@ const uidOf = async w => (await db.q('SELECT id FROM users WHERE email=?', w + '
 
 test('dormant accounts: reminders at the right time, once, never to active users, and opt-out works', async () => {
   await db.x("UPDATE users SET created=now() - interval '20 days' WHERE email='cy@test.com'");                  // never funded, 20 days
-  await db.x("UPDATE users SET created=now() - interval '2 days 3 hours', email_verified=0 WHERE email='dee@test.com'"); // email still unconfirmed
+  await db.x("UPDATE users SET created=now() - interval '2 days', email_verified=0 WHERE email='dee@test.com'"); // email still unconfirmed
   await db.x("UPDATE users SET created=now() - interval '60 days' WHERE email='eve@test.com'");
   await db.x("INSERT INTO tx(uid,svc,amt,status,at) VALUES(?,?,?,?, now() - interval '40 days')".replace('?', String(await uidOf('eve'))).replace('?', "'Wallet funding'").replace('?', '3000').replace('?', "'credited'"));
   await db.x("UPDATE users SET bal=3000 WHERE email='eve@test.com'");

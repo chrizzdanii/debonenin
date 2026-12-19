@@ -343,5 +343,5 @@ module.exports = function mountTransfers(ctx) {
     res.json({ ok: true, msg: 'Kept. The sender was told why.' });
   }));
 
-  return { check, ready, disputeCount };
+  return { check, ready, disputeCount, verify, hasPin };
 };

@@ -201,7 +201,7 @@ const SEND = (() => {
       h('p', { class: 'mut', style: 'font-size:12.5px;margin:10px 0 0' }, 'Transfers are free and instant. Every transfer is recorded below with who sent it and who received it. A wrong transfer can be reversed with the Reverse button (the money must still be in the receiver’s wallet). To stop one person from sending, use Block sending on the Users page.'), msg, save));
     const c = h('div', { class: 'cd pad ov' }), q = h('input', { placeholder: 'Search a reference, email or phone…', 'aria-label': 'Search transfers' }), body = h('div', {});
     const rv = x => { if (x.reversed_at) return h('span', { class: 'badge', title: x.reverse_reason || '' }, 'Reversed'); const b = h('button', { class: 'btn out sm', type: 'button' }, 'Reverse');
-      b.onclick = async () => { const why = prompt('Why are you reversing ' + x.ref + ' (' + N(x.amt) + ')? This moves the money back from ' + x.remail + ' to ' + x.femail + '.'); if (why == null) return;
+      b.onclick = async () => { const why = await askText('Why are you reversing ' + x.ref + ' (' + N(x.amt) + ')? This moves the money back from ' + x.remail + ' to ' + x.femail + '.'); if (why == null) return;
         b.disabled = true; const y = await api('admin/p2p/reverse', { ref: x.ref, reason: why }); toast(y.msg || 'Done'); if (y.ok) { const z = await api('admin/p2p', { q: q.value }); if (z.ok && z.ready) draw(z.rows); } else b.disabled = false; };
       return b; };
     const draw = list => { body.replaceChildren(); if (!list.length) return body.append(h('p', { class: 'mut' }, 'No transfers found.'));
