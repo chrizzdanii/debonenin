@@ -836,12 +836,19 @@ async function aAgents(m){
 
 /* ===== boot ===== */
 const slowApi=(a,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:c.signal}).then(r=>r.json()).catch(()=>null).finally(()=>clearTimeout(t))};
-function retryCard(){root.replaceChildren(h('div',{style:'min-height:100vh;display:grid;place-items:center;padding:24px'},h('div',{class:'cd pad',style:'max-width:420px;text-align:center'},h('h2',{style:'margin-bottom:8px'},'Slow connection'),h('p',{class:'mut',style:'margin:0 0 16px'},'We could not reach DEBONE yet. Your data is safe. Check your network and try again.'),h('button',{class:'btn w',type:'button',on:{click:()=>{root.replaceChildren();boot()}}},'Try again'))))}
+function retryCard(){root.replaceChildren(h('div',{style:'min-height:100vh;display:grid;place-items:center;padding:24px'},h('div',{class:'cd pad',style:'max-width:420px;text-align:center'},h('h2',{style:'margin-bottom:8px'},'Almost there'),h('p',{class:'mut',style:'margin:0 0 16px'},'We are still connecting. Your data is safe. Tap the button to continue.'),h('button',{class:'btn w',type:'button',on:{click:()=>{root.replaceChildren();boot()}}},'Continue'))));window.addEventListener('online',()=>{if(!ME){root.replaceChildren();boot()}},{once:true})}
 async function boot(){
-  const slow=setTimeout(()=>{if(!root.childNodes.length)root.append(h('p',{class:'mut',style:'text-align:center;padding:40px 20px'},'Loading… slow connection, please wait.'))},4000);
+  const slow=setTimeout(()=>{if(!root.childNodes.length)root.append(h('p',{class:'mut',style:'text-align:center;padding:40px 20px'},'Loading your dashboard…'))},4000);
   PUBP=api('public');
   guideInit();await PRO.handleVerify();
-  const r=await slowApi('me',25000);clearTimeout(slow);
+  /* Never show the "Slow connection" card on the first hiccup: try again quietly (a sleeping server or a weak network often needs a second go). */
+  let r=null;
+  for(let n=0;n<4&&r===null;n++){
+    if(n)await new Promise(ok=>setTimeout(ok,Math.min(1500*n,4000)));
+    r=await slowApi('me',n?15000:20000);
+    if(r===null&&navigator.onLine===false){await new Promise(ok=>{window.addEventListener('online',ok,{once:true});setTimeout(ok,15000)})}
+  }
+  clearTimeout(slow);
   if(r===null){PUBP=null;return retryCard()}
   if(!r.ok){ME=null;return authView()}
   ME=r.user;CF=r;buildPages(r.services);shell();

@@ -36,12 +36,6 @@ window.MAN = (() => {
   }
 
   /* ---------- the request form ---------- */
-  /* NPC certificate number: 2 letters + 15 digits (17 characters). Same rule as validators.js on the server. */
-  const NPC_RE = /^[A-Z]{2}\d{15}$/;
-  const patterned = d => { if (d.length < 6) return false; if (/^(\d)\1+$/.test(d)) return true; let up = true, down = true; for (let i = 1; i < d.length; i++) { const st = (Number(d[i]) - Number(d[i - 1]) + 10) % 10; if (st !== 1) up = false; if (st !== 9) down = false; } if (up || down) return true; for (let p = 2; p <= 3; p++) if (d.length >= p * 3 && d.split('').every((c, i) => c === d[i % p])) return true; return false; };
-  const npcClean = v => String(v == null ? '' : v).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  const checkNpc = raw => { const v = npcClean(raw); if (!NPC_RE.test(v)) return { err: 'The NPC certificate number must be 17 characters: 2 letters followed by 15 digits, exactly as printed on the certificate.' }; if (patterned(v.slice(2))) return { err: 'That does not look like a real NPC certificate number. Copy it exactly from the certificate.' }; return { v }; };
-  const checkPostal = raw => { const v = String(raw || '').replace(/[\s-]/g, ''); if (!/^\d{6}$/.test(v)) return { err: 'The postal code must be exactly 6 digits.' }; if (/^(\d)\1+$/.test(v)) return { err: 'That does not look like a real postal code.' }; return { v }; };
   const todayIso = () => new Date().toISOString().slice(0, 10);
   const fileData = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: f.name, dataUrl: r.result }); r.onerror = no; r.readAsDataURL(f); });
   function input(d, states) {
@@ -49,14 +43,35 @@ window.MAN = (() => {
     if (d.type === 'select' || d.type === 'state') { const s = h('select', { 'aria-label': d.label }, h('option', { value: '' }, d.ph || 'Select'), (d.type === 'state' ? states : d.opts).map(o => h('option', { value: o }, o))); return s; }
     if (d.type === 'file') return h('input', { type: 'file', accept: 'image/jpeg,image/png,application/pdf', 'aria-label': d.label });
     if (d.type === 'date') return h('input', { type: 'date', max: todayIso(), min: '1900-01-01', 'aria-label': d.label });
-    if (d.type === 'nin') return h('input', { ...a, inputmode: 'numeric', placeholder: d.ph || '11-digit NIN' });
+    if (d.type === 'nin') return h('input', { ...a, inputmode: 'numeric', maxlength: 14, placeholder: d.ph || '11-digit NIN' });
+    if (d.type === 'npc') return h('input', { ...a, maxlength: 24, autocapitalize: 'characters', spellcheck: 'false', placeholder: d.ph || 'e.g. AB123456789012345' });
+    if (d.type === 'postal') return h('input', { ...a, inputmode: 'numeric', maxlength: 6, placeholder: d.ph || '6-digit postal code' });
     if (d.type === 'phone') return h('input', { ...a, inputmode: 'tel', placeholder: d.ph });
     if (d.type === 'email') return h('input', { ...a, type: 'email', inputmode: 'email', placeholder: d.ph || '' });
     if (d.type === 'secret') return h('input', { ...a, type: 'password', autocomplete: 'new-password', placeholder: d.ph || '' });
-    if (d.type === 'npc') return h('input', { ...a, autocapitalize: 'characters', spellcheck: 'false', placeholder: d.ph || 'AB followed by 15 digits' });
-    if (d.type === 'postal') return h('input', { ...a, inputmode: 'numeric', placeholder: d.ph || '6 digits' });
     if (d.type === 'track') return h('input', { ...a, autocapitalize: 'characters', placeholder: d.ph });
     return h('input', { ...a, placeholder: d.ph || '' });
+  }
+  /* Same format rules as the server (manual.js). The server always checks again; this only tells the customer early. */
+  const NPC_RE = /^[A-Z]{2}\d{15}$/;
+  function fix(d, el) { // tidy what is typed as they type
+    if (d.type === 'npc') el.value = el.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 17);
+    else if (d.type === 'postal') el.value = el.value.replace(/\D/g, '').slice(0, 6);
+    else if (d.type === 'nin') el.value = el.value.replace(/[^\d]/g, '').slice(0, 11);
+  }
+  function bad(d, raw) { // returns a message, or '' when the value is fine
+    const v = String(raw || '').trim(), nm = d.label.replace(/ \(.*\)$/, '');
+    if (!v) return '';
+    if (d.type === 'nin') return /^\d{11}$/.test(v.replace(/[\s-]/g, '')) ? '' : 'The NIN must be exactly 11 digits.';
+    if (d.type === 'npc') { const x = v.replace(/[\s-]/g, '').toUpperCase(); if (!NPC_RE.test(x)) return 'The NPC certificate number must be 17 characters: 2 letters followed by 15 numbers (for example AB123456789012345). Copy it exactly from the certificate.'; const dg = x.slice(2); return /^(\d)\1{14}$/.test(dg) || '12345678901234567890'.includes(dg) || '09876543210987654321'.includes(dg) ? 'That NPC certificate number is not real. Copy it exactly from the certificate.' : ''; }
+    if (d.type === 'phone') return /^(?:\+?234\d{10}|0[789]\d{9})$/.test(v.replace(/[\s\-()]/g, '')) && /^(?:\+?234|0)[789]/.test(v.replace(/[\s\-()]/g, '')) ? '' : nm + ' must be a valid Nigerian number, like 08031234567.';
+    if (d.type === 'postal') return /^\d{6}$/.test(v) ? '' : nm + ' must be 6 digits, or leave it empty.';
+    if (d.type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? '' : nm + ' is not a valid email address.';
+    if (d.type === 'track') return /^[A-Za-z0-9]{10,20}$/.test(v.replace(/\s/g, '')) ? '' : 'The tracking ID must be 10 to 20 letters and numbers.';
+    if (d.type === 'name') return /^[\p{L}\p{M}][\p{L}\p{M}' .\-]*$/u.test(v) ? '' : nm + ' can only have letters, spaces, hyphens and apostrophes.';
+    if (d.type === 'place') return /^[\p{L}\p{M}][\p{L}\p{M}0-9' .,()\/&\-]*$/u.test(v) && /\p{L}.*\p{L}/u.test(v) ? '' : nm + ' must be a real name with letters, not just numbers or symbols.';
+    if (d.type === 'address') return v.length >= 5 && /\p{L}/u.test(v) ? '' : nm + ' must be a proper address with letters and at least 5 characters.';
+    return '';
   }
   function form(r, v, host, S) {
     const inputs = {}, opId = { v: newOp() }, msg = h('div', { class: 'msg', role: 'alert' });
@@ -67,9 +82,9 @@ window.MAN = (() => {
     v.fields.forEach(d => {
       if (d.head) return startGrid(d.head);
       const el = input(d, r.states); inputs[d.k] = el;
-      const wrap = h('div', { class: 'fcell' + (d.wide || d.type === 'file' ? ' wide' : '') }, lbl(d), d.type === 'secret' ? h('div', { class: 'ig' }, el, h('button', { type: 'button', class: 'eyeb', 'aria-label': 'Show or hide', on: { click: () => { el.type = el.type === 'password' ? 'text' : 'password'; } } }, ic('eye', 18))) : h('div', { class: 'ig' }, el), d.hint ? h('small', { class: 'mut', style: 'display:block;margin-top:6px' }, d.hint) : null);
-      if (d.type === 'npc') { const hn = wrap.querySelector('small'); el.addEventListener('input', () => { const c = npcClean(el.value).slice(0, 17); if (el.value !== c) el.value = c; const n = c.length; if (!n) { hn.textContent = d.hint; hn.style.color = ''; return; } if (n < 17) { hn.textContent = n + ' of 17 characters' + (n >= 2 && !/^[A-Z]{2}\d*$/.test(c) ? '. It starts with 2 letters, then 15 digits.' : ''); hn.style.color = ''; return; } const x = checkNpc(c); hn.textContent = x.err ? x.err : '✓ 17 characters. Good.'; hn.style.color = x.err ? 'var(--er)' : 'var(--ok)'; }); }
-      if (d.type === 'postal') el.addEventListener('input', () => { const c = el.value.replace(/\D/g, '').slice(0, 6); if (el.value !== c) el.value = c; });
+      const note = h('small', { class: 'fh' }); el.addEventListener('input', () => { fix(d, el); note.textContent = ''; note.className = 'fh'; });
+      el.addEventListener('blur', () => { const e = bad(d, el.value); note.textContent = e; note.style.color = e ? 'var(--err,#d33)' : ''; });
+      const wrap = h('div', { class: 'fcell' + (d.wide || d.type === 'file' ? ' wide' : '') }, lbl(d), d.type === 'secret' ? h('div', { class: 'ig' }, el, h('button', { type: 'button', class: 'eyeb', 'aria-label': 'Show or hide', on: { click: () => { el.type = el.type === 'password' ? 'text' : 'password'; } } }, ic('eye', 18))) : h('div', { class: 'ig' }, el), d.hint ? h('small', { class: 'mut', style: 'display:block;margin-top:6px' }, d.hint) : null, ['npc', 'postal', 'nin', 'phone', 'email', 'track', 'name', 'place', 'address'].includes(d.type) ? note : null);
       (d.sec ? loginGrid : grid).append(wrap);
     });
     const pin = h('input', { type: 'password', inputmode: r.pin ? 'numeric' : 'text', maxlength: r.pin ? 4 : 100, autocomplete: 'off', placeholder: r.pin ? 'Enter 4-digit PIN' : 'Enter your account password', 'aria-label': r.pin ? 'Transaction PIN' : 'Account password' });
@@ -86,8 +101,9 @@ window.MAN = (() => {
       const f = {}; let file = null;
       for (const d of v.fields) { if (d.head) continue; const el = inputs[d.k]; if (d.type === 'file') { file = el.files[0] || null; if (!file) { msg.textContent = 'Upload the picture of the NPC certificate.'; el.focus(); return; } if (file.size > 5 * 1024 * 1024) { msg.textContent = 'The certificate file is larger than 5 MB.'; return; } continue; }
         f[d.k] = el.value; if (d.req && !String(f[d.k]).trim()) { msg.textContent = d.label.replace(/ \((optional|compulsory)\)$/, '') + ' is required.'; el.focus(); return; }
-        if (d.type === 'npc') { const x = checkNpc(f[d.k]); if (x.err) { msg.textContent = x.err; el.focus(); return; } f[d.k] = x.v; }
-        if (d.type === 'postal' && String(f[d.k]).trim()) { const x = checkPostal(f[d.k]); if (x.err) { msg.textContent = x.err; el.focus(); return; } f[d.k] = x.v; } }
+        const e = d.type === 'secret' ? '' : bad(d, f[d.k]); if (e) { msg.textContent = e; el.focus(); return; }
+        if (d.type === 'date' && f[d.k] && (f[d.k] > todayIso() || f[d.k] < '1900-01-01')) { msg.textContent = d.label.replace(/ \((optional|compulsory)\)$/, '') + ' must be a real date between 1900 and today.'; el.focus(); return; } }
+      if (f.old_dob && f.new_dob && f.old_dob === f.new_dob) { msg.textContent = 'The new date of birth is the same as the current one.'; return; }
       if (!pin.value) { msg.textContent = r.pin ? 'Enter your 4-digit transaction PIN.' : 'Enter your account password.'; pin.focus(); return; }
       if (!(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) return; /* Not agreed: consent() already took them back to the dashboard */ }
       go.disabled = true; go.lastChild.textContent = 'Submitting…';
@@ -220,5 +236,5 @@ window.MAN = (() => {
   }
 
   const pages = {}; SVC.forEach(s => { pages[s[0]] = m => page(s[0], m); });
-  return { ...pages, modjobs: mine, admin, tiles, navItems, checkNpc, checkPostal };
+  return { ...pages, modjobs: mine, admin, tiles, navItems };
 })();
