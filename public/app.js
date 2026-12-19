@@ -213,25 +213,18 @@ const NAV=()=>[
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
   ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
 const curView=()=>(location.hash.slice(2)||'dashboard').split('?')[0];
-const SB_KEEP=new Set(['MAIN PORTAL','FINANCE & WALLET','IDENTITY & VERIFICATIONS']); // open at first; the rest are one tap away
-const sbOpen={};
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
-  NAV().forEach(([t,items])=>{
-    const here=items.some(x=>x[0]===curView());if(here)sbOpen[t]=true;if(!(t in sbOpen))sbOpen[t]=SB_KEEP.has(t);
-    const grp=h('div',{class:'grp'+(sbOpen[t]?' open':'')});
-    const hd=h('button',{class:'sec secb',type:'button','aria-expanded':String(!!sbOpen[t]),on:{click:()=>{sbOpen[t]=!sbOpen[t];grp.classList.toggle('open',sbOpen[t]);hd.setAttribute('aria-expanded',String(!!sbOpen[t]))}}},h('span',{},t),ic('chev',14));
-    sb.append(hd,grp);
-    items.forEach(([v,l,i,bd])=>{
+  NAV().forEach(([t,items])=>{sb.append(h('div',{class:'sec'},t));items.forEach(([v,l,i,bd])=>{
     const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
-    if(v==='wa'){if(CF.whatsapp)grp.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
-    else if(v==='logout')grp.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
-    else grp.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
+    if(v==='wa'){if(CF.whatsapp)sb.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
+    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
+    else sb.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
   return sb;
 }
 function toggleSide(){const a=$('#app');if(innerWidth<=900)a.classList.toggle('open');else a.classList.toggle('mini')}
 function topbar(){
-  const inp=h('input',{placeholder:'What do you need? e.g. NIN, data, send money',autocomplete:'off'}),dd=h('div',{class:'dd hide'});
+  const inp=h('input',{placeholder:'Search services, NIN, BVN, wallet…',autocomplete:'off'}),dd=h('div',{class:'dd hide'});
   const find=()=>{const t=inp.value.trim().toLowerCase();dd.replaceChildren();if(!t){dd.classList.add('hide');return}
     const all=[...PAGES.map(p=>[p.id,p.t,p.i]),['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['send','Send Money','send'],['transactions','Transactions','swap'],['requests','My Requests','file'],['results','My Results','file'],['guide','Guide & Tour','book'],['agent','Agent Verification','badge'],['profile','Profile Settings','user'],['security','Security & Account','shield'],['support','Support Tickets','help'],['referrals','Refer & Earn','gift']].filter(x=>x[1].toLowerCase().includes(t)).slice(0,7);
     all.forEach(([v,l,i])=>dd.append(h('a',{href:'#/'+v,on:{click:()=>{inp.value='';dd.classList.add('hide')}}},ic(i,16),l)));
@@ -245,11 +238,7 @@ function topbar(){
     h('button',{class:'sq','aria-label':'Switch light or dark mode',on:{click:flipTheme},html:'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}),
     PRO.bell(),uc);
 }
-function bottomNav(){
-  const it=(v,l,i)=>h('a',{href:'#/'+v,'data-v':v},ic(i,22),h('span',{},l));
-  return h('nav',{class:'bnav','aria-label':'Quick menu'},it('dashboard','Home','dash'),it('wallet','Wallet','wallet'),it('send','Send','send'),it('results','Results','file'),it('profile','Account','user'));
-}
-function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),bottomNav(),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
+function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
 const setBal=n=>{ME.bal=n;paintBal()};
 const balTxt=()=>hideBal?'₦ ••••••':N(ME.bal);
 const paintBal=()=>document.querySelectorAll('.balv').forEach(e=>e.textContent=balTxt());
@@ -263,8 +252,7 @@ const lowBal=why=>/balance|insufficient|not enough|fund/i.test(String(why||''))?
 /* ===== router ===== */
 function render(){
   if(!ME)return;const v=curView(),m=$('#main');m.replaceChildren();$('#app').classList.remove('open');window.scrollTo(0,0);
-  document.querySelectorAll('.it[data-v]').forEach(a=>{const on=a.dataset.v===v;a.classList.toggle('on',on);if(on){const g=a.closest('.grp');if(g)g.classList.add('open')}});
-  document.querySelectorAll('.bnav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  document.querySelectorAll('.it[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v||(v==='more'&&0)));
   const p=PAGES.find(x=>x.id===v);
   PREFS.mountMic();
   FUNNEL.track(v.startsWith('transfer/')?'transfer':v.startsWith('support/')?'support':v);

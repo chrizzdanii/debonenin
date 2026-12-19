@@ -484,25 +484,6 @@ html.loading body::before{content:"";position:fixed;left:0;top:0;height:3px;widt
 @keyframes ldbar{0%{left:-40%}100%{left:100%}}
 @media (prefers-reduced-motion:reduce){html.loading body::before{animation:none;width:100%;opacity:.6}}
 
-/* menu sections fold up so the list is short; the section you are in stays open */
-.secb{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;cursor:pointer;text-align:left;margin:0}
-.secb:hover{color:var(--txt)}.secb .ic{transition:transform .2s;transform:rotate(90deg)}.secb[aria-expanded=true] .ic{transform:rotate(-90deg)}
-.grp{display:none}.grp.open{display:block}
-#app.mini .grp{display:block}#app.mini .secb{display:none}
-
-/* phone bottom bar */
-.bnav{display:none}
-@media (max-width:900px){
-  .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.06)}
-  .bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:12px;color:var(--mut);font-size:11px;font-weight:700;min-height:48px;justify-content:center}
-  .bnav a.on{color:var(--y);background:var(--yt)}
-  main{padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
-  .chatfab{bottom:calc(74px + env(safe-area-inset-bottom))!important}
-  .toast{bottom:calc(84px + env(safe-area-inset-bottom))!important}
-  .foot{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
-}
-@media print{.bnav{display:none!important}}
-
 /* ===== helper lines under fields, low-balance notice, "right person?" box ===== */
 .fh{display:block;color:var(--mut);font-size:12.5px;margin:6px 2px 0;line-height:1.4}.fh.ok{color:var(--ok);font-weight:700}
 .lowb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 0;padding:10px 12px;border-radius:12px;border:1px solid #f1c27d;background:#fff7e8;color:#6b4300;font-size:13.5px}
