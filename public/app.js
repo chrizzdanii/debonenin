@@ -44,7 +44,13 @@ const flipTheme=()=>{const t=document.documentElement.dataset.theme==='dark'?'li
 const ic=(n,s=18)=>h('span',{class:'ic',html:'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(I[n]||'')+'</svg>'});
 const N=n=>'₦'+Number(n||0).toLocaleString('en-NG');
 const fmt=s=>{const t=String(s),d=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t)?t:t.replace(' ','T')+'Z');return isNaN(d)?s:d.toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'})};
-const api=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json().catch(()=>({ok:false,msg:'The service is temporarily unavailable. Before trying again, check Transactions to see whether you were charged.'}))).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
+const apiRaw=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json().catch(()=>({ok:false,msg:'The service is temporarily unavailable. Before trying again, check Transactions to see whether you were charged.'}))).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
+let _pend=0,_pt=0;
+const api=(a,d)=>{_pend++;clearTimeout(_pt);_pt=setTimeout(()=>{if(_pend>0)document.documentElement.classList.add('loading')},300);
+  return apiRaw(a,d).finally(()=>{_pend=Math.max(0,_pend-1);if(!_pend){clearTimeout(_pt);document.documentElement.classList.remove('loading')}})};
+document.addEventListener('input',e=>{const t=e.target;if(!t||t.tagName!=='INPUT'||t.inputMode!=='numeric'||t.type==='number')return;
+  const v=t.value,c=t.type==='password'?v.replace(/\D/g,''):v.replace(/[^\d+\s-]/g,'');if(c!==v){const p=t.selectionStart-(v.length-c.length);t.value=c;try{t.setSelectionRange(p,p)}catch(_){}}});
+const FHINT={nin:'11 digits. To see your NIN, dial *346# on the phone linked to it.',bvn:'11 digits. To see your BVN, dial *565*0# on the phone linked to your bank.',phone:'The phone number, for example 08012345678.',number:'Digits only.'};
 function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);setTimeout(()=>e.remove(),4200)}
 let ME=null,CF={},SV={},PAGES=[],hideBal=true,tabSel='All Services',tileQ='';
 const root=$('#root');
@@ -238,7 +244,10 @@ const balTxt=()=>hideBal?'₦ ••••••':N(ME.bal);
 const paintBal=()=>document.querySelectorAll('.balv').forEach(e=>e.textContent=balTxt());
 const crumb=(...p)=>h('div',{class:'crumb'},p.map((x,i)=>[i?' / ':'',i===p.length-1?h('b',{},x[0]):h('a',{href:x[1]||'#/dashboard'},x[0])]));
 const titleRow=(icn,t,pill,...extra)=>h('div',{class:'trow'},h('div',{class:'tav'},ic(icn,18)),h('h1',{},t),pill?h('span',{class:'pill'},pill):null,h('div',{class:'sp'},extra,backBtn()));
-const emptyBox=(i,t,s)=>h('div',{class:'empty'},h('div',{class:'ci'},ic(i,36)),h('b',{},t),h('span',{},s));
+const emptyBox=(i,t,s,act)=>h('div',{class:'empty'},h('div',{class:'ci'},ic(i,36)),h('b',{},t),h('span',{},s),act?h('div',{style:'margin-top:16px'},act):null);
+const goBtn=(label,href,icn)=>h('a',{class:'btn',href},icn?ic(icn,16):null,label);
+// when a request fails because the balance is too low, show a clear next step
+const lowBal=why=>/balance|insufficient|not enough|fund/i.test(String(why||''))?goBtn('Fund my wallet','#/deposit','plus'):null;
 
 /* ===== router ===== */
 function render(){
@@ -345,7 +354,11 @@ function pageView(m,p){
   const fields=h('div'),feeV=h('b',{},N(cur.price)),msg=h('div',{class:'msg'}),inputs={};
   const build=()=>{fields.replaceChildren();Object.keys(inputs).forEach(k=>delete inputs[k]);
     Object.entries(cur.fields).forEach(([k,l])=>{const ch=cur.choices&&cur.choices[k],opt=(cur.optional||[]).includes(k);const big=ch&&ch.length>40&&ch.every(c=>Array.isArray(c));const dlId='dl_'+cur.key+'_'+k;const i=big?(()=>{const m={};ch.forEach(c=>{m[c[0]]=c[0];m[c[1]+' ('+c[0]+')']=c[0];if(!(c[1] in m))m[c[1]]=c[0]});const x=h('input',{list:dlId,placeholder:'Type the bank name or code…',autocomplete:'off'});x.map=m;document.getElementById(dlId)?.remove();document.body.append(h('datalist',{id:dlId},ch.map(c=>h('option',{value:c[1]+' ('+c[0]+')'}))));return x})():ch?h('select',{},[h('option',{value:''},opt?'Not sure / any':'Choose…'),...ch.map(c=>h('option',{value:Array.isArray(c)?c[0]:c},Array.isArray(c)?c[1]:c))]):h('input',{placeholder:l,autocomplete:'off',inputmode:(/^(nin|bvn|phone|bankAccount|bankCode|bank_code|meter_number|tcc_number|tax_number)$/.test(k)||(k==='number'&&['bank_account','bank_account_match','tin_by_nin','tin_by_phone','tin_by_cac'].includes(cur.key)))?'numeric':null,maxlength:(k==='nin'||k==='bvn')?11:null});inputs[k]=i;
-      fields.append(h('label',{class:'lbl'},l,' ',opt?null:h('i',{},'*')),h('div',{class:'ig'},ic(k==='nin'?'finger':k==='bvn'?'shieldck':'file',17),i))});feeV.textContent=N(cur.price);nudge()};
+      const hint=h('small',{class:'fh'},FHINT[k]||'');
+      if(k==='nin'||k==='bvn'){i.setAttribute('inputmode','numeric');i.maxLength=11;i.addEventListener('input',()=>{const n=i.value.replace(/\D/g,'').length;hint.textContent=n===0?FHINT[k]:n===11?'✓ 11 digits. Good.':n+' of 11 digits';hint.className='fh'+(n===11?' ok':'')})}
+      fields.append(h('label',{class:'lbl'},l,' ',opt?null:h('i',{},'*')),h('div',{class:'ig'},ic(k==='nin'?'finger':k==='bvn'?'shieldck':'file',17),i),hint.textContent?hint:null)});feeV.textContent=N(cur.price);nudge();lowWarn()};
+  const lowBox=h('div');
+  const lowWarn=()=>{lowBox.replaceChildren();if(ME.admin||ME.bal>=cur.price)return;lowBox.append(h('div',{class:'lowb',role:'alert'},h('span',{},'Your balance is ',h('b',{},N(ME.bal)),'. This costs ',h('b',{},N(cur.price)),'.'),h('a',{class:'btn sm',href:'#/deposit'},ic('plus',14),'Fund wallet')))};
   const nudge=()=>{nudgeBox.replaceChildren();if(ME.admin||ME.agent||!(cur.agentPrice<cur.price))return;nudgeBox.append(h('a',{href:'#/agent',style:'display:block;margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px dashed var(--y);font-size:13px;text-decoration:none;color:inherit'},'Verified agents pay ',h('b',{},N(cur.agentPrice)),' for this. Get verified and save ',h('b',{},N(cur.price-cur.agentPrice)),' on every check.'))};
   const nudgeBox=h('div');
   const tier=p.keys.length>1?h('select',{on:{change:e=>{cur=SV[e.target.value];build()}}},p.keys.map(k=>h('option',{value:k},SV[k].label.replace(/^.*?- /,'')+' — '+N(SV[k].price)))):null;
@@ -353,24 +366,28 @@ function pageView(m,p){
   const res=h('div',{class:'cd'}),resBody=h('div');const emptyR=()=>resBody.replaceChildren(emptyBox('idcard','Results will appear here','Fill in the details on the left and click "'+(async_?'Submit Request':'Verify Now')+'" to begin.'));emptyR();
   res.append(h('div',{class:'ch r'},ic('user',18),async_?'Request Status':'Verification Result'),resBody);
   const go=h('button',{class:'btn w'},ic('search',17),async_?'Submit Request':'Verify Now');
-  go.onclick=async()=>{go.disabled=true;msg.className='msg';msg.textContent='';
+  go.onclick=async()=>{msg.className='msg';msg.textContent='';
+    for(const[k,l]of Object.entries(cur.fields)){const el=inputs[k],v=(el.value||'').trim(),opt=(cur.optional||[]).includes(k);
+      if(!v&&!opt){msg.textContent='Please fill in: '+l+'.';el.focus();return}
+      if((k==='nin'||k==='bvn')&&!/^\d{11}$/.test(v)){msg.textContent='A '+k.toUpperCase()+' has exactly 11 digits. You typed '+v.replace(/\D/g,'').length+'. Please check it. You have not been charged.';el.focus();return}}
+    go.disabled=true;
     const f={};Object.keys(inputs).forEach(k=>{const v=inputs[k].value.trim(),m=inputs[k].map;f[k]=m&&v in m?m[v]:v});
     const pr=progressBox(async_?'Submitting your request…':'Verifying…');resBody.replaceChildren(pr);res.scrollIntoView({behavior:'smooth',block:'nearest'});
     const x=await api('run',{service:cur.key,f});go.disabled=false;
     if(x.bal!=null){setBal(x.bal)}
-    if(!x.ok){pr.stop();const why=x.msg||'We could not complete this request. Please try again.';resBody.replaceChildren(emptyBox('alert','Request not completed',why));msg.textContent=why;return}
+    if(!x.ok){pr.stop();const why=x.msg||'We could not complete this request. Please try again.';resBody.replaceChildren(emptyBox('alert','Request not completed',why,lowBal(why)));msg.textContent=why;return}
     await pr.finish();pageResult(resBody,x,p.id);if(x.submitted)CF.pending=(CF.pending||0)+1};
   const fc=h('div',{class:'cd'},h('div',{class:'ch'},ic('shield',18),p.t,h('span',{class:'pl2'},async_?'Agency Service':'Instant Verification')),
     h('div',{class:'cb'},h('p',{class:'d'},p.d),tier?[h('label',{class:'lbl'},'Slip type'),h('div',{class:'ig'},ic('tag',17),tier)]:null,nudgeBox,fields,
       h('div',{class:'fee'},ic('tag',18),h('span',{style:'font-weight:600'},ME.admin?'Provider price (no markup):':ME.staff?'Staff price:':ME.agent?'Agent price:':'Service Fee:'),feeV),
-      h('div',{class:'sub'},h('span',{},'Prepaid wallet deduction'),h('span',{},'Wallet Balance: ',h('b',{class:'balv'},balTxt()))),msg,go));
+      h('div',{class:'sub'},h('span',{},'Prepaid wallet deduction'),h('span',{},'Wallet Balance: ',h('b',{class:'balv'},balTxt()))),lowBox,msg,go));
   m.append(h('div',{class:'two'},fc,res));
 }
 
 /* ===== wallet / deposit / transactions / requests / profile ===== */
 function wallet(m){
   const eye=h('button',{class:'btn out',on:{click:()=>{hideBal=!hideBal;paintBal();eye.lastChild.textContent=hideBal?'Show Balances':'Hide Balances'}}},ic('eye',16),h('span',{},hideBal?'Show Balances':'Hide Balances'));
-  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn out',href:'#/send'},ic('send',16),'Send Money'),h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
+  m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn out',href:'#/transactions'},ic('clock',16),'History'),h('a',{class:'btn out',href:'#/send'},ic('send',16),'Send Money'),h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
   m.append(h('p',{class:'mut',style:'margin:-14px 0 22px'},'Manage your funds, spending and wallet history.'));
   const card=h('div',{class:'wc'},h('div',{style:'display:flex;align-items:center;gap:12px'},h('div',{class:'chipc'}),h('span',{class:'badge y'},CF.paystack?'PAYSTACK READY':'PAYMENTS OFF')),
     h('div',{class:'hl'},'TOTAL AVAILABLE FUNDS'),h('div',{class:'big'},h('span',{class:'balv'},balTxt())),
@@ -383,21 +400,21 @@ function wallet(m){
     h('div',{class:'cd pad',style:'margin-top:16px'},h('h3',{style:'margin-bottom:10px'},'How funding works'),h('ul',{class:'ck'},[ONLY_ONLINE()?'Pay securely online (card, bank transfer or USSD).':'Pay securely with Paystack (card, bank transfer or USSD).','Your wallet is credited automatically once payment is confirmed.','Failed or empty checks are refunded to this wallet.','Successful results are saved in My Results for 30 days, so you can open them again for free.'].map(t=>h('li',{},ic('check',15),t)))))));
 }
 function deposit(m){
-  const live=!!CF.paystackLive,only=ONLY_ONLINE();let mode=only?'paystack':'bank';
+  const live=!!CF.paystackLive,only=ONLY_ONLINE();let mode=only||live?'paystack':'bank';
   m.append(crumb(['Dashboard'],['Wallet','#/wallet'],['Deposit & Funding']),h('div',{class:'trow'},h('div',{},h('h1',{style:'font-size:24px'},'Fund Your Wallet'),h('p',{class:'mut'},only?(live?'Choose how much to add, then continue to pay securely.':'Funding is temporarily unavailable. Please try again later.'):live?'Pay by bank transfer or with Paystack.':'Fund your wallet by bank transfer. Paystack is temporarily unavailable.')),h('div',{class:'sp'},h('a',{class:'btn out',href:'#/wallet'},'← Back to Wallet'))));
   const amt=h('input',{type:'number',min:100,max:500000,step:1,inputmode:'numeric',placeholder:'Enter amount in naira'}),msg=h('div',{class:'msg',role:'alert'});
   {const pre=Number(new URLSearchParams((location.hash.split('?')[1]||'')).get('amt'));if(pre>=100&&pre<=500000)amt.value=pre}
-  const go=only?h('button',{class:'btn w',disabled:!live},ic('card',17),'Continue to pay'):h('button',{class:'btn w'},ic('bank',17),'Continue to bank transfer');
+  const go=only?h('button',{class:'btn w',disabled:!live},ic('card',17),'Continue to pay'):mode==='paystack'?h('button',{class:'btn w'},ic('card',17),'Pay with Paystack'):h('button',{class:'btn w'},ic('bank',17),'Continue to bank transfer');
   const quote=h('div',{class:'sub',style:'margin-top:0'});
   const upd=()=>{const a=Math.floor(Number(amt.value));quote.replaceChildren();if(mode==='paystack'&&a>=100&&a<=500000){const g=grossFor(a);quote.append(h('span',{},(only?'Payment fee: ':'Paystack fee: ')+N(g-a)),h('span',{},'You pay: ',h('b',{},N(g))))}};amt.addEventListener('input',upd);
-  const bankTile=h('button',{class:'mt on',type:'button'},ic('bank',22),h('div',{},h('b',{},'Bank transfer'),h('span',{},'Send from any bank app · confirmed by us')));
-  const psTile=h('button',{class:'mt'+(live?'':' off'),type:'button'},ic('card',22),h('div',{},h('b',{},'Paystack'),h('span',{},live?'Card · Bank transfer · USSD':'Temporarily unavailable')),live?null:h('span',{class:'badge y',style:'margin-left:auto'},'Unavailable'));
+  const bankTile=h('button',{class:'mt'+(mode==='bank'?' on':''),type:'button'},ic('bank',22),h('div',{},h('b',{},'Bank transfer'),h('span',{},'Send from any bank app · confirmed by us')));
+  const psTile=h('button',{class:'mt'+(live?'':' off')+(mode==='paystack'?' on':''),type:'button'},ic('card',22),h('div',{},h('b',{},live?'Pay online (fastest)':'Paystack'),h('span',{},live?'Card · Bank transfer · USSD · wallet is credited at once':'Temporarily unavailable')),live?null:h('span',{class:'badge y',style:'margin-left:auto'},'Unavailable'));
   const pick=k=>{if(k==='paystack'&&!live){msg.textContent='Paystack is temporarily unavailable. Please fund your wallet by bank transfer.';return}mode=k;msg.textContent='';bankTile.classList.toggle('on',k==='bank');psTile.classList.toggle('on',k==='paystack');go.replaceChildren(ic(k==='bank'?'bank':'card',17),k==='bank'?'Continue to bank transfer':'Pay with Paystack');upd()};
   bankTile.onclick=()=>pick('bank');psTile.onclick=()=>pick('paystack');
   go.onclick=async()=>{go.disabled=true;msg.textContent='';
     if(mode==='bank'){const x=await api('transfer/create',{amount:Number(amt.value)});go.disabled=false;if(x.ok)location.hash='#/transfer/'+x.transfer.ref;else msg.textContent=x.msg;return}
     const x=await api('pay/init',{amount:Number(amt.value)});go.disabled=false;if(x.ok)location.href=x.url;else msg.textContent=x.msg};
-  const left=h('div',{class:'cd pad'},only?null:h('div',{class:'mts'},bankTile,psTile),
+  const left=h('div',{class:'cd pad'},only?null:h('div',{class:'mts'},live?psTile:bankTile,live?bankTile:psTile),
     only||CF.bankReady?null:h('p',{class:'msg'},'Bank transfer is not set up yet. Please contact support.'),
     h('label',{class:'lbl',style:only?'':'margin-top:18px'},'Amount'),h('div',{class:'ig'},ic('wallet',17),amt),h('div',{class:'qa'},[1000,2000,5000,10000,20000].map(n=>h('button',{class:'tab',on:{click:()=>{amt.value=n;upd()}}},N(n)))),quote,msg,go);
   const right=h('div',{},h('div',{class:'cd pad'},h('h3',{style:'margin-bottom:6px'},'Limits & Thresholds'),[['Minimum deposit',N(100)],['Maximum single deposit',N(500000)],...(only?[['Payment fee','Shown before you pay']]:[['Bank transfer fee','None']])].map(([a,b])=>h('div',{class:'rowk'},h('span',{class:'mut'},a),h('b',{},b)))),
@@ -481,7 +498,7 @@ async function transferPage(m,ref){
 }
 async function transactions(m){
   m.append(crumb(['Dashboard'],['Transactions']),titleRow('swap','Transactions'));const c=h('div',{class:'cd pad ov'});m.append(c);
-  const r=await api('history');if(!r.rows||!r.rows.length)return c.append(emptyBox('swap','No activity yet','Fund your wallet and run a verification to get started.'));
+  const r=await api('history');if(!r.rows||!r.rows.length)return c.append(emptyBox('swap','No activity yet','Fund your wallet and run a verification to get started.',goBtn('Fund my wallet','#/deposit','plus')));
   const t=h('table',{class:'tbl'},h('tr',{},['Service','Amount','Status','Date'].map(x=>h('th',{},x))));
   r.rows.forEach(x=>t.append(h('tr',{},h('td',{},ONLY_ONLINE()?String(x.svc).replace('(Paystack)','(online payment)'):x.svc),h('td',{style:'font-weight:700;color:'+(x.amt>0?'var(--ok)':x.amt<0?'var(--er)':'var(--mut)')},x.amt?(x.amt>0?'+':'-')+N(Math.abs(x.amt)):'—'),h('td',{},h('span',{class:'badge '+(/refund/.test(x.status)?'r':/credit|success/.test(x.status)?'':'y')},x.status)),h('td',{class:'mut'},fmt(x.at)))));
   c.append(t);
@@ -489,7 +506,7 @@ async function transactions(m){
 async function requests(m){
   m.append(crumb(['Dashboard'],['NIN Services','#/dashboard'],['My Requests']),titleRow('file','My Requests','IPE · Validation · Personalisation · Data & bills'));
   const c=h('div',{class:'cd pad ov'}),out=h('div',{class:'cd',style:'margin-top:20px'});out.classList.add('hide');m.append(c,out);
-  const r=await api('reqs');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','IPE clearance, NIN validation, personalisation and any data, TV, electricity or exam-pin order that is still being confirmed appear here.'));
+  const r=await api('reqs');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','IPE clearance, NIN validation, personalisation and any data, TV, electricity or exam-pin order that is still being confirmed appear here.',goBtn('Go to services','#/dashboard','dash')));
   const t=h('table',{class:'tbl'},h('tr',{},['Service','Status','Date',''].map(x=>h('th',{},x))));
   r.rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status),b=h('button',{class:'btn out sm'},'Check status');
     b.onclick=async()=>{const body=h('div',{},h('p',{class:'mut'},'Checking…')),box=modal(x.label,body);b.disabled=true;const y=await api('req/check',{id:x.id});b.disabled=false;if(y.bal!=null)setBal(y.bal);
@@ -501,7 +518,8 @@ function profile(m){
   m.append(crumb(['Dashboard'],['Profile Settings']),titleRow('user','Profile Settings'));
   const name=h('input',{value:ME.name||'',autocomplete:'name'}),cur=h('input',{type:'password',autocomplete:'current-password',placeholder:'Only needed to change your password'}),pass=h('input',{type:'password',placeholder:'At least 8 characters',autocomplete:'new-password'}),msg=h('div',{class:'msg',role:'alert'}),b=h('button',{class:'btn'},'Save changes');
   b.onclick=async()=>{const x=await api('profile',{name:name.value,current:cur.value,pass:pass.value});msg.className='msg'+(x.ok?' good':'');msg.textContent=x.msg;if(x.ok){ME.name=name.value;cur.value='';pass.value=''}};
-  m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass),msg,b),PREFS.card());
+  name.maxLength=80;const eyeP=h('button',{type:'button','aria-label':'Show or hide passwords',on:{click:()=>{const t=pass.type==='password'?'text':'password';pass.type=t;cur.type=t}}},ic('eye'));
+  m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('p',{class:'mut',style:'margin:0 0 4px;font-size:13px'},'Only change what you need. To change just your name, leave both password boxes empty.'),h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass,eyeP),h('small',{class:'fh'},'At least 8 characters. Use letters and numbers.'),msg,b),PREFS.card());
 }
 /* ===== admin ===== */
 async function aOverview(m){
