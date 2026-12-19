@@ -9,7 +9,7 @@
    - every send carries a one-time operation id, so a double tap, a slow network or a retry can never send twice;
    - the sender's wallet can never go below zero, and a sender can never send to themselves or to a suspended or deleted account;
    - per-transfer and per-day limits (the admin can change them or switch the feature off);
-   - the recipient's name is shown only partly (first name + initials) before sending, and look-ups are rate-limited. */
+   - the recipient's full name is shown before sending so the sender can confirm it is the right person (their email stays partly hidden), and look-ups are rate-limited. */
 'use strict';
 const crypto = require('crypto');
 const Mailer = require('./mailer');
@@ -36,9 +36,8 @@ module.exports = function mountTransfers(ctx) {
 
   /* ---------- how people are shown to each other ---------- */
   const maskEmail = e => { const [a, b] = String(e || '').split('@'); return a.slice(0, 2) + '***@' + (b || ''); };
-    const maskName = u => { const w = String(u.name || '').trim().split(/\s+/).filter(Boolean); return w.length ? [w[0], ...w.slice(1).map(x => x[0].toUpperCase() + '.')].join(' ') : maskEmail(u.email); }; // "Adebayo Olusegun Bamidele" -> "Adebayo O. B."
   const fullName = u => String(u.name || '').trim() || maskEmail(u.email);
-  const person = u => ({ name: maskName(u), hint: maskEmail(u.email) });
+  const person = u => ({ name: fullName(u), hint: maskEmail(u.email) });
 
   async function findUser(raw, X = { q }) {
     const s = String(raw || '').trim().toLowerCase();
@@ -146,7 +145,7 @@ module.exports = function mountTransfers(ctx) {
           await X.run('UPDATE users SET bal=bal-? WHERE id=?', amt, me.id);
           await X.run('UPDATE users SET bal=bal+? WHERE id=?', amt, to.id);
           // two wallet-history lines. They are "credited" entries (like the admin's fund / deduct), so the books stay balanced and no revenue is counted: money only moved.
-          await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', me.id, ('Transfer to ' + maskName(to) + ' (' + ref + ')').slice(0, 120), -amt, 'credited');
+          await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', me.id, ('Transfer to ' + fullName(to) + ' (' + ref + ')').slice(0, 120), -amt, 'credited');
           await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', to.id, ('Transfer from ' + fullName(me) + ' <' + maskEmail(me.email) + '> (' + ref + ')').slice(0, 120), amt, 'credited');
           return { ok: true, ref, at: ins.rows[0].at };
         });
@@ -164,16 +163,16 @@ module.exports = function mountTransfers(ctx) {
     // tell both people (a notice or an email that fails never undoes a transfer)
     try {
       if (PRO && PRO.notify) {
-        await PRO.notify(me.id, 'wallet', 'Transfer sent', N(amt) + ' was sent to ' + maskName(to) + '. Reference ' + r.ref + '.', '#/send');
+        await PRO.notify(me.id, 'wallet', 'Transfer sent', N(amt) + ' was sent to ' + fullName(to) + '. Reference ' + r.ref + '.', '#/send');
         await PRO.notify(to.id, 'wallet', 'Money received', N(amt) + ' was added to your wallet by ' + fullName(me) + (note ? ' (“' + note + '”)' : '') + '.', '#/transactions');
       }
       if (PRO && PRO.mail && PRO.mail.ready()) {
         const m = PRO.mail.layout({ title: 'You received ' + N(amt), intro: esc(fullName(me)) + ' sent <b>' + esc(N(amt)) + '</b> to your DEBONE wallet.', lines: [note ? 'Message: ' + esc(note) : '', 'Reference: ' + esc(r.ref)].filter(Boolean), button: { label: 'Open my wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/wallet' } });
         await soon(PRO.mail.send({ to: to.email, subject: N(amt) + ' received in your DEBONE wallet', html: m.html, text: m.text }));
       }
-      if (PRO && PRO.emailUser) await PRO.emailUser(me.id, N(amt) + ' sent from your DEBONE wallet', { title: 'Transfer sent', intro: 'You sent <b>' + esc(N(amt)) + '</b> to ' + esc(maskName(to)) + '.', lines: ['Reference: ' + esc(r.ref), 'If you did not do this, change your password and contact support now.'] });
+      if (PRO && PRO.emailUser) await PRO.emailUser(me.id, N(amt) + ' sent from your DEBONE wallet', { title: 'Transfer sent', intro: 'You sent <b>' + esc(N(amt)) + '</b> to ' + esc(fullName(to)) + '.', lines: ['Reference: ' + esc(r.ref), 'If you did not do this, change your password and contact support now.'] });
     } catch (e) { console.error('transfer notice', e.message); }
-    res.json({ ok: true, msg: N(amt) + ' was sent to ' + maskName(to) + '.', transfer: view({ ref: r.ref, amt, note, at: r.at }, person(to)), bal: (await q('SELECT bal FROM users WHERE id=?', me.id)).bal });
+    res.json({ ok: true, msg: N(amt) + ' was sent to ' + fullName(to) + '.', transfer: view({ ref: r.ref, amt, note, at: r.at }, person(to)), bal: (await q('SELECT bal FROM users WHERE id=?', me.id)).bal });
   }));
 
   /* ---------- the 4-digit transfer PIN: set or change it with the password (and the authenticator code when on) ---------- */
@@ -197,7 +196,7 @@ module.exports = function mountTransfers(ctx) {
 
   /* ---------- history and receipt: only the sender or the receiver can see a transfer ---------- */
   const row = (t, me) => { const out = t.from_uid === me; return { ref: t.ref, reversed: !!t.reversed_at, dir: out ? 'out' : 'in', amount: t.amt, note: t.note || '', at: t.at,
-    party: out ? maskName({ name: t.rname, email: t.remail }) : fullName({ name: t.fname, email: t.femail }), hint: maskEmail(out ? t.remail : t.femail) }; };
+    party: out ? fullName({ name: t.rname, email: t.remail }) : fullName({ name: t.fname, email: t.femail }), hint: maskEmail(out ? t.remail : t.femail) }; };
   const SEL = `SELECT t.ref,t.amt,t.note,t.at,t.reversed_at,t.from_uid,t.to_uid,f.name fname,f.email femail,r.name rname,r.email remail
     FROM wallet_transfers t JOIN users f ON f.id=t.from_uid JOIN users r ON r.id=t.to_uid`;
   app.post('/api/p2p/list', auth, need, wrap(async (req, res) => res.json({ ok: true, rows: (await all(SEL + ' WHERE t.from_uid=? OR t.to_uid=? ORDER BY t.id DESC LIMIT 50', req.user.id, req.user.id)).map(t => row(t, req.user.id)) })));
@@ -317,7 +316,7 @@ module.exports = function mountTransfers(ctx) {
         f.name fname,f.email femail,r.name rname,r.email remail
       FROM transfer_disputes d JOIN wallet_transfers w ON w.ref=d.ref JOIN users f ON f.id=w.from_uid JOIN users r ON r.id=w.to_uid
       WHERE d.opened_by=? OR w.to_uid=? ORDER BY d.id DESC LIMIT 30`, req.user.id, req.user.id);
-    res.json({ ok: true, rows: rows.map(d => { const mine = d.opened_by === req.user.id; return { id: d.id, ref: d.ref, amount: d.amt, status: d.status, role: mine ? 'sender' : 'receiver', reason: d.reason, reply: d.reply || '', agrees: d.agrees, decision: d.decision || '', note: d.status === 'closed' ? d.note || '' : '', at: d.opened_at, needsReply: !mine && d.status === 'open' && !d.reply_at, party: mine ? maskName({ name: d.rname, email: d.remail }) : fullName({ name: d.fname, email: d.femail }) }; }) });
+    res.json({ ok: true, rows: rows.map(d => { const mine = d.opened_by === req.user.id; return { id: d.id, ref: d.ref, amount: d.amt, status: d.status, role: mine ? 'sender' : 'receiver', reason: d.reason, reply: d.reply || '', agrees: d.agrees, decision: d.decision || '', note: d.status === 'closed' ? d.note || '' : '', at: d.opened_at, needsReply: !mine && d.status === 'open' && !d.reply_at, party: mine ? fullName({ name: d.rname, email: d.remail }) : fullName({ name: d.fname, email: d.femail }) }; }) });
   }));
 
   app.post('/api/admin/p2p/disputes', adm, need, dneed, wrap(async (req, res) => {

@@ -204,7 +204,7 @@ customer: { title: 'For customers', sections: [
   ['p', '**Send Money** moves naira from your wallet to another DEBONE user’s wallet. It is instant, there is **no fee**, and you find the person by their **email (Gmail or any other) or phone number**.'],
   ['steps', [
     'Open **Send Money** from the menu, the Dashboard or the Wallet page.',
-    'Type the person’s email or phone number and tap **Continue**. You see their name partly hidden (for example “Bob K.”) and part of their email so you can be sure it is the right person. You can also tap a recent person.',
+    'Type the person’s email or phone number and tap **Continue**. You see their full name (for example “Bob Kareem Ade”) and part of their email so you can be sure it is the right person. You can also tap a recent person.',
     'Check the name. If it is not who you expect, tap **Change**.',
     'Type the **amount** and, if you like, a short **note** (for example “Rent”). Tap **Review transfer**.',
     'Check the summary, then confirm with your **transfer PIN** (or your password until you set a PIN). If you use two-step login, also type the 6-digit code from your authenticator app. Tap **Send**.',

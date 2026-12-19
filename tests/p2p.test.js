@@ -41,10 +41,10 @@ test('the screen reports that sending is ready, with limits that start at the de
   assert.equal((await call('nobody', 'p2p/send', { to: 'bob@test.com', amount: 500, pass: 'x', opId: op() })).status, 401);
 });
 
-test('look-up by email (any case), by phone and by +234 number; only a partly hidden name is shown', async () => {
-  const e = await call('ann', 'p2p/lookup', { to: '  BOB@Test.com ' }); assert.equal(e.ok, true); assert.equal(e.recipient.name, 'Bob K. A.'); assert.equal(e.recipient.hint, 'bo***@test.com');
+test('look-up by email (any case), by phone and by +234 number; the full name is shown but the email is partly hidden', async () => {
+  const e = await call('ann', 'p2p/lookup', { to: '  BOB@Test.com ' }); assert.equal(e.ok, true); assert.equal(e.recipient.name, 'Bob Kareem Ade'); assert.equal(e.recipient.hint, 'bo***@test.com');
   assert.equal(JSON.stringify(e).includes('bob@test.com'), false); assert.equal(JSON.stringify(e).includes(phones.bob), false); // the full email and phone are never sent back
-  assert.equal((await call('ann', 'p2p/lookup', { to: phones.bob })).recipient.name, 'Bob K. A.');
+  assert.equal((await call('ann', 'p2p/lookup', { to: phones.bob })).recipient.name, 'Bob Kareem Ade');
   assert.equal((await call('ann', 'p2p/lookup', { to: '+234' + phones.bob.slice(1) })).ok, true);
   assert.equal((await call('ann', 'p2p/lookup', { to: '234' + phones.bob.slice(1) })).ok, true);
 });
@@ -67,7 +67,7 @@ test('look-ups are rate limited so nobody can scan for accounts', async () => {
 test('a normal transfer: both wallets move together, both get a history line, a notice and a receipt; the books stay balanced', async () => {
   const total = await sum(), a0 = await bal('ann'), b0 = await bal('bob');
   const r = await send('ann', 'bob@test.com', 5000, { note: 'Thanks for the data  <b>bundle</b>' }); assert.equal(r.ok, true, r.msg);
-  assert.match(r.transfer.ref, /^TF-[0-9A-F]{10}$/); assert.equal(r.transfer.amount, 5000); assert.equal(r.transfer.to.name, 'Bob K. A.'); assert.equal(r.bal, a0 - 5000);
+  assert.match(r.transfer.ref, /^TF-[0-9A-F]{10}$/); assert.equal(r.transfer.amount, 5000); assert.equal(r.transfer.to.name, 'Bob Kareem Ade'); assert.equal(r.bal, a0 - 5000);
   assert.equal(await bal('ann'), a0 - 5000); assert.equal(await bal('bob'), b0 + 5000); assert.equal(await sum(), total); // no naira created or lost
   const rows = await db.q('SELECT uid,svc,amt,status FROM tx WHERE svc LIKE ? ORDER BY id', '%' + r.transfer.ref + '%'); assert.equal(rows.length, 2);
   assert.deepEqual(rows.map(x => x.amt).sort((x, y) => x - y), [-5000, 5000]); assert.ok(rows.every(x => x.status === 'credited'));
