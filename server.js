@@ -35,9 +35,6 @@ async function tx(fn) { // everything inside succeeds together or not at all
    Fields marked VERIFY are not in the docs you sent; confirm names in your provider docs. */
 const S = {};
 const add = (key, group, label, price, url, fields, o = {}) => S[key] = { key, group, label, price, url, fields, kind: 'slip', ...o };
-const RX = (re, msg) => [re, msg, true]; // spaces and dashes are ignored, so "ABC-123DE" and "ABC123DE" are the same
-const RC_RULE = RX(/^(?!0+$)\d{1,9}$/, 'RC / BN number must be digits only (no “RC” or “BN” letters), for example 1234567.');
-const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}' .\-]*$/u;
 const nin = { nin: 'NIN (11 digits)' }, ph = { nin: 'Phone number (11 digits)' }, bvn = { bvn: 'BVN (11 digits)' };
 add('nin_premium', 'NIN', 'NIN slip - Premium', 300, 'nin_by_nin.php', nin);
 add('nin_standard', 'NIN', 'NIN slip - Standard', 250, 'nin_standard_slip.php', nin);
@@ -50,7 +47,7 @@ add('phone_regular', 'NIN', 'NIN by phone - Regular', 200, 'nin_by_phone_regular
 add('nin_demo', 'NIN', 'NIN by demographics', 300, 'nin_by_demo.php', { firstname: 'First name', lastname: 'Last name', dob: 'Date of birth (DD-MM-YYYY)', gender: 'Gender (optional)' }, { optional: ['gender'], dobDmy: true, choices: { gender: ['MALE', 'FEMALE'] } });
 add('bvn_premium', 'BVN', 'BVN slip - Premium', 250, 'bvn_premium_slip.php', bvn);
 add('bvn_standard', 'BVN', 'BVN slip - Standard', 200, 'bvn_full_details_slip.php', bvn);
-add('bvn_retrieval', 'BVN', 'BVN retrieval by phone', 700, 'bvn_retrieval.php', { phone: 'Phone number (11 digits)', slip_type: 'Slip type', first_name: 'First name (optional)', last_name: 'Last name (optional)' }, { kind: 'bvnret', rules: { phone: RX(/^(0[789]\d{9}|\+?234[789]\d{9})$/, 'Phone number must be a valid Nigerian number, like 08012345678.') }, status: 'bvn_retrieval_status.php', optional: ['first_name', 'last_name'], choices: { slip_type: [['premium', 'Premium BVN slip (PDF)'], ['full', 'Full Details BVN slip (PDF)'], ['none', 'No slip, details only']] }, rules: { phone: [/^(0\d{10}|\+?234\d{10})$/, 'Phone number must be 11 digits, like 08012345678.', true] } });
+add('bvn_retrieval', 'BVN', 'BVN retrieval by phone', 700, 'bvn_retrieval.php', { phone: 'Phone number (11 digits)', slip_type: 'Slip type', first_name: 'First name (optional)', last_name: 'Last name (optional)' }, { kind: 'bvnret', status: 'bvn_retrieval_status.php', optional: ['first_name', 'last_name'], choices: { slip_type: [['premium', 'Premium BVN slip (PDF)'], ['full', 'Full Details BVN slip (PDF)'], ['none', 'No slip, details only']] }, rules: { phone: [/^(0\d{10}|\+?234\d{10})$/, 'Phone number must be 11 digits, like 08012345678.', true] } });
 add('ipe', 'NIN agency', 'IPE clearance', 1100, 'ipe.php', { trackingID: 'Tracking ID' }, { kind: 'async', status: 'ipe_status.php', trackRef: true });
 add('validation', 'NIN agency', 'NIN validation', 900, 'validation.php', { nin: 'NIN (11 digits)', error_type: 'Error type' }, { kind: 'async', status: 'validation_status.php', choices: { error_type: [['no_record', 'No Record Found'], ['sim', 'SIM Validation'], ['v.nin_validation', 'V.NIN Validation'], ['update_records', 'Update Records Validation'], ['bank_validation', 'Bank Validation'], ['modification', 'Modification Validation'], ['photo_error', 'Photographic Error']] } });
 add('personalization', 'NIN agency', 'NIN personalisation', 300, 'personalization.php', { tracking_id: 'Enrolment tracking ID' }, { kind: 'async', status: 'personalization_status.php', trackRef: true });
@@ -65,22 +62,22 @@ const FALLBACK = {
   bankCode: [['000014', 'Access Bank'], ['000016', 'First Bank Of Nigeria'], ['000013', 'GTBank'], ['000004', 'UNITED BANK FOR AFRICA'], ['000015', 'Zenith Bank'], ['100004', 'OPay'], ['100033', 'PalmPay'], ['090405', 'Moniepoint'], ['090267', 'Kuda MFB'], ['000007', 'Fidelity Bank'], ['000003', 'First City Monument Bank'], ['000017', 'Wema Bank'], ['000018', 'Union Bank Of Nigeria'], ['000001', 'Sterling Bank'], ['000012', 'Stanbic IBTC Bank'], ['000010', 'Ecobank Nigeria'], ['000008', 'Polaris Bank'], ['000002', 'Keystone Bank']] };
 let LISTS = {}; // 'service.field' -> [[code, name], ...] taken from the provider's own list
 const lk = (key, group, label, price, fields, o = {}) => add(key, group, label, price, L, fields, { kind: 'lookup', ...o });
-lk('tin', 'Tax & TIN', 'TIN verification', 450, { number: 'TIN' }, { rules: { number: RX(/^\d{8,14}$/, 'TIN must be 8 to 14 digits, for example 12345678-0001.') } });
+lk('tin', 'Tax & TIN', 'TIN verification', 450, { number: 'TIN' });
 lk('tin_by_nin', 'Tax & TIN', 'Get TIN with NIN', 450, { number: 'NIN (11 digits)' }, { rules: { number: DIG(11, 'NIN') } });
 lk('tin_by_phone', 'Tax & TIN', 'Get TIN with phone', 450, { number: 'Phone number (11 digits)' }, { rules: { number: [/^(0\d{10}|\+?234\d{10})$/, 'Phone number must be 11 digits, like 08012345678.', true] } });
-lk('tin_by_cac', 'Tax & TIN', 'Get TIN with RC number', 450, { number: 'RC number' }, { rules: { number: RC_RULE } });
+lk('tin_by_cac', 'Tax & TIN', 'Get TIN with RC number', 450, { number: 'RC number' });
 lk('tcc', 'Tax & TIN', 'Tax clearance certificate', 450, { tcc_number: 'TCC number', tin_or_firs_id: 'TIN or FIRS ID' }, { rules: { tcc_number: [/^\d{8,20}$/, 'TCC number must be 8 to 20 digits.', true], tin_or_firs_id: [/^[A-Za-z0-9\/-]{5,30}$/, 'TIN or FIRS ID must be 5 to 30 letters, digits, "-" or "/".'] } });
 lk('business_tax', 'Tax & TIN', 'Business tax number', 450, { tax_number: 'Tax number' }, { rules: { tax_number: [/^\d{10,15}$/, 'Tax number must be 10 to 15 digits.', true] } });
-lk('cac_basic', 'CAC', 'CAC search - Basic', 400, cac, { choices: { company_type: COMPANY_TYPES }, rules: { rc_number: RC_RULE } });
-lk('cac_advance', 'CAC', 'CAC search with directors', 600, cac, { choices: { company_type: COMPANY_TYPES }, rules: { rc_number: RC_RULE } });
-lk('cac_premium', 'CAC', 'CAC search - Premium', 1800, cac, { choices: { company_type: COMPANY_TYPES }, rules: { rc_number: RC_RULE } });
+lk('cac_basic', 'CAC', 'CAC search - Basic', 400, cac, { choices: { company_type: COMPANY_TYPES } });
+lk('cac_advance', 'CAC', 'CAC search with directors', 600, cac, { choices: { company_type: COMPANY_TYPES } });
+lk('cac_premium', 'CAC', 'CAC search - Premium', 1800, cac, { choices: { company_type: COMPANY_TYPES } });
 lk('scuml', 'CAC', 'SCUML check', 350, { company_number: 'Company / SCUML number' });
-lk('voters_card', 'ID documents', "Voter's card (PVC)", 1000, { number: 'VIN on card', first_name: 'First name', last_name: 'Last name', dob: 'Date of birth (YYYY-MM-DD)', state: 'State', lga: 'LGA' }, { choices: { state: STATES }, rules: { number: RX(/^[A-Za-z0-9]{10,19}$/, 'VIN on the card must be 10 to 19 letters and numbers, exactly as printed.') } });
-lk('drivers_license', 'ID documents', "Driver's licence", 400, { number: 'Licence number', first_name: 'First name', last_name: 'Last name' }, { rules: { number: RX(/^(?=.*\d)[A-Za-z0-9]{8,16}$/, 'Licence number must be 8 to 16 letters and numbers, like ABC12345AA12.') } });
-lk('passport', 'ID documents', 'International passport', 450, { number: 'Passport number', nin: 'NIN', dob: 'Date of birth (YYYY-MM-DD)' }, { rules: { number: RX(/^[A-Za-z]\d{8}$/, 'Passport number is 1 letter followed by 8 digits, like A01234567.') } });
-lk('plate_number', 'Vehicle', 'Plate number check', 350, { vehicle_number: 'Plate number' }, { rules: { vehicle_number: RX(/^(?=.*[A-Za-z])[A-Za-z0-9]{4,10}$/, 'Plate number must be 4 to 10 letters and numbers, like ABC-123DE.') } });
-lk('plate_advance', 'Vehicle', 'Plate number - Advanced', 400, { vehicle_number: 'Plate number' }, { rules: { vehicle_number: RX(/^(?=.*[A-Za-z])[A-Za-z0-9]{4,10}$/, 'Plate number must be 4 to 10 letters and numbers, like ABC-123DE.') } });
-lk('vin_chassis', 'Vehicle', 'Chassis (VIN) check', 400, { vin: 'Chassis number' }, { rules: { vin: RX(/^[A-Za-z0-9]{10,17}$/, 'Chassis number must be 10 to 17 letters and numbers.') } });
+lk('voters_card', 'ID documents', "Voter's card (PVC)", 1000, { number: 'VIN on card', first_name: 'First name', last_name: 'Last name', dob: 'Date of birth (YYYY-MM-DD)', state: 'State', lga: 'LGA' }, { choices: { state: STATES } });
+lk('drivers_license', 'ID documents', "Driver's licence", 400, { number: 'Licence number', first_name: 'First name', last_name: 'Last name' });
+lk('passport', 'ID documents', 'International passport', 450, { number: 'Passport number', nin: 'NIN', dob: 'Date of birth (YYYY-MM-DD)' });
+lk('plate_number', 'Vehicle', 'Plate number check', 350, { vehicle_number: 'Plate number' });
+lk('plate_advance', 'Vehicle', 'Plate number - Advanced', 400, { vehicle_number: 'Plate number' });
+lk('vin_chassis', 'Vehicle', 'Chassis (VIN) check', 400, { vin: 'Chassis number' });
 lk('bank_account', 'Bank & meter', 'Bank account name', 200, { number: 'Account number (10 digits)', bank_code: 'Bank' }, { dyn: ['bank_code'], rules: { number: DIG(10, 'Account number') } });
 lk('bank_account_match', 'Bank & meter', 'Account name match', 250, { number: 'Account number (10 digits)', bank_code: 'Bank', customer_name: 'Expected full name' }, { dyn: ['bank_code'], rules: { number: DIG(10, 'Account number'), customer_name: [/^[A-Za-z][A-Za-z .'-]{2,99}$/, 'Name must be 3 to 100 letters.'] } });
 lk('bvn_bank_verify', 'Bank & meter', 'BVN + bank account match', 200, { bvn: 'BVN (starts with 22)', bankCode: 'Bank', bankAccount: 'Account number (10 digits)' }, { dyn: ['bankCode'], rules: { bvn: [/^22\d{9}$/, 'BVN must be 11 digits starting with 22.', true], bankAccount: DIG(10, 'Account number') } });
@@ -302,7 +299,6 @@ function clean(sv, body) {
       v = v.replace(/[\s-]/g, ''); if (/^\+234\d{10}$/.test(v)) v = '0' + v.slice(4);
       if (!/^\d{11}$/.test(v)) return { err: `${lab} must be exactly 11 digits.` };
     }
-    if (['first_name', 'last_name', 'firstname', 'lastname'].includes(f) && !NAME_RE.test(v)) return { err: `${lab} can only have letters, spaces, hyphens and apostrophes.` };
     if (f === 'dob' && !(sv.dobDmy ? /^\d{2}-\d{2}-\d{4}$/ : /^\d{4}-\d{2}-\d{2}$/).test(v)) return { err: `${lab} must look like ${sv.dobDmy ? '21-05-1990' : '1990-05-21'}.` };
     const rule = (sv.rules || {})[f];
     if (rule) { if (rule[2]) v = v.replace(/[\s-]/g, ''); if (!rule[0].test(v)) return { err: rule[1] }; }
