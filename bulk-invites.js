@@ -184,7 +184,7 @@ module.exports = function mountBulk(ctx) {
   app.post('/api/admin/bulkinvite/test', adm, need, limit('bulktest', 12, 60 * 60e3), wrap(async (req, res) => {
     if (!mail.ready()) return res.json({ ok: false, msg: 'No email service is set up yet. Add BREVO_API_KEY (or RESEND_API_KEY) and MAIL_FROM in Vercel, then redeploy.' });
     const base = site(req), n = days(req.body.days), biz = cleanName(req.body.business) || 'Sample Business Centre';
-    const e = buildEmail(mail, { business: biz, email: req.user.email, url: base + '/app.html?agent=SAMPLE-LINK-NOT-REAL', optoutUrl: base + '/unsubscribe.html?t=SAMPLE', expires: Date.now() + n * 864e5, domain: base.replace(/^https?:\/\//, '') });
+    const e = buildEmail(mail, { business: biz, email: req.user.email, url: base + '/app?agent=SAMPLE-LINK-NOT-REAL', optoutUrl: base + '/unsubscribe?t=SAMPLE', expires: Date.now() + n * 864e5, domain: base.replace(/^https?:\/\//, '') });
     const r = await mail.send({ to: req.user.email, subject: '[TEST] ' + e.subject, html: e.html, text: e.text, replyTo: ADMIN || undefined });
     res.json(r.ok ? { ok: true, msg: 'A sample invitation was sent to ' + req.user.email + '. Check your inbox and spam folder. Its link is a dummy one.' } : { ok: false, msg: 'The email service refused it: ' + (r.err || 'unknown reason') });
   }));
@@ -229,8 +229,8 @@ module.exports = function mountBulk(ctx) {
     const base = site(req), domain = base.replace(/^https?:\/\//, ''); let sent = 0, failed = 0, retry = 0, i = 0;
     const worker = async () => {
       while (i < rows.length) {
-        const r = rows[i++], e = buildEmail(mail, { business: r.business, email: r.email, url: base + '/app.html?agent=' + r.token, optoutUrl: base + '/unsubscribe.html?t=' + r.token, expires: r.expires_at, domain });
-        const out = await mail.send({ to: r.email, subject: e.subject, html: e.html, text: e.text, replyTo: ADMIN || undefined, headers: { 'List-Unsubscribe': '<' + base + '/unsubscribe.html?t=' + r.token + '>' } }).catch(x => ({ ok: false, err: String(x.message || x) }));
+        const r = rows[i++], e = buildEmail(mail, { business: r.business, email: r.email, url: base + '/app?agent=' + r.token, optoutUrl: base + '/unsubscribe?t=' + r.token, expires: r.expires_at, domain });
+        const out = await mail.send({ to: r.email, subject: e.subject, html: e.html, text: e.text, replyTo: ADMIN || undefined, headers: { 'List-Unsubscribe': '<' + base + '/unsubscribe?t=' + r.token + '>' } }).catch(x => ({ ok: false, err: String(x.message || x) }));
         if (out.ok) { sent++; await run("UPDATE agent_links SET send_status='sent', sent_at=now(), send_error=NULL WHERE token=?", r.token); continue; }
         const why = out.skipped ? 'The address was refused as invalid' : String(out.err || 'unknown error').slice(0, 200), permanent = out.skipped || /HTTP 4(?!29)\d\d/.test(why) || r.send_attempts >= TRIES;
         if (permanent) failed++; else retry++;

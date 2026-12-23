@@ -212,13 +212,14 @@ const NAV=()=>[
   ['BOOKING & BULK',[...BOOKING.navItems(),...BULKUP.navItems()]],
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
-  ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
+  ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['install','Install App','plus'],['logout','Log Out','out']]]];
 const curView=()=>(location.hash.slice(2)||'dashboard').split('?')[0];
 function sidebar(){
   const sb=h('aside',{class:'sb'},h('div',{class:'top'},h('div',{class:'brand'},logoEl(),h('div',{},h('b',{},'DEBONE'),h('small',{},'DIGITAL HUB'))),h('button',{'aria-label':'Collapse menu',on:{click:toggleSide}},ic('chev',20))));
   NAV().forEach(([t,items])=>{sb.append(h('div',{class:'sec'},t));items.forEach(([v,l,i,bd])=>{
     const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
     if(v==='wa'){if(CF.whatsapp)sb.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
+    else if(v==='install')sb.append(h('a',{class:'it',href:'/install',title:l},kids));
     else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
     else sb.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
   return sb;
@@ -261,7 +262,7 @@ function render(){
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
-  const map={book:BOOKING.page,bulk:BULKUP.page,'a/bookings':BOOKING.admin,modify:MAN.modify,attest:MAN.attest,dobold:MAN.dobold,ipemod:MAN.ipemod,selfmod:MAN.selfmod,delink:MAN.delink,modjobs:MAN.modjobs,'a/manual':MAN.admin,data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,'a/announce':OPS.announce,'a/funnel':FUNNEL.page,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
+  const map={book:BOOKING.page,bulk:BULKUP.page,'a/bookings':BOOKING.admin,'a/overview':async m=>{await aOverview(m);const at=m.children[1];at?at.after(agentSwitch()):m.prepend(agentSwitch())},modify:MAN.modify,attest:MAN.attest,dobold:MAN.dobold,ipemod:MAN.ipemod,selfmod:MAN.selfmod,delink:MAN.delink,modjobs:MAN.modjobs,'a/manual':MAN.admin,data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,'a/announce':OPS.announce,'a/funnel':FUNNEL.page,transactions,requests,profile,more,'a/transfers':aTransfers,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -537,6 +538,13 @@ function profile(m){
   m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('p',{class:'mut',style:'margin:0 0 4px;font-size:13px'},'Only change what you need. To change just your name, leave both password boxes empty.'),h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass,eyeP),h('small',{class:'fh'},'At least 8 characters. Use letters and numbers.'),msg,b),PREFS.card());
 }
 /* ===== admin ===== */
+function agentSwitch(){
+  const title=h('b'),sub=h('p',{class:'mut'}),sw=h('button',{type:'button',role:'switch',class:'sw','aria-label':'Make everyone an agent',disabled:true},h('i')),card=h('div',{class:'cd pad swc'},h('div',{},title,sub),sw);let on=false;
+  const paint=x=>{on=x.on;sw.disabled=false;sw.setAttribute('aria-checked',String(on));card.classList.toggle('on',on);title.textContent=on?'Everyone is an agent: ON':'Everyone is an agent: OFF';
+    sub.textContent=on?'All '+x.users+' active users get agent prices and agent services. Switch off to return each person to their original role.':x.agents+' of '+x.users+' active users are agents or staff. Everyone has their original role.'};
+  sw.onclick=async()=>{if(!await askOK(on?'Return every user to their original role?':'Give every user agent prices and agent-only services? Your profit on customer orders will drop while this is on.'))return;sw.disabled=true;const x=await api('admin/agent-mode',{on:!on});if(x.ok){paint(x);toast(x.on?'Everyone is now an agent':'Original roles restored')}else{sw.disabled=false;toast(x.msg)}};
+  api('admin/agent-mode').then(x=>{if(x.ok)paint(x)});return card;
+}
 async function aOverview(m){
   m.append(crumb(['Dashboard'],['Admin Overview']),titleRow('chart','Admin Overview','Admin'));
   const r=await api('admin/stats');if(!r.ok)return m.append(h('p',{},r.msg));
@@ -803,7 +811,7 @@ async function agentPage(m){
 }
 async function agentLinksCard(m){
   const lk=h('div',{class:'cd pad ov',style:'margin-bottom:20px'},h('h3',{style:'margin:0 0 6px'},'Agent registration links'),h('p',{class:'mut',style:'margin-bottom:14px;max-width:760px'},'Make one link for each person you want as an agent. Whoever registers with it becomes a verified agent at once. A link works for ONE person and ONE time only: after someone registers, it stops working. Send it privately, for example on WhatsApp.'));
-  const url=t=>location.origin+'/app.html?agent='+t,wa=(t,n)=>'https://wa.me/?text='+encodeURIComponent('Hello'+(n?' '+n:'')+', please use this link to register as an agent on DEBONE Digital Hub. It works only once, for you alone, so do not share it:\n'+url(t));
+  const url=t=>location.origin+'/app?agent='+t,wa=(t,n)=>'https://wa.me/?text='+encodeURIComponent('Hello'+(n?' '+n:'')+', please use this link to register as an agent on DEBONE Digital Hub. It works only once, for you alone, so do not share it:\n'+url(t));
   const note=h('input',{placeholder:'Agent name, e.g. Mr Ade',maxlength:80,'aria-label':'Agent name'}),days=h('input',{type:'number',min:1,max:90,value:7,'aria-label':'Valid for days',style:'max-width:90px'}),mk=h('button',{class:'btn'},ic('plus',16),'Generate link');
   const shareBox=(t,n)=>[h('p',{class:'mut',style:'margin-bottom:10px'},'Send this link to '+(n||'the agent')+'. It works once, for one person only.'),h('div',{class:'ig'},ic('badge'),h('input',{readonly:'',value:url(t),'aria-label':'Registration link',on:{click:e=>e.target.select()}}),h('button',{'aria-label':'Copy link',on:{click:()=>copyTxt(url(t))}},ic('copy',16))),h('div',{style:'display:flex;gap:10px;flex-wrap:wrap;margin-top:14px'},h('button',{class:'btn',on:{click:()=>copyTxt(url(t))}},ic('copy',16),'Copy link'),h('a',{class:'btn wa',href:wa(t,n),target:'_blank',rel:'noopener'},ic('wa',16),'Send on WhatsApp'))];
   mk.onclick=async()=>{mk.disabled=true;const x=await api('admin/agentlink/create',{note:note.value,days:days.value});mk.disabled=false;if(x.ok){const n=note.value.trim();note.value='';modal('Agent link ready',...shareBox(x.token,n));draw()}else toast(x.msg)};

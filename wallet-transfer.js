@@ -167,7 +167,7 @@ module.exports = function mountTransfers(ctx) {
         await PRO.notify(to.id, 'wallet', 'Money received', N(amt) + ' was added to your wallet by ' + fullName(me) + (note ? ' (“' + note + '”)' : '') + '.', '#/transactions');
       }
       if (PRO && PRO.mail && PRO.mail.ready()) {
-        const m = PRO.mail.layout({ title: 'You received ' + N(amt), intro: esc(fullName(me)) + ' sent <b>' + esc(N(amt)) + '</b> to your DEBONE wallet.', lines: [note ? 'Message: ' + esc(note) : '', 'Reference: ' + esc(r.ref)].filter(Boolean), button: { label: 'Open my wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/wallet' } });
+        const m = PRO.mail.layout({ title: 'You received ' + N(amt), intro: esc(fullName(me)) + ' sent <b>' + esc(N(amt)) + '</b> to your DEBONE wallet.', lines: [note ? 'Message: ' + esc(note) : '', 'Reference: ' + esc(r.ref)].filter(Boolean), button: { label: 'Open my wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app#/wallet' } });
         await soon(PRO.mail.send({ to: to.email, subject: N(amt) + ' received in your DEBONE wallet', html: m.html, text: m.text }));
       }
       if (PRO && PRO.emailUser) await PRO.emailUser(me.id, N(amt) + ' sent from your DEBONE wallet', { title: 'Transfer sent', intro: 'You sent <b>' + esc(N(amt)) + '</b> to ' + esc(fullName(to)) + '.', lines: ['Reference: ' + esc(r.ref), 'If you did not do this, change your password and contact support now.'] });
@@ -280,7 +280,7 @@ module.exports = function mountTransfers(ctx) {
   const dReady = async () => { try { await q('SELECT 1 x FROM transfer_disputes LIMIT 1'); return true; } catch { return false; } };
   const dneed = wrap(async (req, res, next) => (await dReady()) ? next() : res.json({ ok: false, msg: 'Transfer reports are being set up. Please contact support for now.' }));
   const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const tell = async (uid, title, body, subject, intro, lines) => { try { if (PRO && PRO.notify) await PRO.notify(uid, 'wallet', title, body, '#/send'); if (PRO && PRO.emailUser) await PRO.emailUser(uid, subject, { title, intro, lines: lines || [], button: { label: 'Open Send Money', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/send' } }); } catch (e) { console.error('dispute notice', e.message); } };
+  const tell = async (uid, title, body, subject, intro, lines) => { try { if (PRO && PRO.notify) await PRO.notify(uid, 'wallet', title, body, '#/send'); if (PRO && PRO.emailUser) await PRO.emailUser(uid, subject, { title, intro, lines: lines || [], button: { label: 'Open Send Money', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app#/send' } }); } catch (e) { console.error('dispute notice', e.message); } };
   const disputeCount = async () => { try { return Number((await q("SELECT COUNT(*) n FROM transfer_disputes WHERE status='open'")).n) || 0; } catch { return 0; } };
 
   app.post('/api/p2p/dispute/open', auth, limit('p2pdisp', 5, 60 * 60e3), need, dneed, wrap(async (req, res) => {

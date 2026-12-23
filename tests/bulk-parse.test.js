@@ -37,8 +37,8 @@ test('unreadable or unsuitable files give a clear message, never a crash', () =>
 
 test('the invitation email speaks to the business, escapes its name and carries the link and the unsubscribe line', () => {
   const mail = require('../mailer.js').create({ MAIL_TRANSPORT: 'test', MAIL_FROM: 'DEBONE <hello@test.com>' });
-  const e = parse.buildEmail(mail, { business: 'Ade <script>&Sons', email: 'ade@x.com', url: 'https://s.test/app.html?agent=TOK', optoutUrl: 'https://s.test/unsubscribe.html?t=TOK', expires: Date.UTC(2027, 0, 20), domain: 's.test' });
+  const e = parse.buildEmail(mail, { business: 'Ade <script>&Sons', email: 'ade@x.com', url: 'https://s.test/app?agent=TOK', optoutUrl: 'https://s.test/unsubscribe.html?t=TOK', expires: Date.UTC(2027, 0, 20), domain: 's.test' });
   assert.match(e.subject, /^Ade <script>&Sons: your personal invitation/); assert.ok(!e.html.includes('<script>')); assert.match(e.html, /Ade &lt;script&gt;&amp;Sons/);
-  for (const part of [e.html, e.text]) { assert.ok(part.includes('https://s.test/app.html?agent=TOK')); assert.ok(part.includes('ade@x.com')); assert.match(part, /20 January 2027/); assert.ok(part.includes('unsubscribe.html?t=TOK') || /Unsubscribe/.test(part)); }
+  for (const part of [e.html, e.text]) { assert.ok(part.includes('https://s.test/app?agent=TOK')); assert.ok(part.includes('ade@x.com')); assert.match(part, /20 January 2027/); assert.ok(part.includes('unsubscribe.html?t=TOK') || /Unsubscribe/.test(part)); }
   assert.ok(e.html.includes('Claim my agent account')); assert.ok(!/You received this because of activity on your DEBONE/.test(e.html)); // not the "you have an account" footer
 });

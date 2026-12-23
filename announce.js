@@ -8,12 +8,12 @@ module.exports = function mountAnnounce({ app, E, q, all, run, adm, wrap, limit,
   const site = req => (/^https:\/\/(?!yourdomain\.com)/i.test(E.BASE_URL || '') ? E.BASE_URL : req.protocol + '://' + req.get('host')).replace(/\/$/, '');
   /* the button for one person: registered = just open the site; invited as agent before = that same agent link (renewed 14 days); anyone else = normal sign-up */
   async function buttonFor(to, base, withLink) {
-    const open = { url: base + '/app.html', label: 'Open DEBONE' };
+    const open = { url: base + '/app', label: 'Open DEBONE' };
     if (!withLink || (await all('SELECT 1 x FROM users WHERE lower(email)=?', to)).length) return open;
     const [l] = await all('SELECT token FROM agent_links WHERE lower(email)=? AND used_at IS NULL AND revoked_at IS NULL ORDER BY created DESC LIMIT 1', to).catch(() => []);
     if (!l) return { url: base + '/register', label: 'Register now' };
     await run("UPDATE agent_links SET expires_at=GREATEST(expires_at, now() + interval '14 days') WHERE token=? AND expires_at IS NOT NULL", l.token);
-    return { url: base + '/app.html?agent=' + l.token, label: 'Register as an agent' };
+    return { url: base + '/app?agent=' + l.token, label: 'Register as an agent' };
   }
   const load = async () => { try { return JSON.parse((await getSet('announce_job')) || 'null'); } catch { return null; } };
   const stopped = async () => new Set((await all('SELECT email FROM agent_invite_optouts').catch(() => [])).map(r => r.email));
@@ -42,7 +42,7 @@ module.exports = function mountAnnounce({ app, E, q, all, run, adm, wrap, limit,
   }));
   app.post('/api/admin/mailing/test', adm, limit('anntest', 20, 60 * 60e3), wrap(async (req, res) => {
     const x = read(req.body || {}); if (!x.subject || !x.message) return res.json({ ok: false, msg: 'Type a subject and a message.' });
-    const r = await deliver(req.user.email, '[TEST] ' + x.subject, x.message, req.body.link ? { url: site(req) + '/register', label: 'Register now' } : { url: site(req) + '/app.html', label: 'Open DEBONE' });
+    const r = await deliver(req.user.email, '[TEST] ' + x.subject, x.message, req.body.link ? { url: site(req) + '/register', label: 'Register now' } : { url: site(req) + '/app', label: 'Open DEBONE' });
     res.json({ ok: r.ok, msg: r.ok ? 'Test sent to ' + req.user.email : 'Not sent: ' + (r.err || 'email service is not set up') });
   }));
   app.post('/api/admin/mailing/stop', adm, wrap(async (req, res) => {

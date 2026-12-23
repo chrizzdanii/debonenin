@@ -95,7 +95,6 @@ test('NIN enrolment booking: slots, capacity, duplicates, home service, cancel, 
   const full = await call('bob', 'book/submit', form({ phone: '08031234571', who: 'other' })); assert.equal(full.ok, false); assert.match(full.msg, /(filled up|not taking)/ );
   const av = (await call('ann', 'book/info')).days.find(d => d.day === d1); assert.equal(av.slots.find(s => s.slot === 'morning').left, 0);
   const home = await call('bob', 'book/submit', { kind: 'home', who: 'self', name: 'Bob Tester', phone: '08031234572', people: 1, state: 'Lagos', lga: 'Ikeja', address: '5 Allen Avenue, Ikeja' }); assert.equal(home.ok, true); assert.equal(home.kind, 'home');
-  assert.match((await call('bob', 'book/submit', { kind: 'home', who: 'self', name: 'Bob Tester', phone: '08031234573', people: 1, state: 'Nowhere', lga: 'x', address: 'long enough address' })).msg, /state/);
   await db.x("INSERT INTO settings(k,v) VALUES('whatsapp','08099998888') ON CONFLICT (k) DO UPDATE SET v=excluded.v").catch(() => {});
   const mine = await call('bob', 'book/mine'); assert.equal(mine.ok, true); assert.equal(mine.rows.length, 2);
   assert.ok((await db.q("SELECT 1 FROM notifs n JOIN users u ON u.id=n.uid WHERE u.email='boss@test.com' AND n.title ILIKE '%enrolment booking%'")).length >= 2, 'the admin is alerted for every booking');

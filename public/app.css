@@ -496,3 +496,11 @@ img,video,canvas{max-width:100%;height:auto}
 
 /* price and number boxes inside tables are wide enough to show the whole number */
 .tbl input[type=number],.tbl input[type=text]{min-width:92px}
+
+/* everyone-is-an-agent switch */
+.swc{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px;border-left:6px solid #9ca3af}.swc.on{border-left-color:#16a34a}.swc p{margin:4px 0 0;font-size:13.5px}
+.sw{flex:none;width:72px;height:40px;border-radius:40px;border:0;background:#9ca3af;padding:4px;cursor:pointer}.sw i{display:block;width:32px;height:32px;border-radius:50%;background:#fff;transition:transform .2s}.sw[aria-checked=true]{background:#16a34a}.sw[aria-checked=true] i{transform:translateX(32px)}.sw:disabled{opacity:.5}
+/* visit pass */
+.vp{display:grid;grid-template-columns:1fr 1fr;border:2px solid #4c1d95;border-radius:18px;overflow:hidden;margin:14px 0}.vp-main{padding:20px}.vp h3{margin:0 0 6px}.vp-addr{display:flex;gap:8px;font-size:17px;line-height:1.4}.vp-ref{border-top:2px dashed #a78bfa;padding-top:12px}.vp-ref code{font-size:20px;font-weight:800}
+.vp-map{width:100%;height:100%;min-height:260px;border:0}.vp-act{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.vp-wa{background:#128c4a;color:#fff}.vp-ok{text-align:center;margin-bottom:12px}.vp-ok .vp-act,.vp-ok .refrow{justify-content:center}
+@media (max-width:720px){.vp{grid-template-columns:1fr}}

@@ -17,7 +17,9 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
   const SLOTS = { morning: 'Morning (9am to 12 noon)', midday: 'Midday (12 noon to 2pm)', afternoon: 'Afternoon (2pm to 5pm)' };
   const WHO = { self: 'Myself', other: 'Someone else', child: 'A child', group: 'A group of people' };
   const STATUS = { new: 'Received', confirmed: 'Confirmed', done: 'Completed', cancelled: 'Cancelled', noshow: 'Did not come' };
-  const DEFAULTS = { on: true, office: '', hours: 'Monday to Saturday, 9am to 5pm', cap: 12, days: 14, lead: 1, closed: [0], slots: ['morning', 'midday', 'afternoon'], bring: 'Please bring a valid ID if you have one (voter card, driver licence, international passport or school ID), a birth certificate or age declaration for a child, and your phone number. If you are not sure what to bring, message us on WhatsApp first.', note: '' };
+  const OFFICE = '179 Old Refinery Road, Elelenwo, Port Harcourt, Rivers State', PHONE = '08035988889';
+  const visit = c => ({ address: c.office, phone: c.phone, hours: c.hours });
+  const DEFAULTS = { on: true, office: OFFICE, phone: PHONE, hours: 'Monday to Saturday, 9am to 5pm', cap: 12, days: 14, lead: 1, closed: [0], slots: ['morning', 'midday', 'afternoon'], bring: 'Please bring a valid ID if you have one (voter card, driver licence, international passport or school ID), a birth certificate or age declaration for a child, and your phone number. If you are not sure what to bring, message us on WhatsApp first.', note: '' };
 
   /* ---------- is the database ready, settings ---------- */
   let OK = false, checkedAt = 0;
@@ -30,7 +32,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     let c = {}; try { const j = JSON.parse((await getSet('book_cfg')) || '{}'); if (j && typeof j === 'object' && !Array.isArray(j)) c = j; } catch {}
     const int = (v, d, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
     const slots = Array.isArray(c.slots) ? c.slots.filter(s => SLOTS[s]) : DEFAULTS.slots;
-    return { on: c.on !== false, office: lines(c.office, 300), hours: txt(c.hours == null ? DEFAULTS.hours : c.hours, 120), cap: int(c.cap, DEFAULTS.cap, 1, 500), days: int(c.days, DEFAULTS.days, 1, 60), lead: int(c.lead, DEFAULTS.lead, 0, 14),
+    return { on: c.on !== false, office: lines(c.office, 300) || OFFICE, phone: String(c.phone || '').replace(/\D/g, '').slice(0, 11) || PHONE, hours: txt(c.hours == null ? DEFAULTS.hours : c.hours, 120), cap: int(c.cap, DEFAULTS.cap, 1, 500), days: int(c.days, DEFAULTS.days, 1, 60), lead: int(c.lead, DEFAULTS.lead, 0, 14),
       closed: Array.isArray(c.closed) ? c.closed.map(Number).filter(n => n >= 0 && n <= 6) : DEFAULTS.closed, slots: slots.length ? slots : DEFAULTS.slots, bring: lines(c.bring == null ? DEFAULTS.bring : c.bring, 800), note: lines(c.note, 400) };
   }
   const lagos = (add = 0) => new Date(Date.now() + 3600e3 + add * 864e5).toISOString().slice(0, 10); // today (or later) in Nigeria, as YYYY-MM-DD
@@ -46,12 +48,12 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     for (let i = c.lead; i <= c.lead + c.days; i++) { const d = lagos(i); if (c.closed.includes(wday(d))) continue; out.push({ day: d, label: dayLabel(d), slots: c.slots.map(s => ({ slot: s, label: SLOTS[s], left: Math.max(0, c.cap - (used[d + '|' + s] || 0)) })) }); }
     return out;
   }
-  const waNumber = async c => { let n = String((await getWhatsapp()) || '').replace(/\D/g, ''); if (/^0\d{10}$/.test(n)) n = '234' + n.slice(1); return n.length >= 10 ? n : ''; };
+  const waNumber = async c => { let n = c.phone; if (/^0\d{10}$/.test(n)) n = '234' + n.slice(1); return n.length >= 10 ? n : ''; };
 
   /* ---------- customer / agent ---------- */
   app.post('/api/book/info', auth, proGate, need, wrap(async (req, res) => {
     const c = await conf();
-    res.json({ ok: true, on: c.on, office: c.office, hours: c.hours, bring: c.bring, note: c.note, cap: c.cap, slots: SLOTS, who: WHO, states: STATES, agent: !!(req.user.agent || req.user.admin || req.user.staff), me: { name: req.user.name || '', phone: req.user.phone || '', email: req.user.email }, days: c.on ? await availability(c) : [], whatsapp: !!(await waNumber(c)) });
+    res.json({ ok: true, on: c.on, phone: c.phone, hours: c.hours, bring: c.bring, note: c.note, cap: c.cap, slots: SLOTS, who: WHO, states: STATES, agent: !!(req.user.agent || req.user.admin || req.user.staff), me: { name: req.user.name || '', phone: req.user.phone || '', email: req.user.email }, days: c.on ? await availability(c) : [], whatsapp: !!(await waNumber(c)) });
   }));
 
   const waText = b => 'Hello DEBONE, I booked a NIN enrolment home service on the website.\nReference: ' + b.ref + '\nName: ' + b.name + '\nPhone: ' + b.phone + '\nPeople: ' + b.people + '\nLocation: ' + [b.address, b.lga, b.state].filter(Boolean).join(', ') + (b.note ? '\nNote: ' + b.note : '') + '\nPlease confirm a time for the visit.';
@@ -71,27 +73,26 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !c.slots.includes(slot)) return res.json({ ok: false, msg: 'Choose a date and a time.' });
       if (day < lagos(c.lead) || day > lagos(c.lead + c.days) || c.closed.includes(wday(day))) return res.json({ ok: false, msg: 'We are not taking bookings for that date. Please pick another.' });
     } else {
-      state = txt(b.state, 40); lga = txt(b.lga, 60); address = txt(b.address, 200);
-      if (!STATES.includes(state)) return res.json({ ok: false, msg: 'Choose your state.' });
-      if (lga.length < 2) return res.json({ ok: false, msg: 'Enter your local government area.' });
+      state = 'Rivers'; lga = txt(b.lga, 60); address = txt(b.address, 200);
+      if (lga.length < 2) return res.json({ ok: false, msg: 'Enter your area in Port Harcourt.' });
       if (address.length < 8) return res.json({ ok: false, msg: 'Enter the full address we should come to.' });
     }
     const op = /^[a-f0-9]{8,40}$/i.test(String(b.op || '')) ? String(b.op).toLowerCase() : null;
-    if (op) { const dup = await q('SELECT ref,kind,status FROM enrol_bookings WHERE uid=? AND op=?', u.id, op); if (dup) return res.json({ ok: true, ref: dup.ref, kind: dup.kind, repeat: true, wa: dup.kind === 'home' ? await waLink(dup.ref) : '' }); }
+    if (op) { const dup = await q('SELECT ref,kind,status FROM enrol_bookings WHERE uid=? AND op=?', u.id, op); if (dup) return res.json({ ok: true, ref: dup.ref, kind: dup.kind, repeat: true, phone: c.phone, visit: dup.kind === 'office' ? visit(c) : null, wa: dup.kind === 'home' ? await waLink(dup.ref) : '' }); }
     const same = await q("SELECT ref FROM enrol_bookings WHERE uid=? AND phone=? AND " + ACTIVE + (kind === 'office' ? ' AND day=?' : " AND kind='home'") + ' LIMIT 1', u.id, phone, ...(kind === 'office' ? [day] : []));
     if (same) return res.json({ ok: false, msg: 'You already have a booking for this phone number' + (kind === 'office' ? ' on that day' : '') + ' (' + same.ref + '). Open My Bookings to see it, or cancel it first.' });
     const ref = 'BK' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    await run('INSERT INTO enrol_bookings(ref,uid,by_agent,kind,name,phone,email,people,who,day,slot,state,lga,address,note,op) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ref, u.id, !!(u.agent || u.staff), kind, name, phone, email || null, people, who, day, slot, state || null, lga || null, address || null, note || null, op);
+    await run('INSERT INTO enrol_bookings(ref,uid,by_agent,kind,name,phone,email,people,who,day,slot,state,lga,address,note,op) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ref, u.id, !!(u.ownAgent ?? u.agent), kind, name, phone, email || null, people, who, day, slot, state || null, lga || null, address || null, note || null, op);
     if (kind === 'office') { // the slot is full if this booking pushed it over: undo and say so (two people booking the last place at once)
       const n = (await q("SELECT COALESCE(SUM(people),0)::int n FROM enrol_bookings WHERE kind='office' AND " + ACTIVE + ' AND day=? AND slot=?', day, slot)).n;
       if (n > c.cap) { await run('DELETE FROM enrol_bookings WHERE ref=?', ref); return res.json({ ok: false, msg: 'Sorry, that time just filled up (' + Math.max(0, c.cap - (n - people)) + ' place(s) left). Please choose another time.' }); }
     }
     const what = kind === 'office' ? 'Office visit on ' + dayLabel(day) + ', ' + SLOTS[slot] : 'Home service at ' + [address, lga, state].join(', ');
     await audit(u.email, 'enrol_booking', ref + ' ' + kind + ' ' + (day || state));
-    await alertAdmin('booking', 'New NIN enrolment booking ' + ref + ': ' + (kind === 'office' ? dayLabel(day) : 'home service'), { title: 'New NIN enrolment booking', intro: (u.name || u.email) + (u.agent ? ' (agent)' : '') + ' booked a NIN enrolment for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '.', lines: ['Reference: ' + ref, what, 'Name: ' + name + ' · Phone: ' + phone, note ? 'Note: ' + note : '', kind === 'home' ? 'They are being sent to WhatsApp to chat with you.' : 'Open Enrolment Bookings in the admin to confirm it.'], hash: '/a/bookings', req });
+    await alertAdmin('booking', 'New NIN enrolment booking ' + ref + ': ' + (kind === 'office' ? dayLabel(day) : 'home service'), { title: 'New NIN enrolment booking', intro: (u.name || u.email) + (u.ownAgent ? ' (agent)' : '') + ' booked a NIN enrolment for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '.', lines: ['Reference: ' + ref, what, 'Name: ' + name + ' · Phone: ' + phone, note ? 'Note: ' + note : '', kind === 'home' ? 'They are being sent to WhatsApp to chat with you.' : 'Open Enrolment Bookings in the admin to confirm it.'], hash: '/a/bookings', req });
     await tellUser(u.id, 'order', 'Booking received', 'We received your NIN enrolment booking (' + ref + '). ' + what + '.', '#/book', 'We received your NIN enrolment booking',
-      { title: 'Booking received', intro: 'Thank you. We received your NIN enrolment booking.', lines: ['Reference: ' + esc(ref), esc(what), 'Name: ' + esc(name), kind === 'office' ? 'We will confirm your slot shortly. You will get a reminder the day before.' : 'Our team will chat with you on WhatsApp to agree a time.', c.office && kind === 'office' ? 'Office: ' + esc(c.office) : ''] });
-    res.json({ ok: true, ref, kind, what, wa: kind === 'home' ? await waLink(ref) : '' });
+      { title: 'Booking received', intro: 'Thank you. We received your NIN enrolment booking.', lines: ['Reference: ' + esc(ref), esc(what), 'Name: ' + esc(name), kind === 'office' ? 'We will confirm your slot shortly. You will get a reminder the day before.' : 'Our team will chat with you on WhatsApp to agree a time.', kind === 'office' ? 'Office: ' + esc(c.office) : '', 'Call or WhatsApp: ' + c.phone, kind === 'office' ? 'Map: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.office) : ''] });
+    res.json({ ok: true, ref, kind, what, phone: c.phone, visit: kind === 'office' ? visit(c) : null, wa: kind === 'home' ? await waLink(ref) : '' });
   }));
   async function waLink(ref) {
     const c = await conf(), n = await waNumber(c), b = await q('SELECT * FROM enrol_bookings WHERE ref=?', ref); if (!n || !b) return '';
@@ -99,7 +100,8 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
   }
   const mineView = r => ({ ref: r.ref, kind: r.kind, name: r.name, phone: r.phone, people: r.people, who: WHO[r.who] || '', day: r.day ? dateStr(r.day) : '', dayLabel: r.day ? dayLabel(dateStr(r.day)) : '', slot: r.slot ? SLOTS[r.slot] : '', place: r.kind === 'home' ? [r.address, r.lga, r.state].filter(Boolean).join(', ') : '', status: r.status, statusText: STATUS[r.status] || r.status, note: r.admin_note || '', at: r.at, canCancel: r.status === 'new' || r.status === 'confirmed' });
   app.post('/api/book/mine', auth, proGate, need, wrap(async (req, res) => {
-    const c = await conf(); res.json({ ok: true, office: c.office, rows: (await all('SELECT * FROM enrol_bookings WHERE uid=? ORDER BY id DESC LIMIT 50', req.user.id)).map(mineView), wa: await Promise.all((await all("SELECT ref FROM enrol_bookings WHERE uid=? AND kind='home' AND " + ACTIVE + ' ORDER BY id DESC LIMIT 5', req.user.id)).map(async r => [r.ref, await waLink(r.ref)])).then(Object.fromEntries) });
+    const c = await conf(); const rows = (await all('SELECT * FROM enrol_bookings WHERE uid=? ORDER BY id DESC LIMIT 50', req.user.id)).map(mineView);
+    res.json({ ok: true, phone: c.phone, visit: rows.some(r => r.kind === 'office' && r.canCancel) ? visit(c) : null, rows, wa: await Promise.all((await all("SELECT ref FROM enrol_bookings WHERE uid=? AND kind='home' AND " + ACTIVE + ' ORDER BY id DESC LIMIT 5', req.user.id)).map(async r => [r.ref, await waLink(r.ref)])).then(Object.fromEntries) });
   }));
   app.post('/api/book/cancel', auth, proGate, limit('bookcancel', 30, 60 * 60e3), need, wrap(async (req, res) => {
     const r = await run("UPDATE enrol_bookings SET status='cancelled', upd=now() WHERE ref=? AND uid=? AND " + ACTIVE, String(req.body.ref || ''), req.user.id);
@@ -129,7 +131,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     await audit(req.user.email, 'enrol_booking_' + to, b.ref);
     const c = await conf(), when = b.kind === 'office' ? dayLabel(dateStr(b.day)) + ', ' + SLOTS[b.slot] : 'home service';
     if (to === 'confirmed') await tellUser(b.uid, 'order', 'Booking confirmed', 'Your NIN enrolment booking ' + b.ref + ' is confirmed: ' + when + '.' + (note ? ' ' + note : ''), '#/book', 'Your NIN enrolment booking is confirmed',
-      { title: 'Booking confirmed', intro: 'Good news. Your NIN enrolment booking is confirmed.', lines: ['Reference: ' + esc(b.ref), esc(when), b.kind === 'office' && c.office ? 'Office: ' + esc(c.office) : '', note ? esc(note) : '', c.bring ? esc(c.bring) : ''] });
+      { title: 'Booking confirmed', intro: 'Good news. Your NIN enrolment booking is confirmed.', lines: ['Reference: ' + esc(b.ref), esc(when), b.kind === 'office' ? 'Office: ' + esc(c.office) : '', 'Call or WhatsApp: ' + c.phone, note ? esc(note) : '', c.bring ? esc(c.bring) : ''] });
     else if (to === 'cancelled') await tellUser(b.uid, 'order', 'Booking cancelled', 'Your NIN enrolment booking ' + b.ref + ' was cancelled.' + (note ? ' ' + note : ' Please book another time.'), '#/book', 'Your NIN enrolment booking was cancelled',
       { title: 'Booking cancelled', intro: 'We had to cancel your NIN enrolment booking ' + esc(b.ref) + '.', lines: [note ? esc(note) : 'Please book another date. We are sorry for the trouble.'] });
     else if (to === 'done') await tellUser(b.uid, 'order', 'Enrolment completed', 'Your NIN enrolment (' + b.ref + ') is completed. Thank you for choosing us.' + (note ? ' ' + note : ''), '#/book', 'Your NIN enrolment is completed', { title: 'Enrolment completed', intro: 'Your NIN enrolment is completed. Thank you for choosing DEBONE.', lines: [note ? esc(note) : 'Keep your slip safe. You can validate, print or modify your NIN from your dashboard.'] });
@@ -137,11 +139,11 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
   }));
   app.post('/api/admin/book/settings', adm, need, wrap(async (req, res) => {
     if (req.body.save) {
-      const b = req.body.cfg || {}, cur = await conf(), next = { ...cur, on: b.on !== false && b.on !== 0, office: lines(b.office, 300), hours: txt(b.hours, 120), cap: Math.min(500, Math.max(1, Math.floor(Number(b.cap)) || cur.cap)), days: Math.min(60, Math.max(1, Math.floor(Number(b.days)) || cur.days)), lead: Math.min(14, Math.max(0, Number.isFinite(Math.floor(Number(b.lead))) ? Math.floor(Number(b.lead)) : cur.lead)), closed: (Array.isArray(b.closed) ? b.closed : cur.closed).map(Number).filter(n => n >= 0 && n <= 6), slots: (Array.isArray(b.slots) ? b.slots : cur.slots).filter(s => SLOTS[s]), bring: lines(b.bring, 800), note: lines(b.note, 400) };
+      const b = req.body.cfg || {}, cur = await conf(), next = { ...cur, on: b.on !== false && b.on !== 0, office: lines(b.office, 300), phone: String(b.phone || '').replace(/\D/g, '').slice(0, 11), hours: txt(b.hours, 120), cap: Math.min(500, Math.max(1, Math.floor(Number(b.cap)) || cur.cap)), days: Math.min(60, Math.max(1, Math.floor(Number(b.days)) || cur.days)), lead: Math.min(14, Math.max(0, Number.isFinite(Math.floor(Number(b.lead))) ? Math.floor(Number(b.lead)) : cur.lead)), closed: (Array.isArray(b.closed) ? b.closed : cur.closed).map(Number).filter(n => n >= 0 && n <= 6), slots: (Array.isArray(b.slots) ? b.slots : cur.slots).filter(s => SLOTS[s]), bring: lines(b.bring, 800), note: lines(b.note, 400) };
       if (!next.slots.length) return res.json({ ok: false, msg: 'Keep at least one time slot open.' });
       await setSet('book_cfg', JSON.stringify(next)); await audit(req.user.email, 'enrol_settings', 'cap ' + next.cap + ', days ' + next.days);
     }
-    res.json({ ok: true, cfg: await conf(), slots: SLOTS, whatsapp: !!(await waNumber()) });
+    res.json({ ok: true, cfg: await conf(), slots: SLOTS, whatsapp: !!(await waNumber(await conf())) });
   }));
   app.get('/api/admin/book/export', adm, limit('bookexp', 20, 10 * 60e3), need, wrap(async (req, res) => {
     const rows = await all(SEL + ' ORDER BY b.id DESC LIMIT 5000');
@@ -159,7 +161,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
       if (!(await run('UPDATE enrol_bookings SET remind=true WHERE id=? AND remind=false', b.id)).changes) continue;
       const when = dayLabel(dateStr(b.day)) + ', ' + SLOTS[b.slot];
       await tellUser(b.uid, 'order', 'Reminder: your NIN enrolment is tomorrow', 'Reminder: ' + when + (c.office ? ' at ' + c.office : '') + ' (booking ' + b.ref + ').', '#/book', 'Reminder: your NIN enrolment is tomorrow',
-        { title: 'See you tomorrow', intro: 'A quick reminder about your NIN enrolment booking.', lines: ['Reference: ' + esc(b.ref), esc(when), c.office ? 'Office: ' + esc(c.office) : '', c.bring ? esc(c.bring) : '', 'Cannot come? Open My Bookings and cancel so someone else can have the place.'] }).catch(() => {}); sent++;
+        { title: 'See you tomorrow', intro: 'A quick reminder about your NIN enrolment booking.', lines: ['Reference: ' + esc(b.ref), esc(when), 'Office: ' + esc(c.office), 'Call or WhatsApp: ' + c.phone, c.bring ? esc(c.bring) : '', 'Cannot come? Open My Bookings and cancel so someone else can have the place.'] }).catch(() => {}); sent++;
     }
     return { sent };
   }

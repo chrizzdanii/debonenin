@@ -57,7 +57,7 @@ test('start saves one link per business and still sends nothing; send then email
   for (const [b, e] of rows) {
     const m = to(e); assert.equal(m.length, 1, e); const tok = tokenOf(m[0]);
     assert.equal((await db.q('SELECT email FROM agent_links WHERE token=?', tok))[0].email, e); // the link in the email belongs to that address
-    assert.ok(m[0].text.includes(tok)); assert.equal(m[0].replyTo, 'boss@test.com'); assert.match(m[0].headers['List-Unsubscribe'], /unsubscribe\.html\?t=/);
+    assert.ok(m[0].text.includes(tok)); assert.equal(m[0].replyTo, 'boss@test.com'); assert.match(m[0].headers['List-Unsubscribe'], /unsubscribe\?t=/);
     assert.match(m[0].subject, /your personal invitation to become a verified DEBONE agent/);
   }
   assert.ok(!to('gamma@shop.com')[0].html.includes('<b>Tech</b>')); // business names are escaped in the email

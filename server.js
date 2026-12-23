@@ -4,7 +4,10 @@
 require('dotenv').config();
 const express = require('express'), session = require('express-session'), bcrypt = require('bcryptjs');
 const crypto = require('crypto'), path = require('path'), { Pool, types } = require('pg');
-const E = process.env, B = E.VP_BASE || 'https://verifyplatform.com/api/verification/';
+const E = process.env;
+// One public address everywhere (emails, payment return, agent links), even if an old Vercel address is still in the settings.
+if (/\.vercel\.app/i.test(E.BASE_URL || '') || (E.VERCEL && !E.BASE_URL)) E.BASE_URL = 'https://debonedigital.com';
+const B = E.VP_BASE || 'https://verifyplatform.com/api/verification/';
 const ON_VERCEL = !!E.VERCEL, PROD = ON_VERCEL || (E.BASE_URL || '').startsWith('https');
 types.setTypeParser(20, v => parseInt(v, 10)); types.setTypeParser(1700, v => parseFloat(v)); // counts and sums come back as numbers, not strings
 
@@ -133,7 +136,7 @@ let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
 const log = async (uid, svc, amt, status, X = D) => { const r = await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', uid, svc, amt, status); if (PRO) await PRO.onLog(uid, svc, amt, status); return r; };
 const esc = require('./mailer.js').esc;
-const orderReady = (uid, label) => tellUser(uid, 'order', 'Your ' + label + ' is ready', 'Open My Requests to see the result.', '#/requests', 'Your ' + label + ' is ready', { title: 'Your result is ready', intro: 'Your <b>' + esc(label) + '</b> request has finished.', lines: ['Sign in and open My Requests to see the result. Results are kept for a limited time, so save or download it.'], button: { label: 'Open My Requests', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/requests' } });
+const orderReady = (uid, label) => tellUser(uid, 'order', 'Your ' + label + ' is ready', 'Open My Requests to see the result.', '#/requests', 'Your ' + label + ' is ready', { title: 'Your result is ready', intro: 'Your <b>' + esc(label) + '</b> request has finished.', lines: ['Sign in and open My Requests to see the result. Results are kept for a limited time, so save or download it.'], button: { label: 'Open My Requests', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app#/requests' } });
 const N0 = n => '₦' + Number(n || 0).toLocaleString('en-US');
 const alertAdmin = (kind, subject, o) => PRO && PRO.alertAdmin ? PRO.alertAdmin(kind, subject, o) : null; // owner alert by email and in-app: never blocks or throws
 const tellUser = async (uid, kind, title, body, link, subject, mailArgs) => { try { if (!PRO) return; await PRO.notify(uid, kind, title, body, link); if (mailArgs) await PRO.emailUser(uid, subject || title, mailArgs); } catch (e) { console.error('tellUser', e.message); } }; // in-app notice plus email to a customer
@@ -325,7 +328,7 @@ app.disable('x-powered-by'); app.set('trust proxy', 1);
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
     'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; frame-src https://www.google.com",
     'Cache-Control': req.path.startsWith('/api') ? 'no-store' : 'no-cache' });
   if (PROD) res.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
   const t = Date.now(); res.on('finish', () => { if (req.path.startsWith('/api') && res.statusCode >= 400) console.log(new Date().toISOString(), req.method, req.path, res.statusCode, (Date.now() - t) + 'ms'); });
@@ -374,7 +377,9 @@ const auth = wrap(async (req, res, next) => {
   const u = req.session.uid && await q('SELECT id,name,email,bal,active,totp_on,agent_status,phone FROM users WHERE id=?', req.session.uid);
   if (!u || !u.active) { if (u) req.session.destroy(() => {}); return res.status(401).json({ ok: false, auth: false }); }
   await touch(u.id, false);
-  req.user = { ...u, admin: isAdmin(u.email), staff: u.agent_status === 'staff' && !isAdmin(u.email), agent: isAdmin(u.email) || u.agent_status === 'approved' || u.agent_status === 'staff' }; next(); // 'staff' = a worker: provider price, no admin pages
+  // "Everyone is an agent" switch: a layer on top of the saved role. Nothing in users is changed, so switching off restores every original role.
+  const own = u.agent_status === 'approved' || u.agent_status === 'staff', promoted = !own && !isAdmin(u.email) && (await getSet('all_agents')) === '1';
+  req.user = { ...u, ownAgent: own, promoted, admin: isAdmin(u.email), staff: u.agent_status === 'staff' && !isAdmin(u.email), agent: isAdmin(u.email) || own || promoted }; next(); // 'staff' = a worker: provider price, no admin pages
 });
 const adminOnly = (req, res, next) => req.user.admin ? next() : res.status(403).json({ ok: false, msg: 'Only the super admin can do this.' });
 
@@ -493,7 +498,7 @@ app.post('/api/me', auth, wrap(async (req, res) => {
     q("SELECT COALESCE(SUM(CASE WHEN status='credited' THEN amt END),0) funded, -COALESCE(SUM(CASE WHEN status!='credited' THEN amt END),0) spent FROM tx WHERE uid=?", req.user.id),
     q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll(), req.user.staff || req.user.admin ? staffPrices() : {}]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
-  res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff ? 'approved' : req.user.agent_status, agent: req.user.agent, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankOn: bankLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, needsFunding: !req.user.admin && !req.user.staff && !(await q("SELECT 1 x FROM tx WHERE uid=? AND amt>0 AND status='credited' AND svc LIKE 'Wallet funding%' LIMIT 1", req.user.id)), pending: pend.n,
+  res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff || req.user.promoted ? 'approved' : req.user.agent_status, agent: req.user.agent, promoted: !!req.user.promoted, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankOn: bankLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, needsFunding: !req.user.admin && !req.user.staff && !(await q("SELECT 1 x FROM tx WHERE uid=? AND amt>0 AND status='credited' AND svc LIKE 'Wallet funding%' LIMIT 1", req.user.id)), pending: pend.n,
     services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost, sellStaff: staffSet(SP, sv.key), staffPrice: staffOf(P[sv.key], staffSet(SP, sv.key)) } : {}) })) });
 }));
@@ -567,7 +572,7 @@ app.post('/api/2fa/recovery/new', auth, limit('2fa', 10, 15 * 60e3), wrap(async 
 const agentView = a => a && ({ id: a.id, business: a.business, phone: a.phone, address: a.address, state: a.state, regno: a.regno, status: a.status, reason: a.reason || '', at: a.at });
 app.post('/api/agent/status', auth, wrap(async (req, res) => {
   const a = await q('SELECT id,business,phone,address,state,regno,status,reason,at FROM agent_apps WHERE uid=? ORDER BY id DESC LIMIT 1', req.user.id);
-  res.json({ ok: true, status: req.user.admin || req.user.staff ? 'approved' : req.user.agent_status, app: agentView(a), states: STATES, phone: req.user.phone || '' });
+  res.json({ ok: true, status: req.user.admin || req.user.staff || req.user.promoted ? 'approved' : req.user.agent_status, app: agentView(a), states: STATES, phone: req.user.phone || '' });
 }));
 const AGENT_DOC_MAX = 2.5 * 1024 * 1024;
 /* One set of rules for agent applications, used by the sign-up form and by the Agent Verification page. */
@@ -936,7 +941,7 @@ app.post('/api/admin/transfer/reject', adm, wrap(async (req, res) => {
   const t = await q('SELECT id,ref,uid,amt FROM transfers WHERE ref=?', String(req.body.ref || '')); if (!t) return res.json({ ok: false, msg: 'Transfer not found.' });
   if (!(await run("UPDATE transfers SET status='rejected',reason=?,decided_by=?,upd=now() WHERE id=? AND status IN ('awaiting_transfer','awaiting_proof','proof_uploaded','whatsapp_sent')", reason, req.user.email, t.id)).changes) return res.json({ ok: false, msg: 'This transfer is already finished.' });
   await audit(req.user.email, 'reject_transfer', t.ref + ': ' + reason);
-  await tellUser(t.uid, 'wallet', 'Payment proof not accepted', 'Your transfer ' + t.ref + ' was not accepted: ' + reason, '#/deposit', 'Your payment proof was not accepted', { title: 'We could not confirm your payment', intro: 'Your bank transfer ' + esc(t.ref) + ' for ' + esc(N0(t.amt)) + ' was not accepted.', lines: ['Reason: ' + esc(reason), 'Please open Fund Wallet and upload a clear receipt again, or contact support.'], button: { label: 'Fund Wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html#/deposit' } });
+  await tellUser(t.uid, 'wallet', 'Payment proof not accepted', 'Your transfer ' + t.ref + ' was not accepted: ' + reason, '#/deposit', 'Your payment proof was not accepted', { title: 'We could not confirm your payment', intro: 'Your bank transfer ' + esc(t.ref) + ' for ' + esc(N0(t.amt)) + ' was not accepted.', lines: ['Reason: ' + esc(reason), 'Please open Fund Wallet and upload a clear receipt again, or contact support.'], button: { label: 'Fund Wallet', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app#/deposit' } });
   res.json({ ok: true, msg: 'Rejected. The customer can upload a new receipt.' });
 }));
 app.post('/api/admin/bank', adm, wrap(async (req, res) => { const c = await cfgAll(); res.json({ ok: true, accounts: [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })), paystackOn: paystackLive(c), bankOn: bankLive(c), paystackKey: !!E.PAYSTACK_SECRET }); }));
@@ -1099,7 +1104,7 @@ app.post('/api/admin/user/status', adm, wrap(async (req, res) => {
   const u = await q('SELECT id,email FROM users WHERE id=?', Number(req.body.id) || 0); if (!u) return res.json({ ok: false, msg: 'User not found.' });
   if (isAdmin(u.email)) return res.json({ ok: false, msg: 'You cannot suspend the admin account.' });
   await run('UPDATE users SET active=? WHERE id=?', req.body.active ? 1 : 0, u.id); if (!req.body.active) await killSessions(u.id); await audit(req.user.email, req.body.active ? 'activate_user' : 'suspend_user', u.email);
-  try { if (PRO) { if (req.body.active) await PRO.emailUser(u.id, 'Your DEBONE account is active again', { title: 'Your account is active again', intro: 'Your DEBONE account was reactivated. You can sign in again.', button: { label: 'Sign in', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app.html' } }, true); else await PRO.emailUser(u.id, 'Your DEBONE account was suspended', { title: 'Your account was suspended', intro: 'Your DEBONE account has been suspended and you cannot sign in for now.', lines: ['If you think this is a mistake, please contact support and we will look into it.'] }, true); } } catch (e) { console.error('status notice', e.message); }
+  try { if (PRO) { if (req.body.active) await PRO.emailUser(u.id, 'Your DEBONE account is active again', { title: 'Your account is active again', intro: 'Your DEBONE account was reactivated. You can sign in again.', button: { label: 'Sign in', url: (E.BASE_URL || '').replace(/\/$/, '') + '/app' } }, true); else await PRO.emailUser(u.id, 'Your DEBONE account was suspended', { title: 'Your account was suspended', intro: 'Your DEBONE account has been suspended and you cannot sign in for now.', lines: ['If you think this is a mistake, please contact support and we will look into it.'] }, true); } } catch (e) { console.error('status notice', e.message); }
   res.json({ ok: true, msg: req.body.active ? 'Account activated.' : 'Account suspended.' });
 }));
 app.post('/api/admin/user/reset', adm, wrap(async (req, res) => {
@@ -1131,6 +1136,11 @@ app.post('/api/admin/sync-prices', adm, wrap(async (req, res) => {
   await audit(req.user.email, 'sync_prices', n + ' lookup prices updated');
   res.json({ ok: true, msg: n ? `${n} provider prices updated. Slip and agency prices must be entered by hand from your provider dashboard.` : 'Could not read prices from the provider. Enter them by hand.' });
 }));
+app.post('/api/admin/agent-mode', adm, limit('agentmode', 30, 10 * 60e3), wrap(async (req, res) => {
+  if (typeof req.body.on === 'boolean') { await setSet('all_agents', req.body.on ? '1' : '0'); await audit(req.user.email, 'agent_mode', req.body.on ? 'ON: everyone gets agent access' : 'OFF: original roles restored'); }
+  const n = (await q("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE agent_status IN ('approved','staff')) a FROM users WHERE active=1"));
+  res.json({ ok: true, on: (await getSet('all_agents')) === '1', users: Number(n.n), agents: Number(n.a) });
+}));
 app.post('/api/admin/settings', adm, wrap(async (req, res) => {
   if (typeof req.body.whatsapp === 'string') await setSet('whatsapp', req.body.whatsapp.replace(/[^\d]/g, '').slice(0, 15));
   await audit(req.user.email, 'settings', 'support number changed'); res.json({ ok: true, msg: 'Saved.' });
@@ -1159,6 +1169,7 @@ async function jobs() {
 
 app.get(['/login', '/register', '/signup', '/app'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'app.html'))); // clean addresses for the sign-in, register and app screens (on Vercel, vercel.json does this)
 if (!ON_VERCEL) app.use((req, res, next) => { if (req.query.v && /\.(js|css)$/.test(req.path)) res.set('Cache-Control', 'public, max-age=31536000, immutable'); next(); }); // stamped scripts and styles can be cached for a year (vercel.json does the same on Vercel)
+if (!ON_VERCEL) app.get(/^\/(?!google)([a-z0-9-]+)\.html$/, (req, res) => { const i = req.originalUrl.indexOf('?'); res.redirect(301, (req.params[0] === 'index' ? '/' : '/' + req.params[0]) + (i < 0 ? '' : req.originalUrl.slice(i))); });
 if (!ON_VERCEL) app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })); // on Vercel the files in /public are served by Vercel itself
 app.use((req, res) => req.path.startsWith('/api') ? res.status(404).json({ ok: false, msg: 'Not found.' }) : res.status(404).sendFile(path.join(__dirname, 'public', '404.html'))); // unknown address: a branded page instead of a bare error
 app.use((err, req, res, next) => {

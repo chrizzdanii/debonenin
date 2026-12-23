@@ -80,7 +80,7 @@ module.exports = function mountExports({ app, adm, wrap, limit, q, all, audit, S
       const f = m.fund[u.id], p = m.pay[u.id], t = m.tr[u.id], use = m.use[u.id], ls = m.lastsvc[u.id], vis = m.vis && m.vis[u.id];
       const seen = u.last_seen || u.last_login || u.last_page_at || (use && use.last) || null, quiet = days(seen || u.created);
       const stage = use && f ? (quiet >= 30 ? STAGES[5] : STAGES[4]) : f ? STAGES[3] : (p || t) ? STAGES[2] : tracking && !u.last_page && !u.last_login ? STAGES[0] : STAGES[1];
-      const role = u.agent_status === 'verified' ? 'Agent' : 'Customer';
+      const role = u.agent_status === 'approved' ? 'Agent' : 'Customer';
       return { u, role, f, p, t, use, ls, vis, seen, quiet, stage };
     });
     const header = ['Name', 'Email', 'Phone', 'Account type', 'Account status', 'Joined', 'Days since joining', 'Email verified', 'Last login', 'Last active', 'Days since last active', 'Last page they were on', 'Time on that page', 'Pages opened (60 days)', 'Wallet balance (₦)', 'Times funded', 'Total funded (₦)', 'Last funded', 'Payments started', 'Services used', 'Total spent (₦)', 'Last service', 'Last service date', 'Where they stopped', 'What it means', 'Suggested follow-up'];

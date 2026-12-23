@@ -151,6 +151,14 @@
     {
       "source": "/bulk-nin-validation-excel-upload",
       "destination": "/bulk-nin-validation-excel-upload.html"
+    },
+    {
+      "source": "/install",
+      "destination": "/install.html"
+    },
+    {
+      "source": "/unsubscribe",
+      "destination": "/unsubscribe.html"
     }
   ],
   "headers": [
@@ -183,7 +191,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; frame-src https://www.google.com"
         },
         {
           "key": "Cache-Control",
@@ -222,5 +230,188 @@
   ],
   "regions": [
     "lhr1"
+  ],
+  "redirects": [
+    {
+      "source": "/((?!api/|health).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "deboneverify.vercel.app"
+        }
+      ],
+      "destination": "https://debonedigital.com/$1",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/about.html",
+      "destination": "/about",
+      "permanent": true
+    },
+    {
+      "source": "/app.html",
+      "destination": "/app",
+      "permanent": true
+    },
+    {
+      "source": "/bulk-nin-validation-excel-upload.html",
+      "destination": "/bulk-nin-validation-excel-upload",
+      "permanent": true
+    },
+    {
+      "source": "/bvn-verification.html",
+      "destination": "/bvn-verification",
+      "permanent": true
+    },
+    {
+      "source": "/cac-tin-verification.html",
+      "destination": "/cac-tin-verification",
+      "permanent": true
+    },
+    {
+      "source": "/contact.html",
+      "destination": "/contact",
+      "permanent": true
+    },
+    {
+      "source": "/data-and-bills.html",
+      "destination": "/data-and-bills",
+      "permanent": true
+    },
+    {
+      "source": "/guides.html",
+      "destination": "/guides",
+      "permanent": true
+    },
+    {
+      "source": "/home-service-nin-enrollment.html",
+      "destination": "/home-service-nin-enrollment",
+      "permanent": true
+    },
+    {
+      "source": "/how-to-change-details-on-nin.html",
+      "destination": "/how-to-change-details-on-nin",
+      "permanent": true
+    },
+    {
+      "source": "/how-to-check-bvn.html",
+      "destination": "/how-to-check-bvn",
+      "permanent": true
+    },
+    {
+      "source": "/how-to-verify-nin-with-phone-number.html",
+      "destination": "/how-to-verify-nin-with-phone-number",
+      "permanent": true
+    },
+    {
+      "source": "/install.html",
+      "destination": "/install",
+      "permanent": true
+    },
+    {
+      "source": "/ipe-clearance.html",
+      "destination": "/ipe-clearance",
+      "permanent": true
+    },
+    {
+      "source": "/ipe-modification-clearance.html",
+      "destination": "/ipe-modification-clearance",
+      "permanent": true
+    },
+    {
+      "source": "/nin-attestation.html",
+      "destination": "/nin-attestation",
+      "permanent": true
+    },
+    {
+      "source": "/nin-date-of-birth-correction.html",
+      "destination": "/nin-date-of-birth-correction",
+      "permanent": true
+    },
+    {
+      "source": "/nin-delinking-and-self-service-modification.html",
+      "destination": "/nin-delinking-and-self-service-modification",
+      "permanent": true
+    },
+    {
+      "source": "/nin-enrollment-booking.html",
+      "destination": "/nin-enrollment-booking",
+      "permanent": true
+    },
+    {
+      "source": "/nin-enrollment-office-appointment.html",
+      "destination": "/nin-enrollment-office-appointment",
+      "permanent": true
+    },
+    {
+      "source": "/nin-enrollment-requirements.html",
+      "destination": "/nin-enrollment-requirements",
+      "permanent": true
+    },
+    {
+      "source": "/nin-modification.html",
+      "destination": "/nin-modification",
+      "permanent": true
+    },
+    {
+      "source": "/nin-personalisation.html",
+      "destination": "/nin-personalisation",
+      "permanent": true
+    },
+    {
+      "source": "/nin-slip-types-explained.html",
+      "destination": "/nin-slip-types-explained",
+      "permanent": true
+    },
+    {
+      "source": "/nin-slip.html",
+      "destination": "/nin-slip",
+      "permanent": true
+    },
+    {
+      "source": "/nin-validation.html",
+      "destination": "/nin-validation",
+      "permanent": true
+    },
+    {
+      "source": "/nin-verification.html",
+      "destination": "/nin-verification",
+      "permanent": true
+    },
+    {
+      "source": "/privacy.html",
+      "destination": "/privacy",
+      "permanent": true
+    },
+    {
+      "source": "/send-money.html",
+      "destination": "/send-money",
+      "permanent": true
+    },
+    {
+      "source": "/terms.html",
+      "destination": "/terms",
+      "permanent": true
+    },
+    {
+      "source": "/unsubscribe.html",
+      "destination": "/unsubscribe",
+      "permanent": true
+    },
+    {
+      "source": "/vehicle-and-id-verification.html",
+      "destination": "/vehicle-and-id-verification",
+      "permanent": true
+    },
+    {
+      "source": "/what-is-ipe-clearance.html",
+      "destination": "/what-is-ipe-clearance",
+      "permanent": true
+    }
   ]
 }
