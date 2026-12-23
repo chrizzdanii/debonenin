@@ -238,6 +238,7 @@ function topbar(){
   return h('div',{class:'tbar'},h('button',{class:'sq','aria-label':'Toggle menu',on:{click:toggleSide}},ic('panel',19)),h('div',{class:'srch'},h('div',{class:'ig'},ic('search',17),inp,h('kbd',{},'Ctrl K'),h('button',{class:'vtop',type:'button','aria-label':'Search with your voice',title:'Search with your voice',on:{click:()=>VOICE.open()}},ic('mic',17),h('span',{class:'vl'},'Speak'))),dd),
     h('button',{class:'sq','aria-label':'Take a tour',title:'Take a tour',on:{click:()=>startTour(ME.admin?'admin':'customer')}},ic('help',19)),
     h('button',{class:'sq','aria-label':'Switch light or dark mode',on:{click:flipTheme},html:'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}),
+    h('a',{class:'sq inst',href:'/install','aria-label':'Install app',title:'Install app'},'⤓',h('span',{},'Install app')),
     PRO.bell(),uc);
 }
 function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}

@@ -5,5 +5,5 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;if(btn)btn.hi
 addEventListener('appinstalled',()=>{if(btn)btn.hidden=true;say('Installed. Find DEBONE on your home screen.')});
 if(btn){btn.onclick=async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;btn.hidden=true};if(standalone)say('You are already using the installed app.');
 if(/iphone|ipad|ipod/i.test(navigator.userAgent)){const i=document.getElementById('ios');i.parentNode.insertBefore(i,document.getElementById('android'))}return}
-if(standalone||!matchMedia('(max-width:900px)').matches)return;
-const a=document.createElement('a');a.className='get-app';a.href='/install';a.textContent='Install app';document.body.appendChild(a)})();
+const bar=document.querySelector('.nav-r');if(standalone||!bar)return;
+const a=document.createElement('a');a.className='get-app';a.href='/install';a.textContent='Install app';bar.prepend(a)})();

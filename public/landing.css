@@ -119,3 +119,13 @@ html,body{overflow-x:hidden}img{max-width:100%;height:auto}
 .art img{display:block;width:100%;height:auto}.hero h1{text-wrap:balance}
 .enrol{display:grid;grid-template-columns:1fr 1fr;gap:28px}.ec{display:block;background:var(--card);border:2px solid var(--deep);border-radius:28px;overflow:hidden;box-shadow:10px 10px 0 var(--amb);color:inherit;text-decoration:none}.ec img{display:block;width:100%;height:auto}.ec>div{padding:22px}.ec h3{font-size:28px;margin:0 0 6px}.ec span{display:inline-block;margin-top:12px;background:var(--p);color:#fff;border-radius:40px;padding:10px 20px;font-weight:700}.ec:hover span,.ec:focus-visible span{background:var(--deep)}
 @media (max-width:760px){.enrol{grid-template-columns:1fr}.art{max-width:420px;margin:0 auto}}
+
+/* photographs and motion */
+.art.show{display:grid}.art.show img{grid-area:1/1;width:100%;height:auto;aspect-ratio:56/50;object-fit:cover;border-radius:32px;opacity:0;transform:scale(1.12);transition:opacity 1.2s,transform 6s ease-out}.art.show img.on{opacity:1;transform:scale(1)}
+.ph-f{position:relative;margin:0;overflow:hidden;border-radius:24px;background:#4c1d95;clip-path:inset(12% 12% round 24px);transition:clip-path 1s cubic-bezier(.2,.8,.2,1)}.ph-f.in{clip-path:inset(0 0 round 24px)}
+.ph-f img{display:block;width:100%;height:100%;object-fit:cover;animation:drift 14s ease-in-out infinite alternate}@keyframes drift{to{transform:scale(1.14) translate(-2%,-2%)}}
+.ph-f figcaption{position:absolute;left:0;right:0;bottom:0;padding:36px 18px 14px;color:#fff;font-weight:700;background:linear-gradient(transparent,rgba(20,5,50,.85))}
+.ph-f.wide{height:clamp(200px,38vw,420px);margin-top:32px}
+.gal{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:250px;gap:16px;margin-top:28px}.gal .ph-f:first-child,.gal .ph-f:nth-child(4){grid-row:span 2}.gal .ph-f:nth-child(5){grid-column:span 2}
+@media (max-width:760px){.gal{grid-template-columns:1fr 1fr;grid-auto-rows:180px}}
+@media (prefers-reduced-motion:reduce){.ph-f{clip-path:none}.ph-f img{animation:none}.art.show img{transition:none;transform:none}}

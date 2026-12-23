@@ -328,7 +328,7 @@ app.disable('x-powered-by'); app.set('trust proxy', 1);
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
     'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; frame-src https://www.google.com",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://images.pexels.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; frame-src https://www.google.com",
     'Cache-Control': req.path.startsWith('/api') ? 'no-store' : 'no-cache' });
   if (PROD) res.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
   const t = Date.now(); res.on('finish', () => { if (req.path.startsWith('/api') && res.statusCode >= 400) console.log(new Date().toISOString(), req.method, req.path, res.statusCode, (Date.now() - t) + 'ms'); });
