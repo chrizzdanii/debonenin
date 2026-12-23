@@ -186,7 +186,6 @@ window.MAN = (() => {
     const r = await api('manual/mine');
     if (!r.ok) return c.append(emptyBox('clock', 'Being set up', r.msg || 'Please try again later.'));
     if (!r.rows.length) return c.append(emptyBox('file', 'No requests yet', 'Your NIN modification, attestation and other requests will appear here with their progress.'));
-    const fee = num(r.wrongFee, 160);
     const t = h('table', { class: 'tbl' }, h('tr', {}, ['Service', 'Reference', 'Amount', 'Status', 'Date'].map(x => h('th', {}, x))));
     r.rows.forEach(x => { const tr = h('tr', { class: 'rowlink', tabindex: '0', title: 'Tap to see the details' }, h('td', {}, x.label), h('td', {}, h('code', { class: 'mono' }, x.ref)), h('td', { style: 'font-weight:700' }, N(x.price)), h('td', {}, badge(x.status)), h('td', { class: 'mut' }, fmt(x.at)));
       const show = () => { const pp = popup(x.label, h('div', {}, h('div', { style: 'margin-bottom:12px' }, badge(x.status)), h('p', { style: 'margin:0 0 12px;line-height:1.55' }, EXPLAIN[x.status] || ''), x.note ? h('p', { style: 'margin:0 0 12px;line-height:1.55;white-space:pre-line' }, h('b', {}, x.status === 'failed' ? 'Reason: ' : 'Note: '), x.note) : null,
@@ -245,6 +244,7 @@ window.MAN = (() => {
     const t = h('table', { class: 'tbl' }, h('tr', {}, ['Service', 'Customer ₦', 'Agent ₦', 'Staff ₦ (0 = agent price)', 'On'].map(x => h('th', {}, x)))), ctl = {};
     r.rows.forEach(x => { const p = num(x.p), a = num(x.a), s = num(x.s, 130), o = h('input', { type: 'checkbox', 'aria-label': 'Switch on ' + x.label }); o.checked = x.on; ctl[x.key] = { p, a, s, o };
       t.append(h('tr', {}, h('td', {}, h('b', {}, x.service), h('div', { class: 'mut', style: 'font-size:12.5px' }, x.label)), h('td', {}, p), h('td', {}, a), h('td', {}, s), h('td', {}, o))); });
+    const fee = num(r.wrongFee, 160);
     const msg = h('div', { class: 'msg', role: 'alert' }), save = btn('Save prices & settings', '', async () => {
       const rows = {}; for (const k in ctl) rows[k] = { p: +ctl[k].p.value, a: +ctl[k].a.value, s: +ctl[k].s.value || 0, on: ctl[k].o.checked };
       save.disabled = true; const x = await api('admin/manual/prices', { rows, on: on.checked, eta: eta.value, wrongFee: fee.value }); save.disabled = false; msg.className = 'msg' + (x.ok ? ' good' : ''); msg.textContent = x.msg || ''; });

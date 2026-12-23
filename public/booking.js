@@ -5,6 +5,10 @@ window.BOOKING = (() => {
   const opId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
   const navItems = () => [['book', 'Book NIN Enrolment', 'pin']];
   const tiles = () => [{ id: 'book', t: 'Book NIN Enrolment', i: 'pin', hot: 1, tab: 'NIN Agency' }];
+  const readAsDataUrl = f => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(f); });
+  /* the people on a group booking: name, phone, note and, when it was filled, their enrolment form */
+  const nameList = list => list && list.length ? h('div', { class: 'plist' }, list.map((p, i) => h('div', {}, h('b', {}, (i + 1) + '. ' + p.name), p.phone || p.note ? h('div', { class: 'mut', style: 'font-size:12.5px' }, [p.phone, p.note].filter(Boolean).join(' · ')) : null,
+    p.form ? h('details', {}, h('summary', { style: 'cursor:pointer;font-size:12.5px' }, 'Enrolment form'), ENROL.FIELDS.filter(([k]) => p.form[k]).map(([k, label]) => h('div', { class: 'jrow' }, h('span', { class: 'mut' }, label), h('b', {}, p.form[k])))) : null))) : null;
   const badge = (b) => h('span', { class: 'badge ' + (b.status === 'done' || b.status === 'confirmed' ? '' : b.status === 'cancelled' || b.status === 'noshow' ? 'r' : 'y') }, b.statusText);
   const field = (label, el, o = {}) => h('div', { class: 'fcell' + (o.wide ? ' wide' : '') }, h('label', { class: 'lbl' }, label), el);
   const inp = (a) => h('div', { class: 'ig' }, h('input', { autocomplete: 'off', ...a }));
