@@ -71,7 +71,7 @@ test('a normal transfer: both wallets move together, both get a history line, a 
   assert.equal(await bal('ann'), a0 - 5000); assert.equal(await bal('bob'), b0 + 5000); assert.equal(await sum(), total); // no naira created or lost
   const rows = await db.q('SELECT uid,svc,amt,status FROM tx WHERE svc LIKE ? ORDER BY id', '%' + r.transfer.ref + '%'); assert.equal(rows.length, 2);
   assert.deepEqual(rows.map(x => x.amt).sort((x, y) => x - y), [-5000, 5000]); assert.ok(rows.every(x => x.status === 'credited'));
-  assert.match(rows.find(x => x.amt < 0).svc, /^Transfer to Bob K\. A\./); assert.match(rows.find(x => x.amt > 0).svc, /^Transfer from Ann Obi/);
+  assert.match(rows.find(x => x.amt < 0).svc, /^Transfer to Bob Kareem Ade/); assert.match(rows.find(x => x.amt > 0).svc, /^Transfer from Ann Obi/);
   assert.equal((await call('ann', 'p2p/get', { ref: r.transfer.ref })).transfer.dir, 'out'); const got = (await call('bob', 'p2p/get', { ref: r.transfer.ref })).transfer;
   assert.equal(got.dir, 'in'); assert.equal(got.party, 'Ann Obi'); assert.match(got.note, /^Thanks for the data/); assert.equal(/[<>]/.test(got.note), false); // markup characters never survive in a note
   assert.equal((await call('cy', 'p2p/get', { ref: r.transfer.ref })).ok, false); // a third person cannot open it

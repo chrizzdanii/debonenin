@@ -130,8 +130,8 @@ module.exports = function install(c) {
     const amount = intIn(b.amount, 1000, 500000); if (!amount) return { err: 'Amount must be a whole number from ₦1,000 to ₦500,000.' }; return { company, metertype, meterno, amount }; };
 
   /* ---------- catalogue for the pages (each person gets only their own price) ---------- */
-  app.post('/api/vtu/catalog', auth, wrap(async (req, res) => {
-    const [g] = await Promise.all([cfg(), ensurePlans()]), u = req.user;
+  async function catalogFor(u) { // the price list for one kind of person ({ agent: true }, {}, { staff: true } ...); also used for the downloadable price list
+    const [g] = await Promise.all([cfg(), ensurePlans()]);
     const pl = (arr, m, px = {}) => arr.map(p => ({ id: p.id, name: p.name, validity: p.validity, price: priceFor(p.price, m, u, px[p.id]) }));
     const out = { ok: true, ready: !!E.EA_API_KEY, on: g.on, bal: u.bal };
     if (u.admin) out.diag = E.EA_API_KEY ? (await getSet('ea_plans_err')) || '' : 'EA_API_KEY is not set in your environment.'; // only the admin is told why plans are missing
@@ -139,8 +139,9 @@ module.exports = function install(c) {
     if (g.on.tv) out.tv = Object.entries(TV).map(([n, [name, t]]) => ({ code: +n, name, plans: pl(plansOf(t), g.m['tv_' + name.toLowerCase()]) })).filter(t => t.plans.length);
     if (g.on.electricity) out.electricity = { discos: discos(), min: 1000, max: 500000 };
     if (g.on.exam) out.exam = Object.entries(EXAM).map(([n, [name, t]]) => { const p = plansOf(t)[0]; return p ? { code: +n, name, plan: p.name, unit: priceFor(p.price, g.m['exam_' + name.toLowerCase()], u) } : null; }).filter(Boolean);
-    res.json(out);
-  }));
+    return out;
+  }
+  app.post('/api/vtu/catalog', auth, wrap(async (req, res) => res.json(await catalogFor(req.user))));
 
   /* ---------- verify a smart card or a meter (free, and the provider insists on it before paying) ---------- */
   app.post('/api/vtu/verify', auth, limit('vtuv', 30, 60e3), wrap(async (req, res) => {
@@ -342,5 +343,5 @@ module.exports = function install(c) {
     await audit(req.user.email, 'complete_request', row.label + ' #' + row.id); await orderReady(row.uid, row.label); res.json({ ok: true, msg: 'Marked as delivered. The customer keeps the charge.' });
   }));
 
-  return { isVtu, check, ensurePlans, ready: () => !!E.EA_API_KEY, cfgOn: async () => (await cfg()).on };
+  return { isVtu, check, ensurePlans, catalogFor, ready: () => !!E.EA_API_KEY, cfgOn: async () => (await cfg()).on };
 };

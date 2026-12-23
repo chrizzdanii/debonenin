@@ -1,7 +1,7 @@
 // Public pages for search engines: every page has a title, description, canonical, valid structured data, is in the sitemap, has a route, and its internal links work.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path');
-const pub = path.join(__dirname, '..', 'public'), SITE = 'https://deboneverify.vercel.app';
-const NEW = ['nin-modification', 'nin-attestation', 'nin-date-of-birth-correction', 'nin-delinking-and-self-service-modification', 'ipe-modification-clearance', 'how-to-change-details-on-nin'];
+const pub = path.join(__dirname, '..', 'public'), SITE = (fs => fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').match(/<link rel="canonical" href="(https:\/\/[^"\/]+)/)[1])(require('fs')); // the site address, read from the home page so a domain change needs no test edit
+const NEW = ['nin-modification', 'nin-attestation', 'nin-date-of-birth-correction', 'nin-delinking-and-self-service-modification', 'ipe-modification-clearance', 'how-to-change-details-on-nin', 'nin-enrollment-booking', 'home-service-nin-enrollment', 'nin-enrollment-office-appointment', 'nin-enrollment-requirements', 'bulk-nin-validation-excel-upload'];
 const sitemap = fs.readFileSync(path.join(pub, 'sitemap.xml'), 'utf8'), vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
 const routes = new Set(vercel.rewrites.map(r => r.source));
 for (const slug of NEW) test('SEO page /' + slug + ' is complete', () => {

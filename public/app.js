@@ -201,7 +201,7 @@ function buildPages(list){
 }
 /* Menu order: what people use every day comes first; admin tools are grouped by job; account and log out are always last.
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
-const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/funnel','Sign-up Funnel','chart'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/manual','Modification Jobs','badge'],['a/announce','Email Announcements','send'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
+const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/funnel','Sign-up Funnel','chart'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/manual','Modification Jobs','badge'],['a/bookings','Enrolment Bookings','clock'],['a/announce','Email Announcements','send'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
@@ -209,6 +209,7 @@ const NAV=()=>[
   ...(VTU.navItems().length?[['DATA, TV & BILLS',VTU.navItems()]]:[]),
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ['NIN MODIFICATION',MAN.navItems()],
+  ['BOOKING & BULK',[...BOOKING.navItems(),...BULKUP.navItems()]],
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
   ['MY ORDERS',[['requests','My Requests','file'],['results','My Results','file']]],
   ['ACCOUNT & SUPPORT',[...(!ME.agent?[['agent','Agent Verification','badge']]:[]),['profile','Profile Settings','user'],['security','Security & Account','shield'],['referrals','Refer & Earn','gift'],['support','Support Tickets','help'],['guide','Guide & Tour','book'],['wa','Direct WhatsApp','wa','24/7'],['logout','Log Out','out']]]];
@@ -260,7 +261,7 @@ function render(){
   if(p)return pageView(m,p);
   if(v.startsWith('transfer/'))return transferPage(m,decodeURIComponent(v.slice(9)));
   if(v.startsWith('support/'))return PRO.thread(m,decodeURIComponent(v.slice(8)));
-  const map={modify:MAN.modify,attest:MAN.attest,dobold:MAN.dobold,ipemod:MAN.ipemod,selfmod:MAN.selfmod,delink:MAN.delink,modjobs:MAN.modjobs,'a/manual':MAN.admin,data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,'a/announce':OPS.announce,'a/funnel':FUNNEL.page,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
+  const map={book:BOOKING.page,bulk:BULKUP.page,'a/bookings':BOOKING.admin,modify:MAN.modify,attest:MAN.attest,dobold:MAN.dobold,ipemod:MAN.ipemod,selfmod:MAN.selfmod,delink:MAN.delink,modjobs:MAN.modjobs,'a/manual':MAN.admin,data:VTU.data,tv:VTU.tv,electricity:VTU.electricity,exam:VTU.exam,'a/vtu':VTU.admin,guide:guidePage,results:resultsPage,agent:agentPage,'a/agents':aAgents,dashboard,wallet,deposit,send:SEND.page,'a/p2p':SEND.admin,'a/disputes':OPS.disputes,'a/holds':OPS.holds,'a/report':OPS.report,'a/audit':OPS.audit,'a/announce':OPS.announce,'a/funnel':FUNNEL.page,transactions,requests,profile,more,'a/transfers':aTransfers,'a/overview':aOverview,'a/prices':aPrices,'a/users':aUsers,'a/fund':aFund,'a/results':aResults,'a/payments':aPayments,'a/requests':aRequests,'a/settings':aSettings,...PRO.routes};
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
@@ -289,6 +290,7 @@ function dashboard(m){
   const ADM=ADMIN_MENU();
   const draw=()=>{box.replaceChildren();let n=0;const t=tileQ.toLowerCase();
     if(tabSel!=='Admin')VTU.tiles().filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
+    if(tabSel!=='Admin')[...BOOKING.tiles(),...BULKUP.tiles()].filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
     if(tabSel!=='Admin')MAN.tiles().filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++)));
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
     if(tabSel==='All Services'){[['Fund Wallet','plus',1,'#/deposit','fund wallet deposit'],['Send Money','send',1,'#/send','send money transfer wallet'],['History','clock',0,'#/transactions','history transactions']].filter(a=>(a[0]+' '+a[4]).toLowerCase().includes(t)).forEach(a=>box.append(tile(a[0],a[1],a[2],a[3],n++)))}
@@ -507,12 +509,25 @@ async function requests(m){
   m.append(crumb(['Dashboard'],['NIN Services','#/dashboard'],['My Requests']),titleRow('file','My Requests','IPE · Validation · Personalisation · Data & bills'));
   const c=h('div',{class:'cd pad ov'}),out=h('div',{class:'cd',style:'margin-top:20px'});out.classList.add('hide');m.append(c,out);
   const r=await api('reqs');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','IPE clearance, NIN validation, personalisation and any data, TV, electricity or exam-pin order that is still being confirmed appear here.',goBtn('Go to services','#/dashboard','dash')));
-  const t=h('table',{class:'tbl'},h('tr',{},['Service','Status','Date',''].map(x=>h('th',{},x))));
-  r.rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status),b=h('button',{class:'btn out sm'},'Check status');
-    b.onclick=async()=>{const body=h('div',{},h('p',{class:'mut'},'Checking…')),box=modal(x.label,body);b.disabled=true;const y=await api('req/check',{id:x.id});b.disabled=false;if(y.bal!=null)setBal(y.bal);
-      if(!y.ok)(body.replaceChildren(h('p',{},y.msg)));else if(y.status==='completed'){st.textContent='completed';st.className='badge';const b2=h('div');pageResult(b2,y,'result');body.replaceChildren(b2)}else{if(y.status==='failed'){st.textContent='failed';st.className='badge r'}body.replaceChildren(h('p',{},y.msg))}};
-    t.append(h('tr',{},h('td',{},x.label),h('td',{},st),h('td',{class:'mut'},fmt(x.at)),h('td',{},b)))});
-  c.append(t);
+  const every=r.every||30,note=h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'}),tbl=h('div');c.append(note,tbl);
+  const ago=t=>{if(!t)return 'not yet';const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' hr ago':Math.round(s/86400)+' d ago'};
+  function draw(rows){
+    const wait=rows.some(x=>x.status==='pending'||x.status==='review');
+    note.textContent=wait?'We check your pending requests for you about every '+every+' minutes and tell you the moment one is ready. This page also refreshes by itself. You can still press Check status any time.':'All your requests are finished.';
+    const t=h('table',{class:'tbl'},h('tr',{},['Service','Status','Date','Last checked',''].map(x=>h('th',{},x))));
+    rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status),b=h('button',{class:'btn out sm'},'Check status');
+      b.onclick=async()=>{const body=h('div',{},h('p',{class:'mut'},'Checking…')),box=modal(x.label,body);b.disabled=true;const y=await api('req/check',{id:x.id});b.disabled=false;if(y.bal!=null)setBal(y.bal);
+        if(!y.ok)(body.replaceChildren(h('p',{},y.msg)));else if(y.status==='completed'){st.textContent='completed';st.className='badge';const b2=h('div');pageResult(b2,y,'result');body.replaceChildren(b2)}else{if(y.status==='failed'){st.textContent='failed';st.className='badge r'}body.replaceChildren(h('p',{},y.msg))}};
+      t.append(h('tr',{},h('td',{},x.label),h('td',{},st),h('td',{class:'mut'},fmt(x.at)),h('td',{class:'mut'},x.status==='pending'||x.status==='review'?ago(x.checked):'-'),h('td',{},x.status==='completed'||x.status==='failed'?(x.status==='completed'?b:''):b)))});
+    tbl.replaceChildren(t);
+  }
+  let known=Object.fromEntries(r.rows.map(x=>[x.id,x.status]));draw(r.rows);
+  const timer=setInterval(async()=>{ // refresh while this page stays open
+    if(!tbl.isConnected||curView()!=='requests'){clearInterval(timer);return}
+    if(document.hidden||document.querySelector('.modal'))return;
+    const y=await api('reqs');if(!y.rows)return;
+    y.rows.forEach(x=>{if(known[x.id]&&known[x.id]!==x.status){toast(x.status==='completed'?'Good news: your '+x.label+' is ready.':'Update on your '+x.label+': '+x.status+'.')}known[x.id]=x.status});draw(y.rows);
+  },60000);
 }
 function profile(m){
   m.append(crumb(['Dashboard'],['Profile Settings']),titleRow('user','Profile Settings'));
@@ -570,6 +585,8 @@ function aPrices(m){
   const missing=Object.values(SV).filter(s=>!s.cost).length;
   const sync=h('button',{class:'btn out',on:{click:async()=>{sync.disabled=true;const x=await api('admin/sync-prices');sync.disabled=false;toast(x.msg);const r=await api('me');if(r.ok){CF=r;ME=r.user;buildPages(r.services);render()}}}},ic('swap',15),'Sync provider prices');
   m.append(h('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px'},sync,missing?h('span',{class:'badge r'},missing+' services have no provider price yet'):h('span',{class:'badge'},'All provider prices set')));
+  const dl=(l,u)=>h('a',{class:'btn out sm',href:u,download:''},l);
+  m.append(h('div',{class:'cd pad',style:'margin-bottom:16px'},h('h3',{style:'margin:0 0 4px'},'Download price list'),h('p',{class:'mut',style:'margin:0 0 12px;font-size:13.5px'},'A ready-made list of every service and today\'s price (including data, TV and NIN modification), to send to your agents.'),h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},h('b',{style:'align-self:center;font-size:13px'},'Agents:'),dl('Word','/api/admin/export/prices?role=agent&fmt=docx'),dl('PDF','/api/admin/export/prices?role=agent&fmt=pdf'),dl('Excel','/api/admin/export/prices?role=agent&fmt=xlsx'),h('b',{style:'align-self:center;font-size:13px;margin-left:10px'},'Customers:'),dl('Word','/api/admin/export/prices?role=customer&fmt=docx'),dl('PDF','/api/admin/export/prices?role=customer&fmt=pdf'),dl('Excel','/api/admin/export/prices?role=customer&fmt=xlsx'))));
   const c=h('div',{class:'cd pad ov'}),t=h('table',{class:'tbl'},h('tr',{},['Service','Group','Provider price','Staff price','Agent price','Individual price','Margin (agent / individual)','Active','Agents only',''].map(x=>h('th',{},x))));
   Object.values(SV).forEach(s=>{const cost=h('input',{type:'number',min:0,value:s.cost||0,'aria-label':'Provider price'}),price=h('input',{type:'number',min:0,value:s.sell,'aria-label':'Agent price'}),ind=h('input',{type:'number',min:0,value:s.sellInd,'aria-label':'Individual price'}),stf=h('input',{type:'number',min:0,step:1,value:s.sellStaff||'',placeholder:s.cost?String(s.cost):'provider','aria-label':'Staff price (empty = provider price)'}),mar=h('b',{}),act=h('button',{class:'sw'+(s.active?' on':''),'aria-label':'Active',on:{click:()=>{s.active=!s.active;act.classList.toggle('on',s.active)}}}),sv=h('button',{class:'btn out sm'},'Save');
     const lk=h('button',{class:'sw'+(s.agentOnly?' on':''),'aria-label':'Agents only',on:{click:()=>{s.agentOnly=!s.agentOnly;lk.classList.toggle('on',s.agentOnly)}}});
@@ -747,14 +764,16 @@ async function aRequests(m){
   const c=h('div',{class:'cd pad ov'});
   m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:760px'},'IPE, validation and personalisation requests. Data, TV, electricity and exam-pin orders appear here too when the provider has not given a final answer. If one needs review, check it with the provider, then press Mark delivered (customer keeps the charge) or Refund customer.'),c);
   const r=await api('admin/requests');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','Agency requests from customers appear here.'));
-  const t=h('table',{class:'tbl'},h('tr',{},['Date','Customer','Service','Fee','Status',''].map(x=>h('th',{},x))));
+  const ago=t=>{if(!t)return 'not yet';const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' hr ago':Math.round(s/86400)+' d ago'};
+  c.append(h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'},'Pending requests are re-checked automatically about every '+(r.every||30)+' minutes. Press Check to look right now.'));
+  const t=h('table',{class:'tbl'},h('tr',{},['Date','Customer','Service','Fee','Status','Last checked',''].map(x=>h('th',{},x))));
   r.rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status);
     const chk=h('button',{class:'btn out sm'},'Check'),rf=h('button',{class:'btn out sm'},'Refund customer'),dn=h('button',{class:'btn out sm'},'Mark delivered');
     dn.onclick=async()=>{const note=await askText('Note shown to the customer (optional)','Delivered.');if(note===null)return;const y=await api('admin/req/complete',{id:x.id,note});toast(y.msg);if(y.ok)render()};
     chk.onclick=async()=>{chk.disabled=true;const y=await api('admin/req/check',{id:x.id});chk.disabled=false;toast(y.status==='completed'?'Completed.':y.msg||'Checked.');if(y.status==='completed'||y.status==='failed')render()};
     rf.onclick=async()=>{if(!await askOK('Refund '+N(x.price)+' to '+x.email+' and close this request?'))return;const y=await api('admin/req/refund',{id:x.id});toast(y.msg);if(y.ok)render()};
     const open=x.status==='pending'||x.status==='review';
-    t.append(h('tr',{},h('td',{class:'mut'},fmt(x.at)),h('td',{},x.email||'-'),h('td',{},x.label),h('td',{},N(x.price)),h('td',{},st),h('td',{style:'display:flex;gap:8px'},open?[chk,dn,rf]:'')))});
+    t.append(h('tr',{},h('td',{class:'mut'},fmt(x.at)),h('td',{},x.email||'-'),h('td',{},x.label),h('td',{},N(x.price)),h('td',{},st),h('td',{class:'mut'},open?ago(x.checked):'-'),h('td',{style:'display:flex;gap:8px'},open?[chk,dn,rf]:'')))});
   c.append(t);
 }
 

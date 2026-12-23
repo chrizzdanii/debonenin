@@ -14,12 +14,13 @@ const VOICE = (() => {
     support: 'support help ticket complain complaint problem issue contact customer care', guide: 'guide tour tutorial learn how to use instructions help me',
     data: 'data bundle bundles mtn glo airtel etisalat 9mobile internet gb mb sim', tv: 'tv cable dstv gotv startimes subscription decoder', electricity: 'electricity light nepa prepaid postpaid meter bill token phcn power',
     modify: 'modify modification change correct update edit name phone number address date of birth dob gender nin correction', attest: 'attestation attest nin attestation', dobold: 'date of birth dob above 5 years old age five years change birth date', ipemod: 'ipe modification clearance tracking id stuck modification', selfmod: 'self service modification blocked name address phone', delink: 'delink delinked delinking modification after', modjobs: 'my modification requests modification status track modification',
+    book: 'book booking appointment enrolment enrollment enrol enroll new nin register capture fingerprint home service office visit schedule slot centre center queue', bulk: 'bulk upload excel spreadsheet many multiple batch csv template file sheet',
     exam: 'exam waec neco jamb nabteb pin scratch card result checker', more: 'more tax tin cac company vehicle driver licence passport voter card documents',
     'a/overview': 'admin overview summary stats', 'a/transfers': 'bank transfers pending approve receipts', 'a/fund': 'fund user customer wallet credit admin', 'a/p2p': 'user transfers p2p',
     'a/disputes': 'transfer reports disputes complaints reversal', 'a/holds': 'stuck orders refund stuck', 'a/report': 'sales report profit revenue', 'a/audit': 'audit log history admin actions',
     'a/funnel': 'funnel signup sign up conversion drop off not funded', 'a/payments': 'paystack payments card', 'a/requests': 'agency requests orders', 'a/results': 'saved results',
     'a/users': 'users customers people accounts suspend', 'a/agents': 'agents invites agent applications', 'a/prices': 'prices set prices selling', 'a/vtu': 'data bills pricing vtu',
-    'a/settings': 'support settings whatsapp', 'a/tickets': 'support tickets messages', 'a/notice': 'announcements notice news', 'a/system': 'system backup'
+    'a/settings': 'support settings whatsapp', 'a/tickets': 'support tickets messages', 'a/notice': 'announcements notice news', 'a/system': 'system backup', 'a/bookings': 'bookings booking appointments enrolment enrollment visits home service'
   };
   const STOP = new Set('i me my we you the a an to of in on at for and or is am are it its this that please pls plz abeg abegi kindly want wan wanna need like would can could do how what where which show take go open find search looking look dey na with into inside from some something one let make help give get there here page section area part ooo o oh sha biko'.split(' '));
   const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -51,9 +52,9 @@ const VOICE = (() => {
     return CACHE = list;
   };
   /* returns pages best first: [{id,label,icon,score}] */
-  function rank(text) {
+  function rank(text, only) {
     const q = [...new Set(tokens(text).filter(w => !STOP.has(w)))]; if (!q.length) return [];
-    const list = targets(), out = [];
+    const list = targets().filter(t => !only || only.includes(t.id)), out = [];
     list.forEach(t => {
       let s = 0, matched = 0; q.forEach(w => { let best = 0, bw = 0; t.words.forEach(k => { const h = hits(w, k); if (h * t.w[k] > best) { best = h * t.w[k]; bw = h; } }); if (bw) { s += best; matched++; } });
       if (matched) out.push({ id: t.id, label: t.label, icon: t.icon, score: s * (0.7 + 0.3 * matched / q.length) });
@@ -61,11 +62,15 @@ const VOICE = (() => {
     return out.sort((a, b) => b.score - a.score);
   }
   /* one clear winner opens by itself; close calls are shown as buttons */
-  function decide(text) {
-    const r = rank(text); if (!r.length || r[0].score < 0.4) return { kind: 'none', list: [] };
-    if (r.length > 1 && r[1].score >= r[0].score * 0.8) return { kind: 'many', list: r.slice(0, 3) };
+  function decide(text, only) {
+    const r = rank(text, only); if (!r.length || r[0].score < 0.4) return { kind: 'none', list: [] };
+    if (r.length > 1 && r[1].score >= r[0].score * 0.75) return { kind: 'many', list: r.filter(x => x.score >= r[0].score * 0.6).slice(0, 5) };
     return { kind: 'one', list: [r[0]] };
   }
+  /* "the second one", "number 3", "last" while the assistant is waiting for a choice */
+  const ORD = [[/\b(first|1st|number one|no 1|1)\b/, 0], [/\b(second|2nd|number two|no 2|2)\b/, 1], [/\b(third|3rd|number three|no 3|3)\b/, 2], [/\b(fourth|4th|number four|no 4|4)\b/, 3], [/\b(fifth|5th|number five|no 5|5)\b/, 4], [/\b(last|final)\b/, -1]];
+  const ordinal = (text, n) => { const t = norm(text); if (t.split(' ').length > 5) return -2; for (const [re, i] of ORD) if (re.test(t)) { const k = i < 0 ? n - 1 : i; if (k < n) return k; } return -2; };
+  const listWords = labels => labels.length < 2 ? labels.join('') : labels.slice(0, -1).join(', ') + ', or ' + labels[labels.length - 1];
 
   /* ---------- the woman's voice ---------- */
   const SS = window.speechSynthesis; let muted = false; try { muted = localStorage.getItem('dv_voice_mute') === '1'; } catch (e) { /* private mode */ }
@@ -76,42 +81,60 @@ const VOICE = (() => {
     return v.sort((a, b) => score(b) - score(a))[0];
   };
   if (SS && SS.addEventListener) SS.addEventListener('voiceschanged', () => { /* the list loads late on some phones */ });
-  function say(text) {
-    if (!SS || muted || !text) return; try {
+  function say(text, after) { // after() runs when she has finished speaking (or straight away when voice replies are off)
+    let fired = false; const fire = () => { if (fired) return; fired = true; if (after) try { after(); } catch (e) { /* ok */ } };
+    if (!SS || muted || !text) { if (after) setTimeout(fire, 250); return; } try {
       SS.cancel(); const u = new SpeechSynthesisUtterance(text), v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-NG';
-      const female = v && FEMALE.test(v.name) && !MALE.test(v.name); u.rate = 0.95; u.pitch = female ? 1.05 : 1.3; u.volume = 1; SS.speak(u);
-    } catch (e) { /* speech is a bonus: never break the page */ }
+      const female = v && FEMALE.test(v.name) && !MALE.test(v.name); u.rate = 0.95; u.pitch = female ? 1.05 : 1.3; u.volume = 1; u.onend = fire; u.onerror = fire; SS.speak(u);
+      if (after) setTimeout(fire, Math.min(20000, 2500 + text.length * 90)); // some phones never send "end"
+    } catch (e) { fire(); /* speech is a bonus: never break the page */ }
   }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition, canListen = !!Rec;
 
   /* ---------- the panel ---------- */
   function open(opts) {
-    opts = opts || {}; let rec = null, listening = false, box;
+    opts = opts || {}; let rec = null, listening = false, box, choice = null, closed = false;
     const status = h('div', { style: 'text-align:center;font-weight:700;font-size:17px;min-height:26px', role: 'status', 'aria-live': 'polite' }, '');
     const heard = h('div', { class: 'mut', style: 'text-align:center;min-height:22px;font-size:14px;margin:4px 0 10px' }, '');
     const results = h('div', { style: 'display:grid;gap:8px;margin-top:6px' });
     const inp = h('input', { placeholder: 'Or type it here, e.g. buy data', autocomplete: 'off', 'aria-label': 'Type what you are looking for', style: 'flex:1;min-width:0' });
     const mic = h('button', { type: 'button', class: 'vmic', 'aria-label': 'Tap and speak', title: 'Tap and speak' }, ic('mic', 30));
     const stopRec = () => { try { rec && rec.abort(); } catch (e) { /* already stopped */ } listening = false; mic.classList.remove('on'); };
-    const close = () => { stopRec(); try { SS && SS.cancel(); } catch (e) { /* ok */ } box.remove(); };
+    const close = () => { closed = true; stopRec(); try { SS && SS.cancel(); } catch (e) { /* ok */ } box.remove(); };
     const go = id => { close(); location.hash = '#/' + id; };
     const miss = text => { const t = String(text || '').trim(); if (t.length >= 3) fetch('/api/voice/miss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phrase: t }), keepalive: true }).catch(() => {}); };
-    const show = list => { results.replaceChildren(...list.map(r => h('button', { type: 'button', class: 'btn out', style: 'justify-content:flex-start;gap:10px', on: { click: () => go(r.id) } }, ic(r.icon || 'search', 18), r.label))); };
+    const show = (list, numbered) => { results.replaceChildren(...list.map((r, i) => h('button', { type: 'button', class: 'btn out', style: 'justify-content:flex-start;gap:10px', on: { click: () => go(r.id) } }, ic(r.icon || 'search', 18), (numbered ? (i + 1) + '. ' : '') + r.label))); };
+    /* the assistant names the services it found, waits, listens again and opens the one the customer names */
+    function ask(list, tries) {
+      choice = { ids: list.map(x => x.id), list, tries: tries || 0 }; show(list, true); status.textContent = 'Which service do you mean?';
+      const labels = list.map(x => x.label), speech = (tries ? 'Please say the name once more. ' : 'I found ' + list.length + ' services that match. ') + listWords(labels) + '. Which one do you mean?';
+      say(speech, () => { if (!closed && choice && canListen && !listening) listen(); });
+    }
+    function resolveChoice(t) {
+      const ids = choice.ids, d = decide(t, ids);
+      if (d.kind === 'one') { choice = null; return open1(d.list[0]); }
+      if (d.kind === 'many') { if (choice.tries >= 2) { status.textContent = 'Tap the one you want.'; say('I am sorry, I could not tell which one. Please tap the one you want.'); show(d.list, true); choice = null; return; } return ask(d.list, choice.tries + 1); }
+      const k = ordinal(t, choice.list.length); if (k >= 0) { const pick = choice.list[k]; choice = null; return open1(pick); }
+      const all = decide(t); if (all.kind === 'one') { choice = null; return open1(all.list[0]); } // they changed their mind and named something else
+      if (choice.tries >= 2) { status.textContent = 'Tap the one you want.'; say('I am sorry, I could not tell which one. Please tap the one you want.'); choice = null; return; }
+      ask(choice.list, choice.tries + 1);
+    }
+    function open1(r) { status.textContent = 'Opening ' + r.label + '…'; results.replaceChildren(); say('Okay, opening ' + r.label + ' for you.'); setTimeout(() => go(r.id), 900); }
     function decideNow(text) {
       const t = String(text || '').trim(); results.replaceChildren(); if (!t) return;
-      heard.textContent = '“' + t + '”'; const d = decide(t);
-      if (d.kind === 'one') { status.textContent = 'Opening ' + d.list[0].label + '…'; say('Okay, opening ' + d.list[0].label + ' for you.'); setTimeout(() => go(d.list[0].id), 900); }
-      else if (d.kind === 'many') { status.textContent = 'Which one do you mean?'; say('I found a few. Which one do you mean?'); show(d.list); }
+      heard.textContent = '“' + t + '”'; if (choice) return resolveChoice(t); const d = decide(t);
+      if (d.kind === 'one') open1(d.list[0]);
+      else if (d.kind === 'many') ask(d.list, 0);
       else { status.textContent = 'Sorry, I did not find that.'; say('Sorry, I did not find that. Please try another word, or pick from the menu.'); miss(t); const sug = rank(t.split(' ')[0] || t).slice(0, 3); const pop = targets().filter(x => ['deposit', 'data', 'nin', 'bvn', 'transactions', 'support'].includes(x.id)).slice(0, 4); show(sug.length ? sug : pop); }
     }
     function listen() {
-      if (!canListen) return; stopRec(); heard.textContent = ''; results.replaceChildren(); status.textContent = 'Starting the microphone… tap Allow if asked.';
+      if (!canListen) return; stopRec(); heard.textContent = ''; if (!choice) results.replaceChildren(); status.textContent = 'Starting the microphone… tap Allow if asked.';
       try {
         rec = new Rec(); rec.lang = 'en-NG'; rec.interimResults = true; rec.maxAlternatives = 3; rec.continuous = false; let final = '', alts = [];
-        rec.onstart = () => { listening = true; mic.classList.add('on'); status.textContent = 'I am listening… say what you want.'; };
+        rec.onstart = () => { listening = true; mic.classList.add('on'); status.textContent = choice ? 'I am listening… say which one.' : 'I am listening… say what you want.'; };
         rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) { final = t; alts = [...e.results[i]].map(a => a.transcript); } } heard.textContent = '“' + t + '”'; };
         rec.onerror = e => { listening = false; mic.classList.remove('on'); status.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone, then tap the mic again. You can also type below.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'No internet for voice. You can type below.' : 'I could not hear you well. Tap the mic or type below.'; if (e.error === 'no-speech') say('I did not hear anything. Please try again.'); };
-        rec.onend = () => { listening = false; mic.classList.remove('on'); if (!final && !/mic|allow|internet|hear/.test(status.textContent)) { status.textContent = 'I did not catch that. Tap the mic and try again, or type below.'; return; } if (final) { const best = alts.map(a => ({ a, d: decide(a) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
+        rec.onend = () => { listening = false; mic.classList.remove('on'); if (!final && !/mic|allow|internet|hear/.test(status.textContent)) { status.textContent = 'I did not catch that. Tap the mic and try again, or type below.'; return; } if (final) { const best = alts.map(a => ({ a, d: decide(a, choice ? choice.ids : null) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
         rec.start();
       } catch (e) { status.textContent = 'Voice is not working on this phone. Please type below.'; mic.classList.remove('on'); }
     }
@@ -152,5 +175,5 @@ const VOICE = (() => {
   }
   /* shared by the chat so it reads answers in the same woman's voice */
   const style = u => { const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-NG'; const female = v && FEMALE.test(v.name) && !MALE.test(v.name); u.rate = 0.95; u.pitch = female ? 1.05 : 1.3; return u; };
-  return { open, card, rank, decide, canListen, dictate, style, isMuted: () => muted };
+  return { open, card, rank, decide, ordinal, canListen, dictate, style, isMuted: () => muted };
 })();

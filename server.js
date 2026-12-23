@@ -127,7 +127,7 @@ const chargeH = async (id, n, label) => {
 };
 const holdClose = async hid => { if (hid > 0) await run("UPDATE order_holds SET settled_at=now(), outcome='auto' WHERE id=? AND settled_at IS NULL", hid).catch(() => {}); };
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
-let OPS = null; let FUN = null; let MAN = null; let PRO = null; // the professional-features module (pro.js), mounted below
+let OPS = null; let FUN = null; let MAN = null; let BOOK = null; let PRO = null; // the professional-features module (pro.js), mounted below
 let BULK = null; // bulk agent invitations by email (bulk-invites.js)
 let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
 const proGate = (req, res, next) => PRO ? PRO.gate(req, res, next) : next(); // maintenance mode
@@ -350,7 +350,7 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
-app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
+app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
@@ -642,7 +642,7 @@ async function runBvnRet(req, res, base, f, price) {
   console.log(new Date().toISOString(), 'bvn_retrieval reply -> success:', r.success, '| status:', st || top, '| message:', msg.slice(0, 80));
   return await fail(whyFailed(r) + adminNote(r, req.user.admin));
 }
-app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res) => {
+async function runService(req, res) { // one lookup / request; used by the normal form (/api/run) and by bulk upload (bulk-run.js)
   const base = Object.prototype.hasOwnProperty.call(S, String(req.body.service)) ? S[req.body.service] : null; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
   if (!pr0.active) return res.json({ ok: false, msg: 'This service is switched off right now.' });
@@ -693,11 +693,25 @@ app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(async (req, res
     if (base.kind === 'slip' && !pdf) { notice = 'Your payment went through and the slip was generated, but the file did not reach us. Support has been alerted and will send it to you.'; await audit('system', 'slip_without_file', base.label + ' for ' + req.user.email); }
     res.json({ ok: true, data: dataOf(r), photo: photoOf(r), pdf, notice, bal: await bal(req.user.id) });
   } catch (e) { if (debited && !settled) await refund(req.user.id, price).catch(() => {}); throw e; } finally { await holdClose(hid); await freeLock(lock); }
-}));
+}
+app.post('/api/run', auth, proGate, limit('run', 40, 60e3), wrap(runService));
 
 /* ---------- agency requests (IPE, validation, personalisation) ---------- */
 const COOLDOWN = E.REQ_CHECK_COOLDOWN != null && E.REQ_CHECK_COOLDOWN !== '' ? Number(E.REQ_CHECK_COOLDOWN) : 120; // seconds between customer checks of one request
 const checkedAgo = row => row.checked ? (Date.now() - new Date(row.checked).getTime()) / 1000 : Infinity;
+/* Automatic re-check: every pending request is asked about again by itself about every 30 minutes (REQ_AUTO_MINUTES), so nobody has to press Check.
+   It runs from the scheduled job AND whenever a customer / the admin opens their requests list (so it still works when the outside cron only runs once a day). */
+const AUTO_MIN = Math.min(720, Math.max(5, Math.floor(Number(E.REQ_AUTO_MINUTES) || 30)));
+async function sweepReqs(uid, max, budgetMs) {
+  const out = { checked: 0, done: 0 }, t0 = Date.now(); if (Date.now() < providerBusyUntil) return out;
+  const rows = await all("SELECT * FROM reqs WHERE status='pending' AND at < now() - interval '1 minute' AND (checked IS NULL OR checked < now() - interval '" + AUTO_MIN + " minute')" + (uid ? ' AND uid=?' : '') + ' ORDER BY COALESCE(checked, at) LIMIT ' + (max | 0), ...(uid ? [uid] : []));
+  for (const r of rows) {
+    if (Date.now() < providerBusyUntil || Date.now() - t0 > budgetMs) break;
+    const claim = await run("UPDATE reqs SET checked=now() WHERE id=? AND status='pending' AND (checked IS NULL OR checked < now() - interval '" + AUTO_MIN + " minute')", r.id); if (!claim.changes) continue; // someone else is checking this one right now
+    try { const o = await checkReq(r, true); out.checked++; if (o && (o.status === 'completed' || o.status === 'failed')) out.done++; } catch (e) { console.error('auto-check', r.id, e.message); }
+  }
+  return out;
+}
 async function checkReq(row, force, admin) {
   if (row.status === 'completed') return { status: 'completed', ...JSON.parse(row.result) };
   if (row.status === 'failed') { let why = ''; try { why = JSON.parse(row.result).why || ''; } catch {} return { status: 'failed', msg: (why ? why + ' ' : 'This request failed. ') + 'Your money was returned.' }; }
@@ -731,7 +745,7 @@ async function checkReq(row, force, admin) {
   }
   return { status: 'pending', msg: 'Still processing. Check again in a few minutes.' };
 }
-app.post('/api/reqs', auth, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT id,label,status,at FROM reqs WHERE uid=? ORDER BY id DESC LIMIT 100', req.user.id) })));
+app.post('/api/reqs', auth, wrap(async (req, res) => { await sweepReqs(req.user.id, 3, 12000).catch(() => {}); res.json({ ok: true, every: AUTO_MIN, rows: await all('SELECT id,label,status,at,checked FROM reqs WHERE uid=? ORDER BY id DESC LIMIT 100', req.user.id) }); }));
 app.post('/api/req/check', auth, limit('chk', 30, 60e3), wrap(async (req, res) => {
   const row = await q('SELECT * FROM reqs WHERE id=? AND uid=?', Number(req.body.id) || 0, req.user.id); if (!row) return res.json({ ok: false, msg: 'Request not found.' });
   res.json({ ok: true, ...(await checkReq(row, false, req.user.admin)), bal: await bal(req.user.id) });
@@ -807,7 +821,7 @@ app.post('/api/admin/pay/recheck', adm, wrap(async (req, res) => {
   let n = 0, c = 0; for (const p of await all("SELECT ref FROM pay WHERE status='pending' ORDER BY at DESC NULLS LAST LIMIT 50")) { n++; if (await settle(p.ref) === 'paid') c++; }
   await audit(req.user.email, 'pay_recheck', n + ' checked, ' + c + ' credited'); res.json({ ok: true, msg: n ? n + ' payment(s) re-checked, ' + c + ' newly credited.' : 'No waiting payments.' });
 }));
-app.post('/api/admin/requests', adm, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT r.id,r.at,r.label,r.price,r.status,u.email FROM reqs r LEFT JOIN users u ON u.id=r.uid ORDER BY r.id DESC LIMIT 300') })));
+app.post('/api/admin/requests', adm, wrap(async (req, res) => { await sweepReqs(0, 5, 15000).catch(() => {}); res.json({ ok: true, every: AUTO_MIN, rows: await all('SELECT r.id,r.at,r.label,r.price,r.status,r.checked,u.email FROM reqs r LEFT JOIN users u ON u.id=r.uid ORDER BY r.id DESC LIMIT 300') }); }));
 app.post('/api/admin/req/check', adm, wrap(async (req, res) => {
   const row = await q('SELECT * FROM reqs WHERE id=?', Number(req.body.id) || 0); if (!row) return res.json({ ok: false, msg: 'Request not found.' });
   const out = await checkReq(row, true, true); res.json({ ok: true, ...out, msg: out.msg || (out.status === 'completed' ? 'Completed.' : '') });
@@ -832,7 +846,10 @@ BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit,
 require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock }); // email announcements
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit });
 MAN = require('./manual.js')({ app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT: () => WT, normPhone, STATES, secret: () => SECRET, express }); // NIN modification, attestation, DOB, IPE clearance, self-service and delinked modification: see manual.js
+BOOK = require('./booking.js')({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp: async () => (await getSet('whatsapp')) || E.WHATSAPP || '' }); // NIN enrolment booking: visit our office or home service via WhatsApp: see booking.js
+require('./bulk-run.js')({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit }); // upload an Excel / CSV file to run many NIN, BVN, IPE, validation or personalisation requests at once: see bulk-run.js
 FUN = require('./funnel.js')({ app, auth, adm, wrap, limit, q, all, run, audit }); // sign-up to funding report and last-page tracking: see funnel.js // stuck orders, sales report, audit log and CSV export: see ops.js
+require('./exports.js')({ app, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU: () => VTU, getMAN: () => MAN, getFUN: () => FUN, E, N0 }); // downloadable price list (Word / PDF / Excel) and customer activity report: see exports.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -1124,12 +1141,13 @@ async function jobs() {
   const out = { payments: 0, requests: 0 };
   try {
     if (E.PAYSTACK_SECRET) for (const p of await all("SELECT ref FROM pay WHERE status='pending' AND (at IS NULL OR (at > now() - interval '2 day' AND at < now() - interval '2 minute')) LIMIT 30")) { await settle(p.ref); out.payments++; }
-    for (const r of await all("SELECT * FROM reqs WHERE status='pending' AND at < now() - interval '1 minute' AND (checked IS NULL OR checked < now() - interval '10 minute') ORDER BY COALESCE(checked, at) LIMIT 4")) { if (Date.now() < providerBusyUntil) break; await checkReq(r, true); out.requests++; }
+    Object.assign(out, { requests: 0 }); const sw = await sweepReqs(0, 15, 40000); out.requests = sw.checked; out.requestsDone = sw.done; // every 30 minutes by itself
     if (Date.now() - listAt > 24 * 36e5 && Date.now() >= providerBusyUntil) await refreshList().catch(() => {});
     if (VTU.ready()) await VTU.ensurePlans().catch(() => {});
     await run("DELETE FROM results WHERE at < now() - interval '30 day'");
     if (FUN) await FUN.cleanup().catch(() => {});
     if (MAN) await MAN.cleanup().catch(() => {});
+    if (BOOK) { await BOOK.cleanup().catch(() => {}); out.reminders = (await BOOK.remind().catch(e => { console.error('booking reminders', e.message); return { sent: 0 }; })).sent; }
     await run("UPDATE transfers SET proof=NULL WHERE proof IS NOT NULL AND status IN ('approved','rejected','cancelled') AND upd < now() - interval '90 day'");
     await run("UPDATE reqs SET result=? WHERE status='completed' AND at < now() - interval '7 day' AND result NOT LIKE '%has expired%'", '{"data":{"note":"This result has expired and was deleted for your privacy."},"pdf":null}');
     await run("UPDATE agent_apps SET doc=NULL WHERE doc IS NOT NULL AND status='rejected' AND upd < now() - interval '90 day'");

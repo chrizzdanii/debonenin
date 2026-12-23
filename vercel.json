@@ -131,6 +131,26 @@
     {
       "source": "/how-to-change-details-on-nin",
       "destination": "/how-to-change-details-on-nin.html"
+    },
+    {
+      "source": "/nin-enrollment-booking",
+      "destination": "/nin-enrollment-booking.html"
+    },
+    {
+      "source": "/home-service-nin-enrollment",
+      "destination": "/home-service-nin-enrollment.html"
+    },
+    {
+      "source": "/nin-enrollment-office-appointment",
+      "destination": "/nin-enrollment-office-appointment.html"
+    },
+    {
+      "source": "/nin-enrollment-requirements",
+      "destination": "/nin-enrollment-requirements.html"
+    },
+    {
+      "source": "/bulk-nin-validation-excel-upload",
+      "destination": "/bulk-nin-validation-excel-upload.html"
     }
   ],
   "headers": [

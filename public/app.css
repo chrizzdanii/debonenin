@@ -493,3 +493,6 @@ html.loading body::before{content:"";position:fixed;left:0;top:0;height:3px;widt
 /* nothing should ever push the page wider than a small phone */
 img,video,canvas{max-width:100%;height:auto}
 @media (max-width:420px){main{padding-left:12px!important;padding-right:12px!important}.hero{padding:22px 18px}.trow{flex-wrap:wrap}.btn{white-space:normal}}
+
+/* price and number boxes inside tables are wide enough to show the whole number */
+.tbl input[type=number],.tbl input[type=text]{min-width:92px}

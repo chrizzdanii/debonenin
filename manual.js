@@ -326,5 +326,6 @@ module.exports = function mountManual(ctx) {
 
   /* finished jobs keep their record, but any NIMC login or certificate left on an old open job is never kept past 90 days */
   async function cleanup() { try { if (await ready()) await run("UPDATE manual_jobs SET secret=NULL, file_data=NULL WHERE at < now() - interval '90 days' AND (secret IS NOT NULL OR file_data IS NOT NULL)"); } catch {} }
-  return { check, ready, cleanup, VER, V, SERVICES };
+  const priceList = async u => { const c = await conf(); return KEYS.filter(k => c.rows[k].on).map(k => ({ group: SERVICES[V[k][0]].title, label: V[k][3], price: priceOf(c.rows[k], u) })); }; // used by the downloadable price list
+  return { check, ready, cleanup, VER, V, SERVICES, priceList };
 };

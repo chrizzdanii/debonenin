@@ -54,6 +54,10 @@ window.MAN = (() => {
   }
   /* Same format rules as the server (manual.js). The server always checks again; this only tells the customer early. */
   const NPC_RE = /^[A-Z]{2}\d{15}$/;
+  /* same rules as validators.js on the server (tests/validators.test.js checks that both copies agree) */
+  const patterned = d => { d = String(d); if (d.length < 6) return false; if (/^(\d)\1+$/.test(d)) return true; let up = true, down = true; for (let i = 1; i < d.length; i++) { const st = (Number(d[i]) - Number(d[i - 1]) + 10) % 10; if (st !== 1) up = false; if (st !== 9) down = false; } if (up || down) return true; for (let p = 2; p <= 3; p++) if (d.length >= p * 3 && d.split('').every((c, i) => c === d[i % p])) return true; return false; };
+  const checkNpc = raw => { const v = String(raw == null ? '' : raw).replace(/[\s\-]/g, '').toUpperCase(); if (!NPC_RE.test(v)) return { err: 'The NPC certificate number must be 17 characters: 2 letters followed by 15 digits, exactly as printed on the certificate.' }; if (patterned(v.slice(2))) return { err: 'That does not look like a real NPC certificate number. Copy it exactly from the certificate.' }; return { v }; };
+  const checkPostal = raw => { const v = String(raw == null ? '' : raw).replace(/[\s\-]/g, ''); if (!/^\d{6}$/.test(v)) return { err: 'The postal code must be exactly 6 digits.' }; if (/^(\d)\1+$/.test(v)) return { err: 'That does not look like a real postal code.' }; return { v }; };
   function fix(d, el) { // tidy what is typed as they type
     if (d.type === 'npc') el.value = el.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 17);
     else if (d.type === 'postal') el.value = el.value.replace(/\D/g, '').slice(0, 6);
@@ -63,9 +67,9 @@ window.MAN = (() => {
     const v = String(raw || '').trim(), nm = d.label.replace(/ \(.*\)$/, '');
     if (!v) return '';
     if (d.type === 'nin') return /^\d{11}$/.test(v.replace(/[\s-]/g, '')) ? '' : 'The NIN must be exactly 11 digits.';
-    if (d.type === 'npc') { const x = v.replace(/[\s-]/g, '').toUpperCase(); if (!NPC_RE.test(x)) return 'The NPC certificate number must be 17 characters: 2 letters followed by 15 numbers (for example AB123456789012345). Copy it exactly from the certificate.'; const dg = x.slice(2); return /^(\d)\1{14}$/.test(dg) || '12345678901234567890'.includes(dg) || '09876543210987654321'.includes(dg) ? 'That NPC certificate number is not real. Copy it exactly from the certificate.' : ''; }
+    if (d.type === 'npc') return checkNpc(v).err || '';
     if (d.type === 'phone') return /^(?:\+?234\d{10}|0[789]\d{9})$/.test(v.replace(/[\s\-()]/g, '')) && /^(?:\+?234|0)[789]/.test(v.replace(/[\s\-()]/g, '')) ? '' : nm + ' must be a valid Nigerian number, like 08031234567.';
-    if (d.type === 'postal') return /^\d{6}$/.test(v) ? '' : nm + ' must be 6 digits, or leave it empty.';
+    if (d.type === 'postal') return checkPostal(v).err || '';
     if (d.type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? '' : nm + ' is not a valid email address.';
     if (d.type === 'track') return /^[A-Za-z0-9]{10,20}$/.test(v.replace(/\s/g, '')) ? '' : 'The tracking ID must be 10 to 20 letters and numbers.';
     if (d.type === 'name') return /^[\p{L}\p{M}][\p{L}\p{M}' .\-]*$/u.test(v) ? '' : nm + ' can only have letters, spaces, hyphens and apostrophes.';
@@ -236,5 +240,5 @@ window.MAN = (() => {
   }
 
   const pages = {}; SVC.forEach(s => { pages[s[0]] = m => page(s[0], m); });
-  return { ...pages, modjobs: mine, admin, tiles, navItems };
+  return { ...pages, modjobs: mine, admin, tiles, navItems, checkNpc, checkPostal };
 })();

@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://deboneverify.vercel.app/sitemap.xml
+Sitemap: https://debonedigital.com/sitemap.xml
