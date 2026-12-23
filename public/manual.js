@@ -2,9 +2,9 @@
    self-service modification, modification after delinking), "My modification requests", and the admin page for the team.
    Server side: manual.js. Loaded before app.js; uses its helpers (h, ic, N, api, crumb, titleRow, emptyBox, toast, fmt, copyBtn, modal ...). */
 window.MAN = (() => {
-  const SVC = [['modify', 'NIN Modification', 'badge'], ['attest', 'NIN Attestation', 'file'], ['dobold', 'NIN DOB (above 5 years)', 'clock'], ['ipemod', 'IPE Modification Clearance', 'shield'], ['selfmod', 'Self Service Modification', 'finger'], ['delink', 'Modification After Delinking', 'user']];
+  const SVC = [['bvnmod', 'BVN Modification', 'shield'], ['modify', 'NIN Modification', 'badge'], ['attest', 'NIN Attestation', 'file'], ['dobold', 'NIN DOB (above 5 years)', 'clock'], ['ipemod', 'IPE Modification Clearance', 'shield'], ['selfmod', 'Self Service Modification', 'finger'], ['delink', 'Modification After Delinking', 'user']];
   const put = (el, ...kids) => el.replaceChildren(...kids.flat(9).filter(x => x != null && x !== false));
-  const tiles = () => SVC.map(s => ({ id: s[0], t: s[1], i: s[2], hot: 0, tab: 'NIN Agency' }));
+  const tiles = () => SVC.map(s => ({ id: s[0], t: s[1], i: s[2], hot: 0, tab: s[0] === 'bvnmod' ? 'Identity' : 'NIN Agency' }));
   const navItems = () => [...SVC.map(s => [s[0], s[1], s[2]]), ['modjobs', 'My Modification Requests', 'list']];
   let CAT = null, catAt = 0;
   const load = async force => { if (!force && CAT && Date.now() - catAt < 15000) return CAT; const r = await api('manual/catalog'); if (r.ok) { CAT = r; catAt = Date.now(); } return r; };
@@ -43,6 +43,7 @@ window.MAN = (() => {
     if (d.type === 'select' || d.type === 'state') { const s = h('select', { 'aria-label': d.label }, h('option', { value: '' }, d.ph || 'Select'), (d.type === 'state' ? states : d.opts).map(o => h('option', { value: o }, o))); return s; }
     if (d.type === 'file') return h('input', { type: 'file', accept: 'image/jpeg,image/png,application/pdf', 'aria-label': d.label });
     if (d.type === 'date') return h('input', { type: 'date', max: todayIso(), min: '1900-01-01', 'aria-label': d.label });
+    if (d.type === 'bvn') return h('input', { ...a, inputmode: 'numeric', maxlength: 11, placeholder: d.ph });
     if (d.type === 'nin') return h('input', { ...a, inputmode: 'numeric', maxlength: 14, placeholder: d.ph || '11-digit NIN' });
     if (d.type === 'npc') return h('input', { ...a, maxlength: 24, autocapitalize: 'characters', spellcheck: 'false', placeholder: d.ph || 'e.g. AB123456789012345' });
     if (d.type === 'postal') return h('input', { ...a, inputmode: 'numeric', maxlength: 6, placeholder: d.ph || '6-digit postal code' });
@@ -61,11 +62,13 @@ window.MAN = (() => {
   function fix(d, el) { // tidy what is typed as they type
     if (d.type === 'npc') el.value = el.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 17);
     else if (d.type === 'postal') el.value = el.value.replace(/\D/g, '').slice(0, 6);
+    else if (d.type === 'bvn') el.value = el.value.replace(/[^\d]/g, '').slice(0, 11);
     else if (d.type === 'nin') el.value = el.value.replace(/[^\d]/g, '').slice(0, 11);
   }
   function bad(d, raw) { // returns a message, or '' when the value is fine
     const v = String(raw || '').trim(), nm = d.label.replace(/ \(.*\)$/, '');
     if (!v) return '';
+    if (d.type === 'bvn') return /^\d{11}$/.test(v) ? '' : 'The BVN must be exactly 11 digits.';
     if (d.type === 'nin') return /^\d{11}$/.test(v.replace(/[\s-]/g, '')) ? '' : 'The NIN must be exactly 11 digits.';
     if (d.type === 'npc') return checkNpc(v).err || '';
     if (d.type === 'phone') return /^(?:\+?234\d{10}|0[789]\d{9})$/.test(v.replace(/[\s\-()]/g, '')) && /^(?:\+?234|0)[789]/.test(v.replace(/[\s\-()]/g, '')) ? '' : nm + ' must be a valid Nigerian number, like 08031234567.';
@@ -93,12 +96,15 @@ window.MAN = (() => {
     });
     const pin = h('input', { type: 'password', inputmode: r.pin ? 'numeric' : 'text', maxlength: r.pin ? 4 : 100, autocomplete: 'off', placeholder: r.pin ? 'Enter 4-digit PIN' : 'Enter your account password', 'aria-label': r.pin ? 'Transaction PIN' : 'Account password' });
     const code = r.twofa ? h('input', { inputmode: 'numeric', maxlength: 7, autocomplete: 'one-time-code', placeholder: '6-digit code', 'aria-label': 'Authenticator code' }) : null;
+    const isBvn = String(v.key).startsWith('bvn_'), agree = h('input', { type: 'checkbox' });
     const go = h('button', { class: 'btn', type: 'button', style: 'width:100%;margin-top:16px' }, ic('check', 17), 'Submit request');
     const cards = [h('div', { class: 'cd pad mcard' }, h('h3', { class: 'mh' }, ic('badge', 17), 'Details'), blocks)];
     if (v.login) cards.push(h('div', { class: 'cd pad mcard' }, h('h3', { class: 'mh' }, ic('lock', 17), 'NIMC self-service login'), h('p', { class: 'mut', style: 'font-size:13px;margin:0 0 12px' }, 'Required. We use it only to make this change. It is stored encrypted and only our staff can see it. ', h('b', {}, 'Change the password after the job is completed.')), loginGrid));
     cards.push(h('div', { class: 'cd pad mcard' }, h('h3', { class: 'mh' }, ic('lock', 17), 'Confirm with your ' + (r.pin ? 'PIN' : 'password')),
       h('div', { class: 'fgrid' }, h('div', { class: 'fcell' }, h('label', { class: 'flab' }, r.pin ? 'Transaction PIN' : 'Account password', h('i', {}, ' *')), h('div', { class: 'ig' }, pin), r.pin ? null : h('small', { class: 'mut', style: 'display:block;margin-top:6px' }, 'Tip: set a 4-digit transaction PIN under Send Money to confirm faster.')), code ? h('div', { class: 'fcell' }, h('label', { class: 'flab' }, 'Authenticator code', h('i', {}, ' *')), h('div', { class: 'ig' }, code)) : null),
-      h('div', { class: 'mfee' }, h('div', {}, h('small', {}, ME.admin || ME.staff ? 'Staff price' : ME.agent ? 'Agent price' : 'You pay'), h('b', {}, N(v.price))), h('span', {}, 'Charged from your wallet. Refunded if it fails.')), msg, go));
+      h('div', { class: 'mfee' }, h('div', {}, h('small', {}, ME.admin || ME.staff ? 'Staff price' : ME.agent ? 'Agent price' : 'You pay'), h('b', {}, N(v.price))), h('span', {}, 'Charged from your wallet. Refunded if it fails.')),
+      isBvn && v.key.startsWith('bvn_name') ? h('p', { class: 'mban' }, 'Your new BVN details must match your NIN exactly (spelling and order), or the change may be rejected.') : null,
+      isBvn ? h('label', { class: 'mban', style: 'display:flex;gap:10px;cursor:pointer' }, agree, h('span', {}, 'I am the BVN owner or have their permission. The enrolment type I chose is correct. If it is wrong, my request will fail and ₦2,000 will be deducted from my refund.')) : null, msg, go));
     put(host, cards);
     go.onclick = async () => {
       msg.className = 'msg'; msg.textContent = '';
@@ -108,10 +114,11 @@ window.MAN = (() => {
         const e = d.type === 'secret' ? '' : bad(d, f[d.k]); if (e) { msg.textContent = e; el.focus(); return; }
         if (d.type === 'date' && f[d.k] && (f[d.k] > todayIso() || f[d.k] < '1900-01-01')) { msg.textContent = d.label.replace(/ \((optional|compulsory)\)$/, '') + ' must be a real date between 1900 and today.'; el.focus(); return; } }
       if (f.old_dob && f.new_dob && f.old_dob === f.new_dob) { msg.textContent = 'The new date of birth is the same as the current one.'; return; }
+      if (isBvn && !agree.checked) { msg.textContent = 'Tick the box to confirm your enrolment type.'; agree.focus(); return; }
       if (!pin.value) { msg.textContent = r.pin ? 'Enter your 4-digit transaction PIN.' : 'Enter your account password.'; pin.focus(); return; }
-      if (!(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) return; /* Not agreed: consent() already took them back to the dashboard */ }
+      if (!isBvn && !(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) return; /* Not agreed: consent() already took them back to the dashboard */ }
       go.disabled = true; go.lastChild.textContent = 'Submitting…';
-      const body = { variant: v.key, f, opId: opId.v, ...(r.pin ? { pin: pin.value } : { pass: pin.value }), ...(code ? { code: code.value } : {}) };
+      const body = { variant: v.key, f, enrolOk: isBvn && agree.checked, opId: opId.v, ...(r.pin ? { pin: pin.value } : { pass: pin.value }), ...(code ? { code: code.value } : {}) };
       try { if (file) body.file = await fileData(file); } catch { go.disabled = false; go.lastChild.textContent = 'Submit request'; msg.textContent = 'Could not read that file. Choose it again.'; return; }
       const x = await api('manual/submit', body);
       go.disabled = false; go.lastChild.textContent = 'Submit request';
@@ -139,16 +146,22 @@ window.MAN = (() => {
     const vs = r.variants.filter(v => v.service === id);
     if (!r.on || !vs.length) return box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Not available right now', 'This service is switched off for now. Please check back later.')));
     m.insertBefore(h('p', { class: 'mut', style: 'margin:-6px 0 14px' }, S.sub), box);
-    if (!r.accepted) setTimeout(() => { if (!document.querySelector('.modal') && curView() === id) consent(r.consent); }, 900); // the agreement shows on arrival (never on top of the welcome tour); it is also asked at submit
+    if (!r.accepted && id !== 'bvnmod') setTimeout(() => { if (!document.querySelector('.modal') && curView() === id) consent(r.consent); }, 900); // the agreement shows on arrival (never on top of the welcome tour); it is also asked at submit
     const types = []; vs.forEach(v => { let t = types.find(x => x.type === v.type); if (!t) types.push(t = { type: v.type, yes: null, no: null, one: null }); if (v.npc === 'yes') t.yes = v; else if (v.npc === 'no') t.no = v; else t.one = v; });
-    const labelOf = t => id === 'modify' ? r.types[t.type] : (t.one || t.yes || t.no).label.replace(/ \(we raise.*\)$/, '');
+    const labelOf = t => id === 'modify' || id === 'bvnmod' ? r.types[t.type] : (t.one || t.yes || t.no).label.replace(/ \(we raise.*\)$/, '');
     const intro = h('div', { class: 'cd pad mcard' }, h('h3', { class: 'mh' }, ic(S.icon, 17), S.pick || 'Details'), h('p', { class: 'mut', style: 'margin:0 0 12px;font-size:13.5px;line-height:1.5' }, S.intro));
     const grid = h('div', { class: 'mtiles' }), banner = h('div'), host = h('div');
     let cur = null, npc = null;
+    const BANKS = { access: 'Access Bank', agency: 'Agency', first: 'First Bank' };
     const paint = () => grid.querySelectorAll('.mtile').forEach(b => b.classList.toggle('on', b.dataset.t === (cur && cur.type)));
     const open = v => { put(host, ''); form(r, v, host, S); };
     const pick = async t => {
       cur = t; npc = null; paint(); put(banner, ''); put(host, '');
+      if (id === 'bvnmod') {
+        const list = vs.filter(x => x.type === t.type), e = await choose('Select enrolment type', 'Where was this BVN enrolled?', list.map(x => [x.npc, BANKS[x.npc], money(x.price)]));
+        if (!e) { cur = null; paint(); return; }
+        put(banner, h('div', { class: 'mban' }, h('span', {}, 'Enrolment type: ' + BANKS[e] + '. '), h('a', { href: '#', on: { click: ev => { ev.preventDefault(); pick(t); } } }, 'Change'))); return open(list.find(x => x.npc === e));
+      }
       if (t.yes && t.no) {
         const a = await choose('Do you have an NPC attestation certificate?', 'The new date of birth needs an attestation from the National Population Commission (NPC).', [['yes', 'Yes, I have it', money(t.yes.price)], ['no', 'No, raise it for me', money(t.no.price)]]);
         if (!a) { cur = null; paint(); return; } npc = a;
@@ -215,6 +228,7 @@ window.MAN = (() => {
     if (open) {
       if (j.status === 'new') buttons.push(btn('Start working', 'out', () => act('start')));
       buttons.push(btn('Mark completed', '', async () => { const n = await askText('Optional note for the customer (for example the new tracking ID or what to do next). Leave empty to send no note.', '', { yes: 'Mark completed' }); if (n !== null) act('done', n); }));
+      if (j.svc === 'BVN modification') buttons.push(btn('Wrong enrolment type', 'out', () => act('wrongtype')));
       buttons.push(btn('Cannot complete', 'out', async () => { const n = await askText('Why could it not be completed? The customer will see this, and their ' + N(j.price) + ' goes back to their wallet.', '', { yes: 'Refund customer', danger: true }); if (n === null) return; if (n.trim().length < 3) return toast('Type the reason first.'); act('fail', n); }));
     }
     buttons.push(btn('Copy all details', 'out', () => copyTxt(plain)), btn('Close', 'out', () => p.close()));

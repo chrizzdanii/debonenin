@@ -13,6 +13,7 @@ const VOICE = (() => {
     security: 'security password pin 2fa two step recovery code authenticator delete account forgot pin change password transaction pin', referrals: 'refer referral earn invite bonus friends commission',
     support: 'support help ticket complain complaint problem issue contact customer care', guide: 'guide tour tutorial learn how to use instructions help me',
     data: 'data bundle bundles mtn glo airtel etisalat 9mobile internet gb mb sim', tv: 'tv cable dstv gotv startimes subscription decoder', electricity: 'electricity light nepa prepaid postpaid meter bill token phcn power',
+    bvnmod: 'bvn modification modify change correct update bvn name phone number date of birth address',
     modify: 'modify modification change correct update edit name phone number address date of birth dob gender nin correction', attest: 'attestation attest nin attestation', dobold: 'date of birth dob above 5 years old age five years change birth date', ipemod: 'ipe modification clearance tracking id stuck modification', selfmod: 'self service modification blocked name address phone', delink: 'delink delinked delinking modification after', modjobs: 'my modification requests modification status track modification',
     book: 'book booking appointment enrolment enrollment enrol enroll new nin register capture fingerprint home service office visit schedule slot centre center queue', bulk: 'bulk upload excel spreadsheet many multiple batch csv template file sheet',
     exam: 'exam waec neco jamb nabteb pin scratch card result checker', more: 'more tax tin cac company vehicle driver licence passport voter card documents',
@@ -91,6 +92,16 @@ const VOICE = (() => {
   }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition, canListen = !!Rec;
 
+  /* keeps the mic open through pauses: stops 1.8s after the speaker finishes, or after 15s in all */
+  function hear(rec, got) {
+    let quiet = null; const cap = setTimeout(() => rec.stop(), 15000);
+    rec.continuous = true; rec.maxAlternatives = 5;
+    rec.onresult = e => { let done = '', now = '', alts = [];
+      for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) { alts = [...r].map(a => done + a.transcript); done += r[0].transcript + ' '; } else now += r[0].transcript; }
+      clearTimeout(quiet); quiet = setTimeout(() => rec.stop(), now ? 3000 : 1800); got((done + now).trim(), done.trim(), alts.map(a => a.trim())); };
+    return () => { clearTimeout(quiet); clearTimeout(cap); };
+  }
+
   /* ---------- the panel ---------- */
   function open(opts) {
     opts = opts || {}; let rec = null, listening = false, box, choice = null, closed = false;
@@ -127,14 +138,14 @@ const VOICE = (() => {
       else if (d.kind === 'many') ask(d.list, 0);
       else { status.textContent = 'Sorry, I did not find that.'; say('Sorry, I did not find that. Please try another word, or pick from the menu.'); miss(t); const sug = rank(t.split(' ')[0] || t).slice(0, 3); const pop = targets().filter(x => ['deposit', 'data', 'nin', 'bvn', 'transactions', 'support'].includes(x.id)).slice(0, 4); show(sug.length ? sug : pop); }
     }
-    function listen() {
+    function listen(retried) {
       if (!canListen) return; stopRec(); heard.textContent = ''; if (!choice) results.replaceChildren(); status.textContent = 'Starting the microphone… tap Allow if asked.';
       try {
         rec = new Rec(); rec.lang = 'en-NG'; rec.interimResults = true; rec.maxAlternatives = 3; rec.continuous = false; let final = '', alts = [];
         rec.onstart = () => { listening = true; mic.classList.add('on'); status.textContent = choice ? 'I am listening… say which one.' : 'I am listening… say what you want.'; };
-        rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) { final = t; alts = [...e.results[i]].map(a => a.transcript); } } heard.textContent = '“' + t + '”'; };
-        rec.onerror = e => { listening = false; mic.classList.remove('on'); status.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone, then tap the mic again. You can also type below.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'No internet for voice. You can type below.' : 'I could not hear you well. Tap the mic or type below.'; if (e.error === 'no-speech') say('I did not hear anything. Please try again.'); };
-        rec.onend = () => { listening = false; mic.classList.remove('on'); if (!final && !/mic|allow|internet|hear/.test(status.textContent)) { status.textContent = 'I did not catch that. Tap the mic and try again, or type below.'; return; } if (final) { const best = alts.map(a => ({ a, d: decide(a, choice ? choice.ids : null) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
+        const stopTimers = hear(rec, (t, f, a) => { heard.textContent = '“' + t + '”'; final = f; alts = a; });
+        rec.onerror = e => { listening = false; mic.classList.remove('on'); status.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone, then tap the mic again. You can also type below.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'No internet for voice. You can type below.' : 'I could not hear you well. Tap the mic or type below.'; if (e.error === 'no-speech') { if (retried !== true) { rec.onend = () => { stopTimers(); if (!closed) listen(true); }; } else say('I did not hear anything. Please try again.'); } };
+        rec.onend = () => { stopTimers(); if (closed) return; listening = false; mic.classList.remove('on'); if (!final && !/mic|allow|internet|hear/.test(status.textContent)) { status.textContent = 'I did not catch that. Tap the mic and try again, or type below.'; return; } if (final) { const best = alts.map(a => ({ a, d: decide(a, choice ? choice.ids : null) })).sort((x, y) => (y.d.list[0] ? y.d.list[0].score : 0) - (x.d.list[0] ? x.d.list[0].score : 0))[0]; decideNow(best && best.d.kind !== 'none' ? best.a : final); } };
         rec.start();
       } catch (e) { status.textContent = 'Voice is not working on this phone. Please type below.'; mic.classList.remove('on'); }
     }
@@ -166,9 +177,9 @@ const VOICE = (() => {
     try {
       rec = new Rec(); rec.lang = 'en-NG'; rec.interimResults = true; rec.maxAlternatives = 3; rec.continuous = false;
       rec.onstart = () => { o.onState && o.onState(true); };
-      rec.onresult = e => { let t = ''; for (let i = e.resultIndex; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) { final = t; alts = [...e.results[i]].map(a => a.transcript); } } o.onInterim && o.onInterim(t); };
+      const stopTimers = hear(rec, (t, f, a) => { o.onInterim && o.onInterim(t); final = f; alts = a; });
       rec.onerror = e => { end(); o.onError && o.onError(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Please allow the microphone (tap the padlock next to the address), then try again.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : e.error === 'network' ? 'Voice needs internet. You can type your question instead.' : 'I could not hear you well. Try again or type.'); };
-      rec.onend = () => { end(); if (final) o.onFinal && o.onFinal(final, alts); };
+      rec.onend = () => { stopTimers(); end(); if (final) o.onFinal && o.onFinal(final, alts); };
       rec.start();
     } catch (e) { end(); o.onError && o.onError('Voice is not working here. Please type your question.'); return null; }
     return { stop: () => { try { rec.stop(); } catch (e) { /* already stopped */ } } };

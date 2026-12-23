@@ -84,7 +84,14 @@ module.exports = function mountManual(ctx) {
     del_dob_yes: ['delink', 'dob', 'yes', 'Date of birth', 35000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), NPC('npc_no', 'NPC certificate number'), FILE, ...LOGIN], { login: true }],
     del_dob_no: ['delink', 'dob', 'no', 'Date of birth (we raise the attestation)', 55000, [NIN11, DATE('old_dob', 'Current date of birth'), DATE('new_dob', 'New date of birth'), ...LOGIN], { login: true }],
   };
+  const BVN = T('bvn', 'BVN number', { type: 'bvn', ph: 'Enter your BVN', max: 11 });
+  const ENROL = [['access', 'Access Bank'], ['agency', 'Agency'], ['first', 'First Bank']];
+  const both2 = extra => [['old_', 'OLD BVN DETAILS', 'current'], ['new_', 'NEW BVN DETAILS', 'new']].flatMap(([p, head, w]) => [{ head }, NAME(p + 'first', 'First name', { ph: 'Enter ' + w + ' first name' }), NAME(p + 'last', 'Last name', { ph: 'Enter ' + w + ' last name' }), NAME(p + 'mid', 'Middle name (optional)', { req: false }), ...(extra ? [extra(p)] : [])]);
+  const BVN_FIELDS = { name: both2(), phone: both2(p => PHONE(p + 'phone', 'Phone number')), dob: both2(p => DATE(p + 'dob', 'Date of birth')), address: [{ head: 'ADDRESS DETAILS' }, ...addr()] };
+  for (const [t, fl] of Object.entries(BVN_FIELDS)) for (const [e, bank] of ENROL) V['bvn_' + t + '_' + e] = ['bvnmod', t, e, { name: 'Update name', phone: 'Update phone number', dob: 'Update date of birth', address: 'Update address' }[t] + ' (' + bank + ')', 0, [BVN, NIN, ...fl]];
+  const WRONG_FEE = 2000; // kept from the refund when the customer picked the wrong enrolment type (they tick to accept this)
   const SERVICES = {
+    bvnmod: { id: 'bvnmod', title: 'BVN modification', sub: 'Update BVN records', icon: 'shield', pick: 'Select modification type', intro: 'Update your Bank Verification Number (BVN) information. Choose one change at a time. The price depends on your enrolment type.' },
     modify: { id: 'modify', title: 'NIN modification', sub: 'Update the details on a NIN', icon: 'badge', pick: 'Select modification type', intro: 'Update your National Identity Number (NIN) information. Select the type of modification you need and provide the required details.', tab: 'NIN Agency' },
     attest: { id: 'attest', title: 'NIN attestation', sub: 'Personal, parent and residence details', icon: 'file', intro: 'Complete NIN attestation by providing personal information, parent details and the required details. Fields marked * are required.', tab: 'NIN Agency' },
     dobold: { id: 'dobold', title: 'NIN DOB (above 5 years)', sub: 'Premium, manually reviewed service', icon: 'clock', pick: 'Choose age range', intro: 'Select an age range, then provide the applicant details. This changes a NIN date of birth by more than five years and is handled as a premium, manually reviewed service.', tab: 'NIN Agency', premium: true },
@@ -130,7 +137,7 @@ module.exports = function mountManual(ctx) {
     let p = {}; try { const j = JSON.parse((await getSet('manual_prices')) || '{}'); if (j && typeof j === 'object' && !Array.isArray(j)) p = j; } catch {}
     const on = (await getSet('manual_on')) !== '0', eta = String((await getSet('manual_eta')) || '').slice(0, 200);
     const rows = {};
-    for (const k of KEYS) { const d = V[k][4], x = p[k] || {}; const a = int(x.a, d) || d, c = Math.max(int(x.p, a) || a, 0); rows[k] = { p: c, a, s: int(x.s, 0), on: x.on !== 0 }; }
+    for (const k of KEYS) { const d = V[k][4], x = p[k] || {}; const a = int(x.a, d) || d, c = Math.max(int(x.p, a) || a, 0); rows[k] = { p: c, a, s: int(x.s, 0), on: x.on !== 0 && a > 0 } /* BVN stays off until the admin sets a price */; }
     return { on, eta, rows };
   }
   const priceOf = (row, u) => u.admin || u.staff ? (row.s > 0 ? row.s : row.a) : u.agent ? row.a : row.p;
@@ -162,6 +169,7 @@ module.exports = function mountManual(ctx) {
       const nm = d.label.replace(/ \(.*\)$/, '');
       if (v.length > (d.max || 80)) return { err: nm + ' is too long.' };
       if (d.type === 'nin') { v = v.replace(/[\s-]/g, ''); if (!/^\d{11}$/.test(v)) return { err: 'The NIN must be exactly 11 digits.' }; }
+      else if (d.type === 'bvn') { v = v.replace(/[\s-]/g, ''); if (!/^\d{11}$/.test(v)) return { err: 'The BVN must be exactly 11 digits.' }; }
       else if (d.type === 'phone') { const p = normPhone(v); if (!p) return { err: nm + ' must be a valid Nigerian number, like 08031234567.' }; v = p; }
       else if (d.type === 'date') { if (!isDate(v)) return { err: nm + ' is not a valid date.' }; if (v > new Date().toISOString().slice(0, 10) || v < '1900-01-01') return { err: nm + ' must be a real date between 1900 and today.' }; }
       else if (d.type === 'name') { if (!/^[\p{L}\p{M}][\p{L}\p{M}' .\-]*$/u.test(v)) return { err: nm + ' can only have letters, spaces, hyphens and apostrophes.' }; }
@@ -176,6 +184,7 @@ module.exports = function mountManual(ctx) {
       out[d.k] = v;
     }
     if (out.old_dob && out.new_dob && out.old_dob === out.new_dob) return { err: 'The new date of birth is the same as the current one.' };
+    if (out.old_phone && out.old_phone === out.new_phone) return { err: 'The new phone number is the same as the current one.' };
     return { out };
   }
 
@@ -209,14 +218,15 @@ module.exports = function mountManual(ctx) {
     if (!isKey(vk)) return res.json({ ok: false, msg: 'Choose a service first.' });
     const c = await conf(); if (!c.on || !c.rows[vk].on) return res.json({ ok: false, msg: 'This service is not available right now. Please check back later.' });
     const cons = await q('SELECT ver FROM manual_consent WHERE uid=?', u.id);
-    if (!cons || cons.ver !== VER) return res.json({ ok: false, needConsent: true, msg: 'Please read and agree to the consent agreement first.' });
+    if ((!cons || cons.ver !== VER) && !String(vk).startsWith('bvn_')) return res.json({ ok: false, needConsent: true, msg: 'Please read and agree to the consent agreement first.' });
     const v = validate(vk, b.f); if (v.err) return res.json({ ok: false, msg: v.err });
+    const isBvn = V[vk][0] === 'bvnmod'; if (isBvn && b.enrolOk !== true) return res.json({ ok: false, msg: 'Please tick the box to confirm your enrolment type.' });
     let file = null; if (fieldsOf(vk).some(f => f.type === 'file')) { file = fileOf(b.file); if (file.err) return res.json({ ok: false, msg: file.err }); }
     const op = String(b.opId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40); if (op.length < 8) return res.json({ ok: false, msg: 'Please refresh the page and try again.' });
     const dupOp = await q('SELECT ref FROM manual_jobs WHERE op=? AND uid=?', op, u.id); if (dupOp) return res.json({ ok: true, ref: dupOp.ref, repeat: true, msg: WORDS, bal: (await q('SELECT bal FROM users WHERE id=?', u.id)).bal });
     const WT = getWT(), bad = WT && WT.verify ? await WT.verify(u.id, b) : null; if (bad) return res.status(bad.status || 200).json(bad.body);
     const nin = v.out.nin || '', trk = v.out.tracking || '';
-    const conds = [], args = [u.id, vk]; if (nin) { conds.push("fields->>'nin'=?"); args.push(nin); } if (trk) { conds.push("fields->>'tracking'=?"); args.push(trk); }
+    const conds = [], args = [u.id, vk]; if (v.out.bvn) { conds.push("fields->>'bvn'=?"); args.push(v.out.bvn); } if (nin) { conds.push("fields->>'nin'=?"); args.push(nin); } if (trk) { conds.push("fields->>'tracking'=?"); args.push(trk); }
     const same = conds.length ? await q("SELECT ref FROM manual_jobs WHERE uid=? AND variant=? AND status IN ('new','working') AND (" + conds.join(' OR ') + ') LIMIT 1', ...args) : null;
     if (same) return res.json({ ok: false, msg: 'You already have an open request for this (' + same.ref + '). Wait until it is completed before sending another.' });
     const price = priceOf(c.rows[vk], u), label = V[vk][3], svc = SERVICES[V[vk][0]].title, full = svc + ' - ' + label;
@@ -291,8 +301,21 @@ module.exports = function mountManual(ctx) {
       if (!r.changes) return res.json({ ok: false, msg: 'This job is already finished.' });
       await audit(req.user.email, 'manual_done', j.ref + ' ' + full);
       await tellUser(j.uid, 'order', 'Your request is completed', 'Your ' + full + ' request (' + j.ref + ') has been completed.' + (note ? ' ' + note : ''), '#/modjobs', 'Your ' + j.svc + ' request is completed',
-        { title: 'Your request is completed', intro: 'Good news. Your <b>' + esc(full) + '</b> request has been completed successfully.', lines: ['Reference: ' + esc(j.ref), note ? 'Note from our team: ' + esc(note) : '', 'NIMC can take 12 to 14 days or more to show the change, and banks and SIM providers can take longer. Please be patient.'].filter(Boolean) });
+        { title: 'Your request is completed', intro: 'Good news. Your <b>' + esc(full) + '</b> request has been completed successfully.', lines: ['Reference: ' + esc(j.ref), note ? 'Note from our team: ' + esc(note) : '', j.svc === SERVICES.bvnmod.title ? 'Banks can take a while to show the change.' : 'NIMC can take 12 to 14 days or more to show the change, and banks and SIM providers can take longer. Please be patient.'].filter(Boolean) });
       return res.json({ ok: true, msg: 'Marked completed. The customer has been notified.' });
+    }
+    if (action === 'wrongtype') {
+      if (j.svc !== SERVICES.bvnmod.title) return res.json({ ok: false, msg: 'Only BVN jobs have an enrolment type.' });
+      const back = Math.max(j.price - WRONG_FEE, 0), why = 'Wrong enrolment type was selected, so ' + N(j.price - back) + ' was deducted.';
+      const out = await tx(async X => {
+        const r = await X.run("UPDATE manual_jobs SET status='failed', done_at=now(), note=?, done_by=?, secret=NULL, file_data=NULL WHERE id=? AND status IN ('new','working')", why, req.user.email, id);
+        if (!r.changes) return false;
+        if (back) { await refund(j.uid, back, X); await X.run('INSERT INTO tx(uid,svc,amt,status) VALUES(?,?,?,?)', j.uid, full, back, 'refunded'); } return true;
+      });
+      if (!out) return res.json({ ok: false, msg: 'This job is already finished.' });
+      await audit(req.user.email, 'manual_wrongtype', j.ref + ' refunded ' + N(back));
+      await tellUser(j.uid, 'order', 'Request could not be completed', why + ' ' + N(back) + ' was returned to your wallet (' + j.ref + ').', '#/modjobs', 'Your BVN modification request could not be completed', { title: 'We could not complete your request', intro: esc(why), lines: ['Reference: ' + esc(j.ref), esc(N(back)) + ' has been returned to your wallet.'] });
+      return res.json({ ok: true, msg: 'Refunded ' + N(back) + ' and told the customer.' });
     }
     if (action === 'fail') {
       if (note.length < 3) return res.json({ ok: false, msg: 'Type the reason. The customer will see it.' });
@@ -316,7 +339,7 @@ module.exports = function mountManual(ctx) {
   app.get('/api/admin/manual/prices', adm, pricesView); app.post('/api/admin/manual/prices', adm, (req, res, next) => req.body && req.body.rows ? next() : pricesView(req, res, next));
   app.post('/api/admin/manual/prices', adm, limit('mprices', 60, 10 * 60e3), wrap(async (req, res) => {
     const b = req.body || {}, cur = await conf(), out = {};
-    for (const k of KEYS) { const x = (b.rows && b.rows[k]) || {}, o = cur.rows[k], a = int(x.a, o.a), p = int(x.p, o.p); if (a <= 0 || p <= 0) return res.json({ ok: false, msg: 'Every price must be more than zero: ' + V[k][3] + '.' }); out[k] = { a, p, s: int(x.s, 0), on: x.on === false || x.on === 0 ? 0 : 1 }; }
+    for (const k of KEYS) { const x = (b.rows && b.rows[k]) || {}, o = cur.rows[k], a = int(x.a, o.a), p = int(x.p, o.p); const off = x.on === false || x.on === 0 || (!o.on && a === 0); if (!off && (a <= 0 || p <= 0)) return res.json({ ok: false, msg: 'Every price must be more than zero: ' + V[k][3] + '.' }); out[k] = { a, p, s: int(x.s, 0), on: x.on === false || x.on === 0 ? 0 : 1 }; }
     await setSet('manual_prices', JSON.stringify(out));
     if (b.on != null) await setSet('manual_on', b.on ? '1' : '0');
     if (b.eta != null) await setSet('manual_eta', clean(b.eta).slice(0, 200));

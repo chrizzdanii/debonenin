@@ -24,7 +24,7 @@ test.after(async () => { proc.kill(); await db.drop(); });
 
 test('catalog lists every service and form; customers must accept the agreement before submitting', async () => {
   const c = await get('ann', 'manual/catalog'); assert.equal(c.ok, true, JSON.stringify(c)); assert.equal(c.accepted, false);
-  assert.equal(c.services.length, 6); assert.ok(c.variants.length === 18); assert.ok(c.consent.items.length >= 10);
+  assert.equal(c.services.length, 7); assert.ok(c.variants.length === 18); assert.ok(c.consent.items.length >= 10);
   assert.equal(c.variants.find(v => v.key === 'mod_name').price, 5000); assert.equal(c.variants.find(v => v.key === 'mod_dob_no').price, 55000);
   assert.ok(c.variants.find(v => v.key === 'del_name').fields.some(f => f.sec), 'delinked forms ask for the NIMC login');
   const r = await call('ann', 'manual/submit', { variant: 'mod_name', f: NAMEF, opId: op(), pin: '1234', pass: 'secret123' });
@@ -98,7 +98,7 @@ test('not enough balance is refused; admin list, prices and the on/off switch wo
   await db.x("UPDATE users SET bal=100 WHERE email='bob@test.com'");
   const poor = await call('bob', 'manual/submit', { variant: 'self_phone', f: { nin: '11111111111', phone: '08031234567' }, opId: op(), pass: 'secret123' }); assert.equal(poor.ok, false); assert.match(poor.msg, /Not enough balance/); assert.equal(await bal('bob@test.com'), 100);
   const l = await get('admin', 'admin/manual/list?status=open'); assert.equal(l.ok, true); assert.ok(l.rows.every(r => ['new', 'working'].includes(r.status))); assert.equal((await get('ann', 'admin/manual/list')).status, 403);
-  const p = await get('admin', 'admin/manual/prices'); assert.equal(p.rows.length, 18); const rows = Object.fromEntries(p.rows.map(r => [r.key, { a: r.a, p: r.p, s: r.s, on: r.on }]));
+  const p = await get('admin', 'admin/manual/prices'); assert.equal(p.rows.length, 30); const rows = Object.fromEntries(p.rows.map(r => [r.key, { a: r.a, p: r.p, s: r.s, on: r.on }]));
   rows.mod_name = { a: 4000, p: 6500, s: 3000, on: true };
   assert.equal((await call('ann', 'admin/manual/prices', { rows })).status, 403);
   assert.equal((await call('admin', 'admin/manual/prices', { rows, eta: 'Most requests take about 24 hours.' })).ok, true);
@@ -109,4 +109,21 @@ test('not enough balance is refused; admin list, prices and the on/off switch wo
   rows.mod_name.on = false; await call('admin', 'admin/manual/prices', { rows }); assert.ok(!(await get('ann', 'manual/catalog')).variants.some(v => v.key === 'mod_name'));
   rows.mod_name.on = true; await call('admin', 'admin/manual/prices', { rows, on: false }); const off = await call('ann', 'manual/submit', { variant: 'mod_gender', f: { nin: '22222222222', gender: 'Male' }, opId: op(), pass: 'secret123' }); assert.equal(off.ok, false); assert.match(off.msg, /not available/);
   assert.equal((await call('admin', 'admin/manual/prices', { rows: { mod_name: { a: 0, p: 0 } } })).ok, false);
+});
+
+test('BVN modification: off until priced, needs the enrolment tick, and a wrong enrolment type keeps N2,000', async () => {
+  assert.ok(!(await get('ann', 'manual/catalog')).variants.some(v => v.service === 'bvnmod'));
+  const p = await get('admin', 'admin/manual/prices'); const rows = Object.fromEntries(p.rows.map(r => [r.key, { a: r.a, p: r.p, s: r.s, on: r.on }]));
+  rows.bvn_name_agency = { a: 6000, p: 6000, s: 0, on: true };
+  assert.equal((await call('admin', 'admin/manual/prices', { rows, on: true })).ok, true);
+  const f = { bvn: '22212345678', nin: NIN, old_first: 'Ada', old_last: 'Obi', new_first: 'Ada', new_last: 'Eze' };
+  const body = { variant: 'bvn_name_agency', f, pin: '1234', pass: 'secret123' };
+  assert.equal((await call('ann', 'manual/submit', { ...body, opId: op() })).ok, false);
+  const before = await bal('ann@test.com');
+  const r = await call('ann', 'manual/submit', { ...body, enrolOk: true, opId: op() }); assert.equal(r.ok, true, r.msg);
+  assert.equal(await bal('ann@test.com'), before - 6000);
+  const [job] = await db.q('SELECT id FROM manual_jobs WHERE ref=?', r.ref);
+  assert.equal((await call('admin', 'admin/manual/update', { id: job.id, action: 'wrongtype' })).ok, true);
+  assert.equal(await bal('ann@test.com'), before - 2000);
+  assert.equal((await call('admin', 'admin/manual/update', { id: job.id, action: 'wrongtype' })).ok, false);
 });
