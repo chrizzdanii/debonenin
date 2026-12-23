@@ -6,7 +6,7 @@
 'use strict';
 const docs = require('./docs.js');
 
-module.exports = function mountExports({ app, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU, getMAN, getFUN, E, N0 }) {
+module.exports = function mountExports({ app, auth, getSet, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU, getMAN, getFUN, E, N0 }) {
   const stamp = () => new Date().toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
   const site = () => String(E.BASE_URL || '').replace(/^https?:\/\//, '').replace(/\/+$/, '') || 'debonedigital.com';
   const money = n => '₦' + Number(n || 0).toLocaleString('en-NG');
@@ -30,24 +30,30 @@ module.exports = function mountExports({ app, adm, wrap, limit, q, all, audit, S
     return out;
   }
   const who = { agent: 'Agent', customer: 'Customer', staff: 'Staff' };
-  app.get('/api/admin/export/prices', adm, limit('exprice', 30, 10 * 60e3), wrap(async (req, res) => {
-    const role = ['agent', 'customer', 'staff'].includes(req.query.role) ? req.query.role : 'agent', fmt = ['docx', 'pdf', 'xlsx'].includes(req.query.fmt) ? req.query.fmt : 'pdf';
+  const changed = async () => { const v = await getSet('prices_updated_at'); return v ? new Date(v).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }) : ''; };
+  async function priceFile(req, res, role) {
+    const fmt = ['docx', 'pdf', 'xlsx'].includes(req.query.fmt) ? req.query.fmt : 'pdf';
     const secs = await sections(role), title = 'DEBONE Digital Hub - ' + who[role] + ' Price List', base = 'DEBONE-' + who[role] + '-Price-List-' + new Date().toISOString().slice(0, 10);
     const cell = (v, i, t) => t.right && t.right.includes(i) && typeof v === 'number' ? money(v) : String(v == null ? '' : v);
-    await audit(req.user.email, 'export_prices', role + ' ' + fmt);
+    if (req.user.admin) await audit(req.user.email, 'export_prices', role + ' ' + fmt);
+    const last = await changed();
     if (fmt === 'xlsx') {
       const sheets = secs.map((s, i) => ({ name: String(s.title).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Prices ' + (i + 1), widths: s.widths.map(w => Math.max(10, Math.round(w * 0.7))), freeze: 1, rows: [s.head.map(v => ({ v, s: 'head' })), ...s.rows.map(r => r.map((v, k) => typeof v === 'number' ? { v, s: 'num' } : v))] }));
       const used = new Set(); sheets.forEach(s => { let n = s.name, k = 2; while (used.has(n.toLowerCase())) n = s.name.slice(0, 28) + ' ' + k++; used.add(n.toLowerCase()); s.name = n; });
       return send(res, base + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docs.xlsx(sheets.length ? sheets : [{ name: 'Prices', rows: [['No prices found']] }]));
     }
-    const blocks = [{ h: title, big: true }, { p: 'Valid as at ' + stamp() + ' · ' + site(), small: true },
-      { p: role === 'agent' ? 'These are the prices charged to verified agents. Your wallet is debited for each request, and the money is returned automatically if a request cannot be completed.' : role === 'staff' ? 'Staff prices.' : 'Customer prices.' }, { gap: true }];
+    const blocks = [{ h: title, big: true }, { p: 'Valid as at ' + stamp() + (last ? ' · prices last changed ' + last : '') + ' · ' + site(), small: true },
+      { p: role === 'agent' ? 'These are the prices charged to verified agents. Your wallet is debited for each request, and the money is returned automatically if a request cannot be completed.' : role === 'staff' ? 'Staff prices.' : 'Your prices.' }, { gap: true }];
     secs.forEach(s => { blocks.push({ h: s.title }); blocks.push({ table: { head: s.head, widths: s.widths, right: s.right, rows: s.rows.map(r => r.map((v, i) => cell(v, i, s))), bold: [0] } }); });
     blocks.push({ p: 'Prices can change when our providers change theirs. The price shown in your dashboard at the time of the request is the price you pay.', small: true });
     const o = { footer: 'DEBONE Digital Hub · ' + site() + ' · ' + who[role] + ' price list · ' + stamp() };
     if (fmt === 'docx') return send(res, base + '.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docs.docx(blocks, o));
     send(res, base + '.pdf', 'application/pdf', docs.pdf(blocks, o));
-  }));
+  }
+  app.get('/api/admin/export/prices', adm, limit('exprice', 30, 10 * 60e3), wrap((req, res) => priceFile(req, res, ['agent', 'customer', 'staff'].includes(req.query.role) ? req.query.role : 'agent')));
+  /* each signed-in person downloads ONLY their own price list. The role comes from the account, never from the address bar. */
+  app.get('/api/prices/mine', auth, limit('myprice', 30, 10 * 60e3), wrap((req, res) => priceFile(req, res, req.user.staff ? 'staff' : req.user.agent ? 'agent' : 'customer')));
+  app.post('/api/prices/info', auth, wrap(async (req, res) => res.json({ ok: true, updated: await changed() })));
 
   /* ---------- 2. customer activity report ---------- */
   const days = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 864e5) : '';

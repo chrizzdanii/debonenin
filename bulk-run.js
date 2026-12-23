@@ -8,10 +8,12 @@
 const docs = require('./docs.js');
 const { readFile } = require('./bulk-invites.js').parse;
 
-const MAX_ROWS = 100, MAX_FILE = 1024 * 1024, CHUNK_MS = 35000;
+const crypto = require('crypto');
+// One provider call may take 45 s and Vercel stops a request at 60 s, so a new row is only started in the first 10 s.
+const MAX_ROWS = 100, MAX_FILE = 1024 * 1024, START_MS = 10000, STUCK_MS = 90000;
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-module.exports = function mountBulkRun({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit }) {
+module.exports = function mountBulkRun({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit, q, all, run, lockKey }) {
   const eligible = sv => sv && (sv.kind === 'async' || sv.kind === 'slip');
   const list = () => Object.values(S).filter(eligible);
   const fieldsOf = sv => Object.entries(sv.fields).map(([key, label]) => {
@@ -19,8 +21,18 @@ module.exports = function mountBulkRun({ app, auth, wrap, limit, S, clean, choic
     return { key, label, optional: (sv.optional || []).includes(key), opts };
   });
   const get = k => { const sv = Object.prototype.hasOwnProperty.call(S, String(k)) ? S[k] : null; return eligible(sv) ? sv : null; };
-  const fix = (key, v) => { // what Excel does to numbers: drops the leading zero, or shows 1.2345E+10
+  const fixDob = (s, dmy) => { // Excel turns a typed date into a number like 33014; people also type 1/5/1990
+    let y, m, d, x;
+    if (/^\d{4,5}(\.\d+)?$/.test(s)) { const t = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * 864e5); y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; d = t.getUTCDate(); }
+    else if ((x = /^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{4})$/.exec(s))) { d = +x[1]; m = +x[2]; y = +x[3]; } // Nigerian order: day, month, year
+    else if ((x = /^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/.exec(s))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+    else return s;
+    if (m < 1 || m > 12 || d < 1 || d > new Date(Date.UTC(y, m, 0)).getUTCDate() || y < 1900) return s;
+    const p = n => String(n).padStart(2, '0'); return dmy ? p(d) + '-' + p(m) + '-' + y : y + '-' + p(m) + '-' + p(d);
+  };
+  const fix = (key, v, sv) => { // what Excel does to numbers: drops the leading zero, or shows 1.2345E+10
     let s = String(v == null ? '' : v).trim();
+    if (key === 'dob') return fixDob(s, !!sv.dobDmy);
     if (/^\d+(\.\d+)?e\+?\d+$/i.test(s)) s = Number(s).toFixed(0);
     if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
     if ((key === 'nin' || key === 'bvn' || key === 'phone') && /^\d{10}$/.test(s)) s = '0' + s;
@@ -59,6 +71,15 @@ module.exports = function mountBulkRun({ app, auth, wrap, limit, S, clean, choic
     res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buf);
   }));
 
+  /* A record of every bulk row (kept 2 days in the settings table) so that a retry after a dropped connection can never charge twice. */
+  const rowHash = (sv, f) => crypto.createHash('sha256').update(sv.key + '|' + JSON.stringify(Object.keys(sv.fields).map(k => String((f || {})[k] || '')))).digest('hex').slice(0, 32);
+  const read = v => { try { return JSON.parse(v); } catch { return {}; } };
+  async function sentBefore(uid) { // hashes of rows this person already sent (and was charged for) in the last 24 hours
+    const rows = await all('SELECT v FROM settings WHERE k LIKE ?', 'bulk:' + uid + ':%'), out = new Set();
+    for (const r of rows) { const e = read(r.v); if (e.at > Date.now() - 864e5 && (!e.res || e.res.ok)) out.add(e.h); }
+    return out;
+  }
+
   /* read the uploaded file and check every row. Nothing is charged here. */
   app.post('/api/bulk/preview', auth, limit('bulkprev', 30, 10 * 60e3), express.json({ limit: '2mb' }), wrap(async (req, res) => {
     const sv = get(req.body.service); if (!sv) return res.json({ ok: false, msg: 'Choose a service first.' });
@@ -69,38 +90,55 @@ module.exports = function mountBulkRun({ app, auth, wrap, limit, S, clean, choic
     // header row: the row (in the first 5) that mentions at least one of our column names; otherwise assume there is no heading
     const names = fs.map(f => norm(f.label.replace(/\s*\(.*?\)/g, ''))); let head = -1, map = fs.map((f, i) => i);
     for (let r = 0; r < Math.min(rows.length, 5) && head < 0; r++) { const cells = rows[r].map(norm); if (names.some(n => n && cells.some(c => c && (c.startsWith(n) || n.startsWith(c))))) { head = r; map = names.map((n, i) => { const k = cells.findIndex(c => c && (c.startsWith(n) || n.startsWith(c))); return k >= 0 ? k : i; }); } }
-    const out = [], items = [], seen = new Set(); let blank = 0;
+    const out = [], items = [], seen = new Set(), prior = await sentBefore(req.user.id), again = !!req.body.again; let blank = 0;
     for (let i = head + 1; i < rows.length; i++) {
       const r = rows[i]; if (!r.some(c => String(c || '').trim())) { blank++; continue; }
       if (out.length >= MAX_ROWS) { return res.json({ ok: false, msg: 'This file has more than ' + MAX_ROWS + ' rows. Please split it into smaller files.' }); }
-      const f = {}; fs.forEach((fd, k) => { let v = fix(fd.key, r[map[k]]); if (fd.opts && v) { const hit = fd.opts.find(o => norm(o.label) === norm(v) || norm(o.code) === norm(v)); if (hit) v = hit.code; } f[fd.key] = v; });
+      const f = {}; fs.forEach((fd, k) => { let v = fix(fd.key, r[map[k]], sv); if (fd.opts && v) { const hit = fd.opts.find(o => norm(o.label) === norm(v) || norm(o.code) === norm(v)); if (hit) v = hit.code; } f[fd.key] = v; });
       const c = clean(sv, f), shown = fs.map(fd => { const v = f[fd.key]; const o = fd.opts && fd.opts.find(x => x.code === v); return o ? o.label : v; });
       if (c.err) { out.push({ n: i + 1, vals: shown, status: 'bad', why: c.err }); continue; }
       const key = JSON.stringify(c.out); if (seen.has(key)) { out.push({ n: i + 1, vals: shown, status: 'dup', why: 'Repeated in this file' }); continue; } seen.add(key);
+      const waiting = sv.kind === 'async' && await q("SELECT 1 x FROM reqs WHERE uid=? AND svc=? AND input=? AND status IN ('pending','review') LIMIT 1", req.user.id, sv.key, String(Object.values(c.out)[0] || ''));
+      if (waiting) { out.push({ n: i + 1, vals: shown, status: 'sent', why: 'Already sent and still processing (see My Requests)' }); continue; }
+      if (!again && prior.has(rowHash(sv, c.out))) { out.push({ n: i + 1, vals: shown, status: 'sent', why: 'Already sent in the last 24 hours' }); continue; }
       out.push({ n: i + 1, vals: shown, status: 'ok', why: '' }); items.push({ n: i + 1, f: c.out });
     }
     if (!out.length) return res.json({ ok: false, msg: 'We found no rows to read. Type one person per row under the headings, then upload again.' });
     const price = await priceFor(sv.key, req.user), balance = await bal(req.user.id);
-    res.json({ ok: true, service: { key: sv.key, label: sv.label }, head: fs.map(f => f.label), rows: out, items, counts: { ok: items.length, bad: out.filter(x => x.status === 'bad').length, dup: out.filter(x => x.status === 'dup').length }, price, total: price * items.length, bal: balance });
+    res.json({ ok: true, service: { key: sv.key, label: sv.label }, head: fs.map(f => f.label), rows: out, items, batch: crypto.randomBytes(12).toString('hex'), counts: { sent: out.filter(x => x.status === 'sent').length, ok: items.length, bad: out.filter(x => x.status === 'bad').length, dup: out.filter(x => x.status === 'dup').length }, price, total: price * items.length, bal: balance });
   }));
 
-  /* submit a few rows at a time; the page keeps calling until none are left (a request may run for 60 seconds at most) */
-  app.post('/api/bulk/run', auth, proGate, limit('bulkrun', 40, 60e3), wrap(async (req, res) => {
+  /* submit a few rows at a time; the page keeps calling until none are left (a request may run for 60 seconds at most).
+     Safe to repeat: a row that was already started is never run or charged a second time. */
+  app.post('/api/bulk/run', auth, proGate, limit('bulkrun', 120, 60e3), wrap(async (req, res) => {
     const sv = get(req.body.service); if (!sv) return res.json({ ok: false, msg: 'Unknown service.' });
+    const batch = String(req.body.batch || ''); if (!/^[a-f0-9]{24}$/.test(batch)) return res.json({ ok: false, msg: 'Please press Check my file again.' });
     const items = Array.isArray(req.body.items) ? req.body.items.slice(0, 5) : []; if (!items.length) return res.json({ ok: true, done: [], left: [] });
-    const done = [], left = [], t0 = Date.now(); let stop = '';
+    const done = [], left = [], t0 = Date.now(), shownPrice = Number(req.body.price); let stop = '', wait = false;
     for (const it of items) {
-      const n = Number(it && it.n) || 0;
-      if (stop || Date.now() - t0 > CHUNK_MS) { left.push(n); continue; }
+      const n = Math.floor(Number(it && it.n)) || 0, f = (it && it.f) || {};
+      if (stop || wait || Date.now() - t0 > START_MS) { left.push(n); continue; }
+      const k = 'bulk:' + req.user.id + ':' + batch + ':' + n, h = rowHash(sv, f);
+      const old = await q('SELECT v FROM settings WHERE k=?', k);
+      if (!old && Number.isFinite(shownPrice) && (await priceFor(sv.key, req.user)) > shownPrice) { stop = 'price'; left.push(n); continue; } // never charge more than the person agreed to
+      const claimed = !old && (await run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING', k, JSON.stringify({ at: Date.now(), h }))).changes === 1;
+      if (!claimed) {
+        const e = read((old || (await q('SELECT v FROM settings WHERE k=?', k)) || {}).v);
+        if (e.res) done.push({ n, ...e.res });
+        else if (Date.now() - e.at > STUCK_MS) done.push({ n, ok: false, unsure: true, msg: 'We could not confirm this row. Check My Requests, My Results and Transactions before sending it again.' });
+        else { wait = true; left.push(n); } // still running from the earlier try
+        continue;
+      }
       let out = null; const fake = { json: o => { out = o; return fake; }, status: () => fake };
-      try { await runService({ user: req.user, body: { service: sv.key, f: (it && it.f) || {} }, ip: req.ip, get: h => req.get(h), session: req.session }, fake); } catch (e) { console.error('bulk row', sv.key, e.message); out = { ok: false, msg: 'Something went wrong with this row. You were not charged.' }; }
-      out = out || { ok: false, msg: 'No answer. Check My Requests before trying again.' };
-      const low = !out.ok && /Not enough balance/i.test(out.msg || ''); if (low) stop = 'low';
-      done.push({ n, ok: !!out.ok, msg: out.ok ? (out.submitted ? 'Submitted. We will check it for you and tell you when it is ready.' : 'Done. Your slip is saved in My Results.') : String(out.msg || 'Failed.').replace(/\s*\[Admin only:[^\]]*\]/, ''), submitted: !!out.submitted });
-      if (low) { /* the rest wait: the customer needs to fund the wallet first */ }
+      try { await runService({ user: req.user, body: { service: sv.key, f }, ip: req.ip, get: x => req.get(x), session: req.session }, fake); }
+      catch (e) { console.error('bulk row', sv.key, e.message); out = { ok: false, unsure: true, msg: 'Something went wrong with this row. Check My Requests and Transactions before sending it again.' }; }
+      out = out || { ok: false, unsure: true, msg: 'No answer. Check My Requests before trying again.' };
+      if (!out.ok && /Not enough balance/i.test(out.msg || '')) { await run('DELETE FROM settings WHERE k=?', k); stop = 'low'; left.push(n); continue; }
+      const result = { ok: !!out.ok, msg: out.ok ? (out.submitted ? out.msg || 'Submitted. We will tell you when it is ready.' : out.notice || 'Done. Your slip is saved in My Results.') : String(out.msg || 'Failed.').replace(/\s*\[Admin only:[^\]]*\]/, ''), submitted: !!out.submitted, unsure: !!out.unsure };
+      await run('UPDATE settings SET v=? WHERE k=?', JSON.stringify({ at: Date.now(), h, res: result }), k);
+      done.push({ n, ...result });
     }
-    if (stop) items.forEach(it => { const n = Number(it && it.n) || 0; if (!done.find(d => d.n === n) && !left.includes(n)) left.push(n); });
-    res.json({ ok: true, done, left, stop, bal: await bal(req.user.id) });
+    res.json({ ok: true, done, left, stop, wait, bal: await bal(req.user.id) });
   }));
 };
 module.exports.MAX_ROWS = MAX_ROWS;

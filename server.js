@@ -89,7 +89,7 @@ lk('meter_address', 'Bank & meter', 'Address by meter number', 550, { meter_numb
 /* ---------- core helpers ---------- */
 const getSet = async k => ((await q('SELECT v FROM settings WHERE k=?', k)) || {}).v;
 const setSet = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v);
-const cfgAll = async () => Object.fromEntries((await all("SELECT k,v FROM settings WHERE k NOT IN ('secret','provider_list','ea_plans','book_form','book_form_info')")).map(r => [r.k, r.v]));
+const cfgAll = async () => Object.fromEntries((await all("SELECT k,v FROM settings WHERE k NOT IN ('secret','provider_list','ea_plans','book_form','book_form_info') AND k NOT LIKE 'bulk:%'")).map(r => [r.k, r.v]));
 const ADMIN = (E.ADMIN_EMAIL || '').trim().toLowerCase();
 const isAdmin = e => !!ADMIN && String(e).toLowerCase() === ADMIN;
 const PASS_FEE = E.PASS_PAYSTACK_FEE !== '0';
@@ -152,10 +152,16 @@ const regen = req => new Promise(r => req.session.regenerate(r));
 const killSessions = (uid, keepSid) => run('DELETE FROM sess WHERE uid=? AND sid<>?', uid, keepSid || '');
 const ipOf = req => (ON_VERCEL && req.get('x-vercel-forwarded-for')) || req.ip;
 async function vp(url, body) {
+  // unknown: true = the request may have reached the provider (timeout, dropped line, broken reply), so it may have been accepted and charged
+  let r;
   try {
-    const r = await fetch(B + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: E.VP_API_KEY, ...body }), signal: AbortSignal.timeout(45000) });
-    return await r.json();
-  } catch { return { status: 'error' }; }
+    r = await fetch(B + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: E.VP_API_KEY, ...body }), signal: AbortSignal.timeout(45000) });
+  } catch (e) {
+    const code = String((e.cause && e.cause.code) || '');
+    return { status: 'error', unknown: !['ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(code) };
+  }
+  try { const j = await r.json(); if (j && typeof j === 'object') return j; } catch {}
+  return { status: 'error', unknown: r.status >= 500 || r.ok };
 }
 
 /* ---------- start-up: secret, prices, settings (runs once per server instance) ---------- */
@@ -354,6 +360,11 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
 app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start', '/api/book/list', '/api/book/submit', '/api/admin/book/form'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
+app.use('/api', (req, res, next) => { // remembers when prices last changed, shown on every price list
+  const price = ['/admin/price', '/admin/vtu/save', '/admin/sync-prices'].includes(req.path) || (req.path === '/admin/manual/prices' && req.body && req.body.rows);
+  if (req.method === 'POST' && price) { const send = res.json.bind(res); res.json = b => { if (b && b.ok) setSet('prices_updated_at', new Date().toISOString()).catch(() => {}).then(() => send(b)); else send(b); return res; }; }
+  next();
+});
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
@@ -499,7 +510,7 @@ app.post('/api/me', auth, wrap(async (req, res) => {
     q("SELECT COUNT(*) n FROM reqs WHERE uid=? AND status='pending'", req.user.id), cfgAll(), req.user.staff || req.user.admin ? staffPrices() : {}]);
   const P = Object.fromEntries(rows.map(r => [r.k, r])), { id, name, email, bal: b, admin, phone } = req.user;
   res.json({ ok: true, ...(PRO ? await PRO.meInfo(req.user) : {}), vtu: (await VTU.cfgOn()), user: { id, name, email, bal: b, admin, phone, agentStatus: admin || req.user.staff || req.user.promoted ? 'approved' : req.user.agent_status, agent: req.user.agent, promoted: !!req.user.promoted, staff: !!req.user.staff }, whatsapp: c.whatsapp || E.WHATSAPP || '', paystack: !!E.PAYSTACK_SECRET, paystackLive: paystackLive(c), bankOn: bankLive(c), bankReady: bankAccounts(c).length > 0, passFee: PASS_FEE, twofa: !!req.user.totp_on, funded: t.funded, spent: t.spent, needsFunding: !req.user.admin && !req.user.staff && !(await q("SELECT 1 x FROM tx WHERE uid=? AND amt>0 AND status='credited' AND svc LIKE 'Wallet funding%' LIMIT 1", req.user.id)), pending: pend.n,
-    services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: (req.user.admin || req.user.agent) ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user), indPrice: (req.user.admin || req.user.agent) ? indOf(P[sv.key]) : priceView(P[sv.key], req.user), // customers never receive the agent price
+    services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: req.user.admin ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user, staffSet(SP, sv.key)), indPrice: req.user.admin ? indOf(P[sv.key]) : priceView(P[sv.key], req.user, staffSet(SP, sv.key)), // only the admin receives other people's prices
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost, sellStaff: staffSet(SP, sv.key), staffPrice: staffOf(P[sv.key], staffSet(SP, sv.key)) } : {}) })) });
 }));
 app.post('/api/profile', auth, wrap(async (req, res) => {
@@ -616,6 +627,11 @@ async function runBvnRet(req, res, base, f, price) {
   if (!!fn !== !!ln) { await refund(req.user.id, price); return res.json({ ok: false, msg: 'Enter both the first name and the last name, or leave both empty.', bal: await bal(req.user.id) }); }
   const body = { phone, ...(slip !== 'none' ? { slip_type: slip } : {}), ...(fn ? { first_name: fn, last_name: ln } : {}) };
   let r = await vp(base.url, body), d = isObj(r.data) ? r.data : {};
+  if (r.unknown) { // no answer: the provider may have charged us. Ask the free status endpoint before doing anything with the money
+    const s1 = await vp(base.status, { phone, ...(slip !== 'none' ? { slip_type: slip } : {}) });
+    if (s1 && s1.success && isObj(s1.data)) { r = s1; d = s1.data; }
+    else return res.json(await holdForReview(req, base, price, phone + '|' + slip, 'REVIEW', 'review'));
+  }
   const msg = String(r.message || '');
   if (!r.success && (/last 30 days|already retrieved|already have a request|in progress/i.test(msg))) { // answer already exists or is on its way: read it from the free status endpoint
     const s2 = await vp(base.status, { phone, ...(slip !== 'none' ? { slip_type: slip } : {}) });
@@ -647,6 +663,15 @@ async function runBvnRet(req, res, base, f, price) {
   console.log(new Date().toISOString(), 'bvn_retrieval reply -> success:', r.success, '| status:', st || top, '| message:', msg.slice(0, 80));
   return await fail(whyFailed(r) + adminNote(r, req.user.admin));
 }
+/* The provider did not answer, so we cannot know if it took the order. Never refund blindly (we could lose the provider fee) and never
+   charge silently: keep the money, record the request, tell the customer and the admin. */
+async function holdForReview(req, base, price, input, ref, status) {
+  await run('INSERT INTO reqs(uid,svc,label,ref,price,status,input) VALUES(?,?,?,?,?,?,?)', req.user.id, base.key, base.label, ref, price, status, input);
+  await log(req.user.id, base.label, -price, 'submitted');
+  await audit('system', 'provider_no_answer', base.label + ' for ' + req.user.email + ': no answer from the provider, money held. Check your provider dashboard.');
+  await alertAdmin('review', 'No answer from provider: ' + base.label, { title: 'Order needs checking', intro: (req.user.name || req.user.email) + ' paid for ' + base.label + ' but the provider did not answer. The money is held.', lines: ['Customer: ' + req.user.email, 'Amount held: ' + N0(price), 'Check your provider dashboard, then open Agency Requests and press Refund or Delivered.'], hash: '/a/requests', req });
+  return { ok: true, submitted: true, msg: 'Our provider did not answer in time, so we are confirming your request. Your payment is safe and held. Track it under My Requests. Please do not send it again.', bal: await bal(req.user.id) };
+}
 async function runService(req, res) { // one lookup / request; used by the normal form (/api/run) and by bulk upload (bulk-run.js)
   const base = Object.prototype.hasOwnProperty.call(S, String(req.body.service)) ? S[req.body.service] : null; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
@@ -661,6 +686,11 @@ async function runService(req, res) { // one lookup / request; used by the norma
     debited = true;
     if (base.kind === 'bvnret') { settled = true; return await runBvnRet(req, res, base, v.out, price); }
     const r = await vp(base.url, base.kind === 'lookup' ? { service: base.key, ...v.out } : v.out);
+    if (r.unknown && base.kind === 'async') { // IPE / validation / personalisation: a blind refund could lose the provider fee
+      settled = true; const first = String(Object.values(v.out)[0] || '');
+      return res.json(await holdForReview(req, base, price, first, base.trackRef ? first : 'REVIEW', base.trackRef ? 'pending' : 'review')); // tracking-ID services are re-checked automatically
+    }
+    if (r.unknown) await audit('system', 'provider_no_answer', base.label + ' for ' + req.user.email + ': no answer, customer refunded. Check your provider dashboard in case you were charged.');
     const st = r.status || 'error', good = okish(r), low = !good && (r.response_code === '04' || /insufficient/i.test(String(r.message || '')));
     if (!good) console.log(new Date().toISOString(), 'provider reply for', base.key, '-> status:', r.status, '| code:', r.response_code, '| message:', String(r.message || '').slice(0, 80), '| fields:', Object.keys(r).join(','));
     const hollow = isHollow(base, r); // masked / empty slip: kept for the admin only, never shown to the customer
@@ -734,6 +764,8 @@ async function checkReq(row, force, admin) {
   const s = String((r.data && r.data.status) || r.request_status || r.transaction_status || '').toLowerCase(), top = String(r.status || '').toLowerCase();
   const pdf = pdfOf(r), d = r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : null;
   const hasData = !!d && Object.keys(d).some(k => !['status', 'transaction_id', 'ticket_id'].includes(k));
+  if (!s && (r.unknown || ['02', '03', '04', '07', '09'].includes(String(r.response_code)) || /rate limit|unavailable|switched off|api.?key|unauthori|insufficient/i.test(String(r.message || ''))))
+    return { status: 'pending', msg: 'The provider could not be reached just now. Your request is safe. Check again in a few minutes.' }; // the CHECK failed, not the order: never refund on this
   if (/fail|reject|declin|suspend|block|invalid|cancel/.test(s || top)) {
     const why = whyFailed(r, 'The provider could not process this request. Please check the details you submitted.');
     await tx(async X => { if ((await X.run("UPDATE reqs SET status='failed',result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ why }), row.id)).changes) { await refund(row.uid, row.price, X); await log(row.uid, row.label, row.price, 'refunded', X); } });
@@ -804,7 +836,12 @@ app.post('/api/paystack/webhook', wrap(async (req, res) => {
 /* ---------- admin ---------- */
 const adm = [auth, adminOnly];
 /* ---------- guide: the admin chapters are sent only to the admin (the customer chapters are a normal public file) ---------- */
-const GUIDE_ADMIN = require('./guide-admin.js');
+const GUIDE_ADMIN = require('./guide-admin.js'), GUIDE_ROLES = require('./guide-roles.js');
+/* each role gets only its own chapters; the admin gets all of them */
+app.post('/api/guide/mine', auth, (req, res) => {
+  const mine = req.user.admin ? ['agent', 'staff'] : req.user.staff ? ['staff'] : req.user.agent ? ['agent'] : [];
+  res.json({ ok: true, parts: Object.fromEntries(mine.map(k => [k, GUIDE_ROLES.parts[k]])), qa: mine.flatMap(k => GUIDE_ROLES.qa[k]) });
+});
 app.post('/api/guide/admin', adm, (req, res) => res.json({ ok: true, part: GUIDE_ADMIN }));
 
 const aid = async () => ((await q('SELECT id FROM users WHERE lower(email)=?', ADMIN)) || {}).id || 0;
@@ -852,9 +889,10 @@ require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet,
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit });
 MAN = require('./manual.js')({ app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT: () => WT, normPhone, STATES, secret: () => SECRET, express }); // NIN modification, attestation, DOB, IPE clearance, self-service and delinked modification: see manual.js
 BOOK = require('./booking.js')({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp: async () => (await getSet('whatsapp')) || E.WHATSAPP || '', express }); // NIN enrolment booking: visit our office or home service via WhatsApp: see booking.js
-require('./bulk-run.js')({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit }); // upload an Excel / CSV file to run many NIN, BVN, IPE, validation or personalisation requests at once: see bulk-run.js
+require('./customer-view.js')({ app, adm, wrap, limit, q, all, audit }); // admin: one customer's full details
+require('./bulk-run.js')({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit, q, all, run, lockKey }); // upload an Excel / CSV file to run many NIN, BVN, IPE, validation or personalisation requests at once: see bulk-run.js
 FUN = require('./funnel.js')({ app, auth, adm, wrap, limit, q, all, run, audit }); // sign-up to funding report and last-page tracking: see funnel.js // stuck orders, sales report, audit log and CSV export: see ops.js
-require('./exports.js')({ app, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU: () => VTU, getMAN: () => MAN, getFUN: () => FUN, E, N0 }); // downloadable price list (Word / PDF / Excel) and customer activity report: see exports.js
+require('./exports.js')({ app, auth, getSet, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU: () => VTU, getMAN: () => MAN, getFUN: () => FUN, E, N0 }); // downloadable price list (Word / PDF / Excel) and customer activity report: see exports.js
 
 /* ---------- bank transfer funding: customer sends money to your account, uploads the receipt, you approve ---------- */
 const tView = (t, banks) => ({ ref: t.ref, amount: t.amt, status: t.status, reason: t.reason || '', proofName: t.proof_name || '', at: t.at, upd: t.upd, credited: t.credited, banks });
@@ -1155,6 +1193,7 @@ async function jobs() {
     if (Date.now() - listAt > 24 * 36e5 && Date.now() >= providerBusyUntil) await refreshList().catch(() => {});
     if (VTU.ready()) await VTU.ensurePlans().catch(() => {});
     await run("DELETE FROM results WHERE at < now() - interval '30 day'");
+    await run("DELETE FROM settings WHERE k LIKE 'bulk:%' AND (v::jsonb->>'at')::bigint < ?", Date.now() - 2 * 864e5); // bulk upload retry records
     if (FUN) await FUN.cleanup().catch(() => {});
     if (MAN) await MAN.cleanup().catch(() => {});
     if (BOOK) { await BOOK.cleanup().catch(() => {}); out.reminders = (await BOOK.remind().catch(e => { console.error('booking reminders', e.message); return { sent: 0 }; })).sent; }

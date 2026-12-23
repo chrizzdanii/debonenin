@@ -60,13 +60,19 @@ test('bulk upload: template, check of every row, charges only good rows, report 
   const csv = 'NIN,Error type\n12345678901,SIM Validation\n12345678901,SIM Validation\n123,SIM Validation\n10234567890,No Record Found\n23456789012,Nonsense\n,\n';
   const up = f => ({ service: 'validation', name: 'a.csv', dataUrl: 'data:text/csv;base64,' + Buffer.from(f).toString('base64') });
   const p = await call('ann', 'bulk/preview', up(csv)); assert.equal(p.ok, true, JSON.stringify(p));
-  assert.deepEqual(p.counts, { ok: 2, bad: 2, dup: 1 }); assert.equal(p.items.length, 2); assert.equal(p.total, p.price * 2);
+  assert.deepEqual(p.counts, { sent: 0, ok: 2, bad: 2, dup: 1 }); assert.equal(p.items.length, 2); assert.equal(p.total, p.price * 2);
   assert.match(p.rows.find(r => r.status === 'dup').why, /Repeated/); assert.equal(await bal('ann@test.com'), 50000, 'checking a file never charges');
   assert.equal((await call('ann', 'bulk/preview', up(''))).ok, false); assert.equal((await call('ann', 'bulk/preview', { service: 'validation', dataUrl: 'x' })).ok, false);
   const big = 'NIN,Error type\n' + Array.from({ length: 101 }, (_, i) => String(10000000000 + i) + ',SIM Validation').join('\n'); assert.match((await call('ann', 'bulk/preview', up(big))).msg, /more than 100/);
-  const start = await bal('ann@test.com'), run = await call('ann', 'bulk/run', { service: 'validation', items: p.items }); assert.equal(run.ok, true, JSON.stringify(run));
+  const start = await bal('ann@test.com'), run = await call('ann', 'bulk/run', { service: 'validation', batch: p.batch, price: p.price, items: p.items }); assert.equal(run.ok, true, JSON.stringify(run));
   assert.equal(run.done.length + run.left.length, 2); const ok = run.done.filter(d => d.ok).length;
   assert.equal(await bal('ann@test.com'), start - ok * p.price, 'money is taken only for rows that went through; the rest are refunded');
+  const after = await bal('ann@test.com'), again = await call('ann', 'bulk/run', { service: 'validation', batch: p.batch, price: p.price, items: p.items });
+  assert.equal(again.done.length, run.done.length, 'a repeated request returns the same answers'); assert.equal(await bal('ann@test.com'), after, 'a retry after a dropped connection never charges twice');
+  const re = await call('ann', 'bulk/preview', up(csv)); assert.equal(re.counts.sent, ok, 'the same file again skips rows already sent');
+  const cheap = await call('ann', 'bulk/run', { service: 'validation', batch: 'a'.repeat(24), price: p.price - 1, items: p.items }); assert.equal(cheap.stop, 'price'); assert.equal(await bal('ann@test.com'), after, 'never charges more than the price shown');
+  const dob = await call('ann', 'bulk/preview', { service: 'nin_demo', dataUrl: 'data:text/csv;base64,' + Buffer.from('First name,Last name,Date of birth,Gender\nAda,Obi,33014,MALE\nAde,Ola,1/5/1990,MALE\nBad,Date,31/02/1990,MALE\n').toString('base64') });
+  assert.deepEqual(dob.items.map(i => i.f.dob), ['21-05-1990', '01-05-1990'], 'Excel date numbers and slashes are understood'); assert.equal(dob.counts.bad, 1);
   assert.equal((await call('ann', 'bulk/run', { service: 'bvn_retrieval', items: [{ n: 2, f: {} }] })).ok, false);
 });
 

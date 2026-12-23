@@ -157,3 +157,9 @@ Run `supabase/12-manual-jobs.sql` once. Customers request NIN modification, atte
 - **Automatic checking of requests**: pending requests are re-checked about every 30 minutes (`REQ_AUTO_MINUTES`, 5 to 720) by `/api/cron/jobs` and also whenever someone opens My Requests or the admin requests list, so it works even if your cron only runs once a day. For a steady 30-minute rhythm add a free cron-job.org job calling `/api/cron/jobs` every 30 minutes with `Authorization: Bearer CRON_SECRET`.
 - **Admin downloads** (`exports.js`, `docs.js`): Set Prices has the price list for agents or customers as Word, PDF or Excel; Sign-up Funnel has the customer activity report (last page, funding, spending, stage and suggested follow-up) as Excel or CSV. Files are made on request and never stored.
 - **Voice assistant**: when several services match, it reads their names aloud, listens again and opens the one the customer names (or "first", "second", "last").
+
+## Bulk upload safety, role guides, customer details
+- Every bulk row is recorded for 2 days, so a retry after a dropped connection never charges twice; the same person sent again within 24 hours is skipped unless the box is ticked. No new SQL is needed.
+- If the provider does not answer (timeout or broken reply), IPE / validation / personalisation / BVN retrieval money is **held**: see Admin -> Agency Requests (Refund or Mark delivered). Instant slips and look-ups are refunded and written to the Audit Log so you can check your provider dashboard.
+- Guides: customers use `public/guide-content.js`; agent and staff chapters are in `guide-roles.js` (server only). Each user has **My Price List** (PDF / Word / Excel) with only their own prices.
+- Admin -> Users -> name or **View details** shows one customer's profile, money and orders. Each viewing is written to the Audit Log.

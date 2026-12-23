@@ -3,7 +3,8 @@ const test = require('node:test'), assert = require('node:assert/strict'), vm = 
 const root = path.join(__dirname, '..'), ctx = vm.createContext({});
 for (const f of ['public/guide-content.js', 'public/guide-qa.js', 'public/chat-engine.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx);
 const adm = require('../guide-admin.js'), P = vm.runInContext('GUIDE_PARTS', ctx), QA = vm.runInContext('GUIDE_QA', ctx), E = vm.runInContext('DVChat', ctx);
-const pub = [P.start, P.why, P.customer, P.agent];
+const roles = require('../guide-roles.js'); QA.push(...roles.qa.agent);
+const pub = [P.start, P.why, P.customer, roles.parts.agent];
 const idxPub = E.build(pub, QA, []), idxAdm = E.build([...pub, { ...adm, admin: true }], QA, adm.qa);
 const sections = [...pub.flatMap(p => p.sections), ...adm.sections];
 
@@ -45,7 +46,7 @@ const GOLD = [ // [question, chapter it must come from]
   ['what receipt can i upload', 'c-fund-bank'], ['how long does bank transfer take', 'c-fund-bank'],
   ['is this site safe', 'w-better'], ['is it legit or scam', 'w-better'], ['keep my account safe', 'c-safety'],
   ['not enough balance', 'c-faq'], ['this request is already being processed', 'c-faq'],
-  ['why two prices', 's-words'], ['what is the difference between agent and customer', 'a-what'],
+  ['why two prices', 's-words'], ['what is the difference between agent and customer', 'a-apply'],
   ['transactions history', 'c-history'], ['what does charged then refunded mean', 'c-history'],
   ['do i need to be verified to use services', 's-welcome'], ['what is hot on the dashboard', 'c-dashboard'],
   /* admin */
