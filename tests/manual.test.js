@@ -120,10 +120,26 @@ test('BVN modification: off until priced, needs the enrolment tick, and a wrong 
   const body = { variant: 'bvn_name_agency', f, pin: '1234', pass: 'secret123' };
   assert.equal((await call('ann', 'manual/submit', { ...body, opId: op() })).ok, false);
   const before = await bal('ann@test.com');
-  const r = await call('ann', 'manual/submit', { ...body, enrolOk: true, opId: op() }); assert.equal(r.ok, true, r.msg);
+  const r = await call('ann', 'manual/submit', { ...body, enrolOk: true, fee: 2000, opId: op() }); assert.equal(r.ok, true, r.msg);
   assert.equal(await bal('ann@test.com'), before - 6000);
   const [job] = await db.q('SELECT id FROM manual_jobs WHERE ref=?', r.ref);
   assert.equal((await call('admin', 'admin/manual/update', { id: job.id, action: 'wrongtype' })).ok, true);
   assert.equal(await bal('ann@test.com'), before - 2000);
   assert.equal((await call('admin', 'admin/manual/update', { id: job.id, action: 'wrongtype' })).ok, false);
+});
+
+test('the admin sets the wrong-enrolment fee, and each job keeps the fee its customer agreed to', async () => {
+  const p = await get('admin', 'admin/manual/prices'); const rows = Object.fromEntries(p.rows.map(r => [r.key, { a: r.a, p: r.p, s: r.s, on: r.on }]));
+  const save = wrongFee => call('admin', 'admin/manual/prices', { rows, on: true, wrongFee });
+  assert.equal((await save(-1)).ok, false); assert.equal((await save(500)).ok, true);
+  assert.equal((await get('ann', 'manual/catalog')).wrongFee, 500);
+  const f = { bvn: '22298765432', nin: NIN, old_first: 'Ada', old_last: 'Obi', new_first: 'Ada', new_last: 'Udo' };
+  const body = { variant: 'bvn_name_agency', f, pin: '1234', pass: 'secret123', enrolOk: true };
+  assert.equal((await call('ann', 'manual/submit', { ...body, fee: 2000, opId: op() })).ok, false);
+  const before = await bal('ann@test.com');
+  const r = await call('ann', 'manual/submit', { ...body, fee: 500, opId: op() }); assert.equal(r.ok, true, r.msg);
+  await save(3000);
+  const [job] = await db.q('SELECT id FROM manual_jobs WHERE ref=?', r.ref);
+  assert.equal((await call('admin', 'admin/manual/update', { id: job.id, action: 'wrongtype' })).ok, true);
+  assert.equal(await bal('ann@test.com'), before - 500);
 });

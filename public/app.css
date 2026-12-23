@@ -545,6 +545,7 @@ img,video,canvas{max-width:100%;height:auto}
 .plist:empty{display:none}
 .prow_{display:grid;grid-template-columns:26px 2fr 1.3fr 1.3fr 44px;gap:8px;align-items:center}
 .prow_ input{min-width:0;width:100%}
+.prow_>.fill{grid-column:2/5;justify-self:start;white-space:nowrap}.prow_>.sq{grid-column:5;grid-row:1}
 .pnames summary{cursor:pointer;font-weight:700;color:var(--y)}.pnames ol{margin:6px 0 0;padding-left:20px}
-@media (max-width:640px){.prow_{grid-template-columns:26px 1fr 44px;border:1px solid var(--line);border-radius:12px;padding:8px}.prow_>.ig{grid-column:2}.prow_>b{grid-row:1}.prow_>.sq{grid-column:3;grid-row:1}.formdl .btn{width:100%;justify-content:center}}
+@media (max-width:640px){.prow_{grid-template-columns:26px 1fr 44px;border:1px solid var(--line);border-radius:12px;padding:8px}.prow_>.ig{grid-column:2}.prow_>b{grid-row:1}.prow_>.sq{grid-column:3;grid-row:1}.prow_>.fill{grid-column:2;justify-self:stretch;justify-content:center}.formdl .btn{width:100%;justify-content:center}}
 #main input[type=file]{max-width:100%;width:100%;min-width:0;box-sizing:border-box}

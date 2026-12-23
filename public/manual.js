@@ -104,7 +104,7 @@ window.MAN = (() => {
       h('div', { class: 'fgrid' }, h('div', { class: 'fcell' }, h('label', { class: 'flab' }, r.pin ? 'Transaction PIN' : 'Account password', h('i', {}, ' *')), h('div', { class: 'ig' }, pin), r.pin ? null : h('small', { class: 'mut', style: 'display:block;margin-top:6px' }, 'Tip: set a 4-digit transaction PIN under Send Money to confirm faster.')), code ? h('div', { class: 'fcell' }, h('label', { class: 'flab' }, 'Authenticator code', h('i', {}, ' *')), h('div', { class: 'ig' }, code)) : null),
       h('div', { class: 'mfee' }, h('div', {}, h('small', {}, ME.admin || ME.staff ? 'Staff price' : ME.agent ? 'Agent price' : 'You pay'), h('b', {}, N(v.price))), h('span', {}, 'Charged from your wallet. Refunded if it fails.')),
       isBvn && v.key.startsWith('bvn_name') ? h('p', { class: 'mban' }, 'Your new BVN details must match your NIN exactly (spelling and order), or the change may be rejected.') : null,
-      isBvn ? h('label', { class: 'mban', style: 'display:flex;gap:10px;cursor:pointer' }, agree, h('span', {}, 'I am the BVN owner or have their permission. The enrolment type I chose is correct. If it is wrong, my request will fail and ₦2,000 will be deducted from my refund.')) : null, msg, go));
+      isBvn ? h('label', { class: 'mban', style: 'display:flex;gap:10px;cursor:pointer' }, agree, h('span', {}, 'I am the BVN owner or have their permission. The enrolment type I chose is correct. If it is wrong, my request will fail and ' + N(r.wrongFee) + ' will be deducted from my refund.')) : null, msg, go));
     put(host, cards);
     go.onclick = async () => {
       msg.className = 'msg'; msg.textContent = '';
@@ -118,7 +118,7 @@ window.MAN = (() => {
       if (!pin.value) { msg.textContent = r.pin ? 'Enter your 4-digit transaction PIN.' : 'Enter your account password.'; pin.focus(); return; }
       if (!isBvn && !(CAT && CAT.accepted)) { const ok = await consent(r.consent); if (!ok) return; /* Not agreed: consent() already took them back to the dashboard */ }
       go.disabled = true; go.lastChild.textContent = 'Submitting…';
-      const body = { variant: v.key, f, enrolOk: isBvn && agree.checked, opId: opId.v, ...(r.pin ? { pin: pin.value } : { pass: pin.value }), ...(code ? { code: code.value } : {}) };
+      const body = { variant: v.key, f, enrolOk: isBvn && agree.checked, fee: r.wrongFee, opId: opId.v, ...(r.pin ? { pin: pin.value } : { pass: pin.value }), ...(code ? { code: code.value } : {}) };
       try { if (file) body.file = await fileData(file); } catch { go.disabled = false; go.lastChild.textContent = 'Submit request'; msg.textContent = 'Could not read that file. Choose it again.'; return; }
       const x = await api('manual/submit', body);
       go.disabled = false; go.lastChild.textContent = 'Submit request';
@@ -186,6 +186,7 @@ window.MAN = (() => {
     const r = await api('manual/mine');
     if (!r.ok) return c.append(emptyBox('clock', 'Being set up', r.msg || 'Please try again later.'));
     if (!r.rows.length) return c.append(emptyBox('file', 'No requests yet', 'Your NIN modification, attestation and other requests will appear here with their progress.'));
+    const fee = num(r.wrongFee, 160);
     const t = h('table', { class: 'tbl' }, h('tr', {}, ['Service', 'Reference', 'Amount', 'Status', 'Date'].map(x => h('th', {}, x))));
     r.rows.forEach(x => { const tr = h('tr', { class: 'rowlink', tabindex: '0', title: 'Tap to see the details' }, h('td', {}, x.label), h('td', {}, h('code', { class: 'mono' }, x.ref)), h('td', { style: 'font-weight:700' }, N(x.price)), h('td', {}, badge(x.status)), h('td', { class: 'mut' }, fmt(x.at)));
       const show = () => { const pp = popup(x.label, h('div', {}, h('div', { style: 'margin-bottom:12px' }, badge(x.status)), h('p', { style: 'margin:0 0 12px;line-height:1.55' }, EXPLAIN[x.status] || ''), x.note ? h('p', { style: 'margin:0 0 12px;line-height:1.55;white-space:pre-line' }, h('b', {}, x.status === 'failed' ? 'Reason: ' : 'Note: '), x.note) : null,
@@ -246,10 +247,10 @@ window.MAN = (() => {
       t.append(h('tr', {}, h('td', {}, h('b', {}, x.service), h('div', { class: 'mut', style: 'font-size:12.5px' }, x.label)), h('td', {}, p), h('td', {}, a), h('td', {}, s), h('td', {}, o))); });
     const msg = h('div', { class: 'msg', role: 'alert' }), save = btn('Save prices & settings', '', async () => {
       const rows = {}; for (const k in ctl) rows[k] = { p: +ctl[k].p.value, a: +ctl[k].a.value, s: +ctl[k].s.value || 0, on: ctl[k].o.checked };
-      save.disabled = true; const x = await api('admin/manual/prices', { rows, on: on.checked, eta: eta.value }); save.disabled = false; msg.className = 'msg' + (x.ok ? ' good' : ''); msg.textContent = x.msg || ''; });
+      save.disabled = true; const x = await api('admin/manual/prices', { rows, on: on.checked, eta: eta.value, wrongFee: fee.value }); save.disabled = false; msg.className = 'msg' + (x.ok ? ' good' : ''); msg.textContent = x.msg || ''; });
     put(body, h('div', { class: 'cd pad ov' }, h('p', { class: 'mut', style: 'margin:0 0 12px;font-size:13.5px' }, 'Set what customers, agents and staff pay for each service. Customers pay the customer price, verified agents the agent price, staff the staff price. New requests use these prices at once. Prices already paid never change.'),
       h('label', { class: 'rem', style: 'display:flex;gap:8px;align-items:center;margin-bottom:12px' }, on, h('b', {}, 'These services are open to customers')),
-      h('label', { class: 'flab' }, 'Waiting-time note shown to customers after they submit (optional)'), eta, h('div', { style: 'height:14px' }), t, h('div', { style: 'margin-top:14px' }, msg, save)));
+      h('label', { class: 'flab' }, 'Waiting-time note shown to customers after they submit (optional)'), eta, h('label', { class: 'flab', style: 'display:block;margin-top:12px' }, 'Amount deducted for a wrong BVN enrolment type (₦, 0 = full refund)'), fee, h('div', { style: 'height:14px' }), t, h('div', { style: 'margin-top:14px' }, msg, save)));
     labelTables(body);
   }
 

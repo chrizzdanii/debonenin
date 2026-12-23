@@ -89,7 +89,7 @@ module.exports = function mountManual(ctx) {
   const both2 = extra => [['old_', 'OLD BVN DETAILS', 'current'], ['new_', 'NEW BVN DETAILS', 'new']].flatMap(([p, head, w]) => [{ head }, NAME(p + 'first', 'First name', { ph: 'Enter ' + w + ' first name' }), NAME(p + 'last', 'Last name', { ph: 'Enter ' + w + ' last name' }), NAME(p + 'mid', 'Middle name (optional)', { req: false }), ...(extra ? [extra(p)] : [])]);
   const BVN_FIELDS = { name: both2(), phone: both2(p => PHONE(p + 'phone', 'Phone number')), dob: both2(p => DATE(p + 'dob', 'Date of birth')), address: [{ head: 'ADDRESS DETAILS' }, ...addr()] };
   for (const [t, fl] of Object.entries(BVN_FIELDS)) for (const [e, bank] of ENROL) V['bvn_' + t + '_' + e] = ['bvnmod', t, e, { name: 'Update name', phone: 'Update phone number', dob: 'Update date of birth', address: 'Update address' }[t] + ' (' + bank + ')', 0, [BVN, NIN, ...fl]];
-  const WRONG_FEE = 2000; // kept from the refund when the customer picked the wrong enrolment type (they tick to accept this)
+  const WRONG_FEE = 2000; // starting value only: the admin sets the fee on the prices page
   const SERVICES = {
     bvnmod: { id: 'bvnmod', title: 'BVN modification', sub: 'Update BVN records', icon: 'shield', pick: 'Select modification type', intro: 'Update your Bank Verification Number (BVN) information. Choose one change at a time. The price depends on your enrolment type.' },
     modify: { id: 'modify', title: 'NIN modification', sub: 'Update the details on a NIN', icon: 'badge', pick: 'Select modification type', intro: 'Update your National Identity Number (NIN) information. Select the type of modification you need and provide the required details.', tab: 'NIN Agency' },
@@ -138,7 +138,8 @@ module.exports = function mountManual(ctx) {
     const on = (await getSet('manual_on')) !== '0', eta = String((await getSet('manual_eta')) || '').slice(0, 200);
     const rows = {};
     for (const k of KEYS) { const d = V[k][4], x = p[k] || {}; const a = int(x.a, d) || d, c = Math.max(int(x.p, a) || a, 0); rows[k] = { p: c, a, s: int(x.s, 0), on: x.on !== 0 && a > 0 } /* BVN stays off until the admin sets a price */; }
-    return { on, eta, rows };
+    const fee = String((await getSet('manual_wrongfee')) ?? ''), wrongFee = fee === '' ? WRONG_FEE : int(fee, WRONG_FEE);
+    return { on, eta, rows, wrongFee };
   }
   const priceOf = (row, u) => u.admin || u.staff ? (row.s > 0 ? row.s : row.a) : u.agent ? row.a : row.p;
 
@@ -202,7 +203,7 @@ module.exports = function mountManual(ctx) {
       return { key: k, service, type, npc, label, price: priceOf(c.rows[k], u), login: !!flags && !!flags.login, file: fields.some(f => f.type === 'file'),
         fields: fields.map(f => f.head ? { head: f.head } : publicField(f)) };
     });
-    res.json({ ok: true, on: c.on, eta: c.eta, bal: u.bal, pin: WT && WT.hasPin ? await WT.hasPin(u.id) : false, twofa: !!u.totp_on, accepted: !!cons && cons.ver === VER,
+    res.json({ ok: true, wrongFee: c.wrongFee, on: c.on, eta: c.eta, bal: u.bal, pin: WT && WT.hasPin ? await WT.hasPin(u.id) : false, twofa: !!u.totp_on, accepted: !!cons && cons.ver === VER,
       consent: { ver: VER, title: CONSENT.title, intro: CONSENT.intro, items: CONSENT.items }, services: Object.values(SERVICES), types: TYPE_LABEL, states: STATES, variants });
   }));
   app.post('/api/manual/consent', auth, proGate, limit('mconsent', 20, 10 * 60e3), need, wrap(async (req, res) => {
@@ -221,6 +222,7 @@ module.exports = function mountManual(ctx) {
     if ((!cons || cons.ver !== VER) && !String(vk).startsWith('bvn_')) return res.json({ ok: false, needConsent: true, msg: 'Please read and agree to the consent agreement first.' });
     const v = validate(vk, b.f); if (v.err) return res.json({ ok: false, msg: v.err });
     const isBvn = V[vk][0] === 'bvnmod'; if (isBvn && b.enrolOk !== true) return res.json({ ok: false, msg: 'Please tick the box to confirm your enrolment type.' });
+    if (isBvn) { if (Number(b.fee) !== c.wrongFee) return res.json({ ok: false, msg: 'The wrong-enrolment fee has changed. Please reload the page and read it again.' }); v.out.agreed_fee = c.wrongFee; } // keep the fee this customer agreed to
     let file = null; if (fieldsOf(vk).some(f => f.type === 'file')) { file = fileOf(b.file); if (file.err) return res.json({ ok: false, msg: file.err }); }
     const op = String(b.opId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40); if (op.length < 8) return res.json({ ok: false, msg: 'Please refresh the page and try again.' });
     const dupOp = await q('SELECT ref FROM manual_jobs WHERE op=? AND uid=?', op, u.id); if (dupOp) return res.json({ ok: true, ref: dupOp.ref, repeat: true, msg: WORDS, bal: (await q('SELECT bal FROM users WHERE id=?', u.id)).bal });
@@ -290,7 +292,7 @@ module.exports = function mountManual(ctx) {
   }));
   app.post('/api/admin/manual/update', adm, limit('mupdate', 120, 10 * 60e3), need, wrap(async (req, res) => {
     const id = Number(req.body.id) || 0, action = String(req.body.action || ''), note = clean(req.body.note).slice(0, 400);
-    const j = await q('SELECT id,ref,uid,svc,label,price,status FROM manual_jobs WHERE id=?', id); if (!j) return res.json({ ok: false, msg: 'Job not found.' });
+    const j = await q('SELECT id,ref,uid,svc,label,price,status,fields FROM manual_jobs WHERE id=?', id); if (!j) return res.json({ ok: false, msg: 'Job not found.' });
     const full = j.svc + ' - ' + j.label;
     if (action === 'start') {
       const r = await run("UPDATE manual_jobs SET status='working', started_at=COALESCE(started_at,now()), done_by=? WHERE id=? AND status='new'", req.user.email, id);
@@ -306,7 +308,7 @@ module.exports = function mountManual(ctx) {
     }
     if (action === 'wrongtype') {
       if (j.svc !== SERVICES.bvnmod.title) return res.json({ ok: false, msg: 'Only BVN jobs have an enrolment type.' });
-      const back = Math.max(j.price - WRONG_FEE, 0), why = 'Wrong enrolment type was selected, so ' + N(j.price - back) + ' was deducted.';
+      const fl = typeof j.fields === 'string' ? JSON.parse(j.fields) : j.fields || {}, fee = int(fl.agreed_fee, WRONG_FEE), back = Math.max(j.price - fee, 0), why = 'Wrong enrolment type was selected, so ' + N(j.price - back) + ' was deducted.';
       const out = await tx(async X => {
         const r = await X.run("UPDATE manual_jobs SET status='failed', done_at=now(), note=?, done_by=?, secret=NULL, file_data=NULL WHERE id=? AND status IN ('new','working')", why, req.user.email, id);
         if (!r.changes) return false;
@@ -334,13 +336,15 @@ module.exports = function mountManual(ctx) {
   }));
   const pricesView = wrap(async (req, res) => {
     const c = await conf(), ok = await ready();
-    res.json({ ok: true, ready: ok, on: c.on, eta: c.eta, rows: KEYS.map(k => ({ key: k, service: SERVICES[V[k][0]].title, label: V[k][3] + (V[k][2] === 'yes' ? ' (has NPC certificate)' : V[k][2] === 'no' ? ' (no NPC certificate)' : ''), def: V[k][4], p: c.rows[k].p, a: c.rows[k].a, s: c.rows[k].s, on: c.rows[k].on })) });
+    res.json({ ok: true, wrongFee: c.wrongFee, ready: ok, on: c.on, eta: c.eta, rows: KEYS.map(k => ({ key: k, service: SERVICES[V[k][0]].title, label: V[k][3] + (V[k][2] === 'yes' ? ' (has NPC certificate)' : V[k][2] === 'no' ? ' (no NPC certificate)' : ''), def: V[k][4], p: c.rows[k].p, a: c.rows[k].a, s: c.rows[k].s, on: c.rows[k].on })) });
   });
   app.get('/api/admin/manual/prices', adm, pricesView); app.post('/api/admin/manual/prices', adm, (req, res, next) => req.body && req.body.rows ? next() : pricesView(req, res, next));
   app.post('/api/admin/manual/prices', adm, limit('mprices', 60, 10 * 60e3), wrap(async (req, res) => {
     const b = req.body || {}, cur = await conf(), out = {};
     for (const k of KEYS) { const x = (b.rows && b.rows[k]) || {}, o = cur.rows[k], a = int(x.a, o.a), p = int(x.p, o.p); const off = x.on === false || x.on === 0 || (!o.on && a === 0); if (!off && (a <= 0 || p <= 0)) return res.json({ ok: false, msg: 'Every price must be more than zero: ' + V[k][3] + '.' }); out[k] = { a, p, s: int(x.s, 0), on: x.on === false || x.on === 0 ? 0 : 1 }; }
+    if (b.wrongFee != null && !(Number.isInteger(+b.wrongFee) && +b.wrongFee >= 0 && +b.wrongFee <= 1e6 && String(b.wrongFee).trim() !== '')) return res.json({ ok: false, msg: 'The wrong-enrolment fee must be a whole number, 0 or more.' });
     await setSet('manual_prices', JSON.stringify(out));
+    if (b.wrongFee != null) await setSet('manual_wrongfee', String(+b.wrongFee));
     if (b.on != null) await setSet('manual_on', b.on ? '1' : '0');
     if (b.eta != null) await setSet('manual_eta', clean(b.eta).slice(0, 200));
     await audit(req.user.email, 'manual_prices', 'prices updated' + (b.on === false || b.on === 0 ? ', switched off' : ''));
