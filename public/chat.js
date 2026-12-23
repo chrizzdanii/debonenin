@@ -8,10 +8,14 @@ const cMe = () => (typeof ME !== 'undefined' && ME) ? ME : null;
 
 /* ---------- the knowledge the assistant reads ---------- */
 function chatIndex() {
-  const me = cMe(), adm = !!(me && me.admin && typeof GADMIN !== 'undefined' && GADMIN), key = adm ? 'a' : 'p';
+  const me = cMe(), adm = !!(me && me.admin && typeof GADMIN !== 'undefined' && GADMIN), role = typeof myRole === 'function' && me ? myRole() : 'customer';
+  const got = typeof GROLE !== 'undefined' ? GROLE.key : '', key = role + ':' + adm + ':' + got;
   if (chatIndex.k === key && chatIndex.v) return chatIndex.v;
-  const P = GUIDE_PARTS, parts = [P.start, P.why, P.customer, P.agent].concat(adm ? [{ ...GADMIN, admin: true }] : []);
-  chatIndex.v = DVChat.build(parts, GUIDE_QA, adm ? GADMIN.qa : []); chatIndex.k = key; return chatIndex.v;
+  const P = GUIDE_PARTS, worker = role === 'agent' || role === 'staff';
+  const parts = adm ? [P.start, P.why, P.customer, GROLE.parts.agent, GROLE.parts.staff, { ...GADMIN, admin: true }].filter(Boolean) : worker && GROLE.parts[role] ? roleParts(role) : [P.start, P.why, P.customer];
+  const ids = new Set(parts.flatMap(p => p.sections.map(s => s.id)));
+  const qa = GUIDE_QA.concat(got ? GROLE.qa : []).filter(e => ids.has(e[2]) && !(worker && /individual/i.test(e[0] + e[1])));
+  chatIndex.v = DVChat.build(parts, qa, adm ? GADMIN.qa : []); chatIndex.k = key; return chatIndex.v;
 }
 
 /* ---------- live answers: prices, balance, status, services ---------- */
@@ -36,7 +40,7 @@ function svcMatch(q) {
 function priceBlocks(list) {
   const me = cMe(), agent = !!(me && me.agent && !me.admin), admin = !!(me && me.admin);
   const rows = list.map(s => ({ label: s.label, mine: s.price, agent: s.agentPrice, ind: s.indPrice, off: !s.active, locked: !!s.locked }));
-  const b = [{ t: 'prices', rows, mode: admin ? 'admin' : agent ? 'agent' : 'ind' }];
+  const b = [{ t: 'prices', rows, mode: admin ? 'admin' : 'ind' }];
   if (admin) b.unshift({ t: 'p', text: 'You are the admin, so you pay the provider price. Agents and individuals pay the prices on the right.' });
   else if (agent) b.unshift({ t: 'p', text: 'You are a **verified agent**, so you pay the agent price.' });
   else b.unshift({ t: 'p', text: 'This is what you pay now, as an individual. **Verified agents pay less.** The price is always shown on the service page before you press the button.' });
@@ -139,6 +143,7 @@ function chatToggle(on) {
   if (CHAT.open) { chatLoad(); chatPaint(true); setTimeout(() => { try { CHAT.input.focus({ preventScroll: true }) } catch {} }, 60) } else chatStopSpeech();
 }
 function chatOpen(q) { chatToggle(true); if (q) chatAsk(q) }
+
 function chatStopSpeech() { try { speechSynthesis.cancel() } catch {} }
 let CHATMIC = null;
 function chatSay(blocks) {

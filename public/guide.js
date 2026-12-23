@@ -17,26 +17,42 @@ const lsGet = k => { try { return localStorage.getItem(k) } catch { return null 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch {} };
 
 /* ---------- the guide model ---------- */
-const GUIDE_TABS = () => [
-  ['full', 'Full guide', 'Everything in one place'],
-  ['customer', 'For customers', 'Start here, why DEBONE, using the site'],
-  ['agent', 'For agents', 'Becoming and being a verified agent'],
-  ...(ME && ME.admin ? [['admin', 'For admin', 'Running the whole site']] : [])];
+/* every role has its own guide. Only the admin can look at all of them. */
+const myRole = () => !ME ? 'customer' : ME.admin ? 'admin' : ME.staff ? 'staff' : ME.agent ? 'agent' : 'customer';
+const GUIDE_TABS = () => ME && ME.admin ? [
+  ['full', 'Full guide', 'Everything in one place'], ['customer', 'For customers', 'What customers see'], ['agent', 'For agents', 'What agents see'],
+  ['staff', 'For staff', 'What staff see'], ['admin', 'For admin', 'Running the whole site']]
+  : [[myRole(), 'My guide', 'Everything for your account']];
+let GROLE = { key: '', parts: {}, qa: [] };
+async function loadRoleGuide() {
+  if (!ME || myRole() === 'customer') return;
+  const key = ME.id + ':' + myRole(); if (GROLE.key === key) return;
+  const r = await api('guide/mine'); if (r.ok) GROLE = { key, parts: r.parts, qa: r.qa };
+}
+/* agents and staff use the same pages as everyone, so they get the how-to chapters, without lines about other people's prices */
+const OTHERS = /individual|agent banner|verified agent|agent price|restricted to verified/i;
+const forWorker = part => part && { ...part, sections: part.sections.filter(s => !['a-apply', 'a-status'].includes(s.id)).map(s => ({ ...s, blocks: s.blocks.map(b =>
+  b[0] === 'list' || b[0] === 'steps' ? [b[0], b[1].filter(t => !OTHERS.test(t))] : b[0] === 'table' ? (s.id === 's-welcome' ? null : ['table', b[1], b[2].filter(r => !OTHERS.test(r.join(' ')))]) :
+  (b[0] === 'p' || b[0] === 'tip' || b[0] === 'good' || b[0] === 'warn') && OTHERS.test(b[1]) ? null : b).filter(Boolean) })) };
+function roleParts(role) {
+  const P = GUIDE_PARTS; if (role === 'customer') return [P.start, P.why, P.customer];
+  const own = GROLE.parts[role]; if (!own) return [];
+  return [own, forWorker(P.start), forWorker(P.why), forWorker({ ...P.customer, title: 'Using the site' })];
+}
 let GADMIN = null, G = { tab: 'full', q: '', units: [], secs: [] };
 async function loadAdminPart() { if (GADMIN || !(ME && ME.admin)) return GADMIN; const r = await api('guide/admin'); if (r.ok) GADMIN = r.part; return GADMIN; }
 function partsFor(tab) {
   const P = GUIDE_PARTS, a = GADMIN;
-  const list = tab === 'customer' ? [P.start, P.why, P.customer] : tab === 'agent' ? [P.agent] : tab === 'admin' ? [a] : [P.start, P.why, P.customer, P.agent, a];
+  const list = tab === 'admin' ? [a] : tab === 'full' ? [P.start, P.why, P.customer, GROLE.parts.agent, GROLE.parts.staff, a] : roleParts(tab);
   return list.filter(Boolean);
 }
 /* live blocks: prices and the viewer's own status are never typed by hand, so they cannot go out of date */
 function resolveBlock(b) {
   if (b[0] !== 'dyn') return [b];
   const act = Object.values(SV).filter(s => s.active);
-  if (b[1] === 'services') { const seeAg = ME.admin || ME.agent, typ = s => Object.entries(s.fields).map(([k, l]) => l + ((s.optional || []).includes(k) && !/optional/i.test(l) ? ' (optional)' : '')).join(', ');
-    return seeAg ? [['table', ['Service', 'Group', 'What you type', 'Agent price', 'Individual price'], act.map(s => [s.label, s.group, typ(s), N(s.agentPrice), N(s.indPrice)])]] : [['table', ['Service', 'Group', 'What you type', 'Price'], act.map(s => [s.label, s.group, typ(s), N(s.price)])]]; }
-  if (b[1] === 'savings') return !(ME.admin || ME.agent) ? [['tip', 'Verified agents pay lower prices on every service. Apply under Agent Verification and the owner will confirm your agent price once you are approved.']] : [['table', ['Service', 'Individual price', 'Agent price', 'You save per check'], act.filter(s => s.indPrice > s.agentPrice).map(s => [s.label, N(s.indPrice), N(s.agentPrice), N(s.indPrice - s.agentPrice)])]];
-  if (b[1] === 'myprice') return [ME.staff ? ['tip', 'You are signed in as a staff account, so you pay the exact provider price with no markup.'] : ME.admin ? ['tip', 'You are signed in as the admin, so you pay the provider price with no markup.'] : ME.agent ? ['good', 'You are a verified agent. You already pay the lower agent price on every service.'] : ['tip', 'You are not a verified agent yet, so you pay the individual price. Apply under Agent Verification to pay the lower agent price.']];
+  if (b[1] === 'services') { const typ = s => Object.entries(s.fields).map(([k, l]) => l + ((s.optional || []).includes(k) && !/optional/i.test(l) ? ' (optional)' : '')).join(', ');
+    return ME.admin ? [['table', ['Service', 'Group', 'What you type', 'Agent price', 'Individual price'], act.map(s => [s.label, s.group, typ(s), N(s.agentPrice), N(s.indPrice)])]] : [['table', ['Service', 'Group', 'What you type', 'Your price'], act.map(s => [s.label, s.group, typ(s), N(s.price)])]]; }
+  if (b[1] === 'myprice') return [ME.staff ? ['tip', 'You are signed in as a staff account, so you pay the exact provider price with no markup.'] : ME.admin ? ['tip', 'You are signed in as the admin, so you pay the provider price with no markup.'] : ME.agent ? ['good', 'You are a verified agent. Your agent price applies on every service.'] : ['tip', 'Your price is shown on each service page before you press the button.']];
   return [];
 }
 const secBlocks = s => s.blocks.flatMap(resolveBlock);
@@ -186,7 +202,7 @@ function buildPdf(title, parts) {
   text(M, PH - 120, [{ t: 'DEBONE', b: true }], 15, [.85, .8, 1], true); text(M, PH - 168, [{ t: 'Digital Hub', b: true }], 38, C.wh, true);
   text(M, PH - 215, [{ t: 'User Guide', b: true }], 24, C.wh, true); text(M, PH - 250, pdfRuns(title), 13, [.9, .86, 1]);
   const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  y = PH - 400; para(pdfRuns('How to use every part of the website, in plain words. Check, fund, download and get help. Customers, agents and the admin.'), 12, 18, M, CW - 60, C.txt);
+  y = PH - 400; para(pdfRuns('How to use every part of the website, in plain words. Check, fund, download and get help.'), 12, 18, M, CW - 60, C.txt);
   y -= 20; para(pdfRuns('**Prices in this guide are the prices on the site on ' + when + '.** They can change. The site always shows the true price before you press a button.'), 10, 15, M, CW - 60, C.mut);
   y -= 10; para(pdfRuns('Pay once per check. Download your slip as many times as you like. Find your result again for 30 days.'), 10, 15, M, CW - 60, C.ok, true);
   /* contents pages */
@@ -256,7 +272,8 @@ function hilite(root, words) {
 }
 async function guidePage(m) {
   if (ME.admin) await loadAdminPart();
-  const tabs = GUIDE_TABS(); if (!tabs.some(t => t[0] === G.tab)) G.tab = 'full';
+  await loadRoleGuide(); await refreshPrices();
+  const tabs = GUIDE_TABS(); if (!tabs.some(t => t[0] === G.tab)) G.tab = tabs[0][0];
   m.append(crumb(['Dashboard'], ['Guide & Tour']), titleRow('book', 'Guide & Tour', 'Learn the whole site'));
   m.append(h('p', { class: 'mut', style: 'margin:-8px 0 16px;max-width:820px' }, 'Everything about DEBONE Digital Hub in plain words: read it, search it, listen to it, or download it as a PDF. Or press Take a Tour to be shown the real screens one step at a time.'));
   const stat = h('span', { class: 'gstat', 'aria-live': 'polite' });
@@ -317,7 +334,9 @@ function guideCard() {
     h('button', { class: 'btn sm', on: { click: () => startTour(ME.admin ? 'admin' : 'customer') } }, ic('route', 15), 'Take a Tour'), h('a', { class: 'btn out sm', href: '#/guide' }, 'Open Guide'), x);
   return box;
 }
+async function refreshPrices() { const r = await api('me'); if (r.ok) (r.services || []).forEach(x => { SV[x.key] = x; }); }
 function maybeWelcome() {
+  loadRoleGuide();
   if (lsGet('dv_welcome_seen') || !ME) return;
   setTimeout(() => {
     if (document.querySelector('.modal') || document.querySelector('.tour-pop')) return;
@@ -326,4 +345,16 @@ function maybeWelcome() {
       h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center' }, h('button', { class: 'btn', on: { click: () => done('tour') } }, ic('route', 16), 'Take the tour'), h('button', { class: 'btn out', on: { click: () => done('guide') } }, 'Read the guide'), h('button', { class: 'btn out', on: { click: () => done('later') } }, 'Maybe later'))));
     document.body.append(md);
   }, 1200);
+}
+
+/* ---------- My Price List: only your own prices, always made fresh from today's prices ---------- */
+async function pricesPage(m) {
+  m.append(crumb(['Dashboard'], ['My Price List']), titleRow('tag', 'My Price List', 'Your prices today'));
+  const c = h('div', { class: 'cd pad ov' }); m.append(c);
+  await refreshPrices(); const info = await api('prices/info');
+  const link = (fmt, label, main) => h('a', { class: 'btn' + (main ? '' : ' out'), href: '/api/prices/mine?fmt=' + fmt, download: '' }, ic('down', 15), label);
+  const t = h('table', { class: 'tbl' }, h('tr', {}, ['Service', 'Your price'].map(x => h('th', {}, x))));
+  Object.values(SV).filter(s => s.active).forEach(s => t.append(h('tr', {}, h('td', {}, s.label), h('td', { style: 'font-weight:700' }, N(s.price)))));
+  c.append(h('p', { class: 'mut', style: 'margin:0 0 12px' }, (info.updated ? 'Prices last changed: ' + info.updated + '. ' : '') + 'Each download is made new with today’s prices, so download again after a price change.'),
+    h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px' }, link('pdf', 'Download PDF', true), link('docx', 'Word'), link('xlsx', 'Excel')), t);
 }

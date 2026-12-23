@@ -1,4 +1,4 @@
-/* DEBONE Digital Hub: user guide text for everyone (start, why we are better, customers, agents).
+/* DEBONE Digital Hub: user guide text for everyone (start, why we are better, customers). Agent and staff chapters are in guide-roles.js on the server.
    The admin chapters are NOT in this public file: they are sent only to the admin after sign-in (see guide-admin.js).
    Block types: ['p',text] ['h',text] ['steps',[...]] ['list',[...]] ['tip',text] ['warn',text] ['good',text]
                 ['table',head[],rows[][]] ['dyn','services'|'savings'|'myprice'].  **text** makes text bold. */
@@ -393,14 +393,6 @@ customer: { title: 'For customers', sections: [
 { id: 'c-support', title: 'Getting help', blocks: [
   ['steps', ['Tap **Direct WhatsApp** in the menu. It opens a chat with support.', 'Say what you were doing, the service name and the time. Do not send your password.', 'For payments, include your reference (for example DT-1A2B3C4D) or the amount and time.']],
 ]},
-]},
-
-agent: { title: 'For agents', sections: [
-{ id: 'a-what', title: 'What is a verified agent?', blocks: [
-  ['p', 'A verified agent is a business owner, cyber-café, POS operator or digital centre that has applied to the owner of the site and been approved. Verified agents pay the **lower agent price** on every service. Individuals pay the higher individual price.'],
-  ['good', 'Everything in the Customer guide applies to you too: funding, running checks, My Results, My Requests and so on. This chapter covers what is different for agents.'],
-  ['dyn', 'myprice'],
-]},
 { id: 'a-apply', title: 'How to become a verified agent', blocks: [
   ['steps', [
     'Open **Agent Verification** from the menu, or tap the purple agent banner on the Dashboard.',
@@ -415,31 +407,10 @@ agent: { title: 'For agents', sections: [
 ]},
 { id: 'a-status', title: 'After you apply: waiting, approved, rejected', blocks: [
   ['table', ['Status', 'What it means'], [
-    ['Under review (pending)', 'The owner has not decided yet. You can keep using every service at the individual price. You cannot apply twice.'],
-    ['Approved', 'You are a verified agent. Agent prices apply automatically on every service. The banner disappears and your name shows “Verified agent”.'],
+    ['Under review (pending)', 'The owner has not decided yet. You can keep using every service at your current price. You cannot apply twice.'],
+    ['Approved', 'You are a verified agent. Your new prices apply automatically on every service. The banner disappears and your name shows “Verified agent”.'],
     ['Rejected', 'The reason is shown on the Agent Verification page. Fix the problem and apply again.']]],
-  ['p', 'The owner can also remove agent status from an account at any time, for example when the rules are broken. Prices then return to the individual price.'],
-]},
-{ id: 'a-prices', title: 'Your agent price', blocks: [
-  ['p', 'This table compares the two prices for the main services. The difference is your saving on every single check.'],
-  ['dyn', 'savings'],
-  ['tip', 'The service page shows “Agent price” next to the fee when you are verified. Individuals only ever see their own price.'],
-]},
-{ id: 'a-business', title: 'Running your agent business well', blocks: [
-  ['list', [
-    'Keep your wallet funded so you can serve customers quickly. Bank transfer has no fee.',
-    'Always confirm the number with your customer before pressing Verify Now. A wrong number on a business look-up still costs the fee.',
-    'After each job, download the slip and give it to your customer. You can fetch it again later from My Results for 30 days.',
-    'Use Transactions to match each job to your records and to see refunds.',
-    'Use My Requests to follow IPE, validation and personalisation jobs and tell your customers when they are ready.',
-    'Check your wallet balance with the eye icon before a busy day.']],
-]},
-{ id: 'a-rules', title: 'Rules for agents', blocks: [
-  ['list', [
-    'Verify only with the consent of the person whose details you are checking.',
-    'Do not share your login with staff. Each person should have their own account.',
-    'Do not store customers’ slips longer than you need. Delete what you do not need from My Results.',
-    'Misuse can lead to removal of agent status, suspension and a report to the authorities.']],
+  ['p', 'The owner can also remove agent status from an account at any time, for example when the rules are broken. Prices then return to normal.'],
 ]},
 ]}
 
