@@ -152,7 +152,7 @@ async function authView(){
     fgt.classList.toggle('hide',reg);
     const a=root.querySelector('.auth');if(a)a.classList.toggle('reg',reg);
   }
-  const setUrl=()=>{const p=new URLSearchParams(location.search);p.delete('signup');const s=p.toString();try{history.replaceState(null,'',(reg?'/register':'/login')+(s?'?'+s:''))}catch{}document.title=(reg?'Create your free account':'Sign in')+' – DEBONE Digital Hub'};
+  const setUrl=()=>{const p=new URLSearchParams(location.search);p.delete('signup');const s=p.toString();try{history.replaceState(null,'',(reg?'/register':'/login')+(s?'?'+s:'')+location.hash)}catch{}document.title=(reg?'Create your free account':'Sign in')+' – DEBONE Digital Hub'};
   const sw=h('a',{href:'#',style:'color:var(--y);font-weight:700'},'Create one now'),q=h('span',{class:'mut'},"Don't have an account? ");
   if(pub.regMode==='closed'){sw.classList.add('hide');q.textContent='New registrations are closed right now. Please contact support.'}
   sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);acW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';paint();q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent='';setUrl();pwBox.classList.toggle('hide',!reg)};

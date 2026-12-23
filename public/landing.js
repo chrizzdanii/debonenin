@@ -17,3 +17,14 @@ els.forEach(function(e){io.observe(e)});
 var d=document;function mk(){if(d.getElementById('mbar')||/^\/(login|register|app)/.test(location.pathname))return;
 var b=d.createElement('div');b.id='mbar';b.innerHTML='<a class="ml" href="/login">Login</a><a class="mr" href="/register">Register free</a>';d.body.appendChild(b);d.body.classList.add('hasmbar')}
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',mk);else mk()})();
+
+/* On a service page, Login and Register remember that service, so people land on it after signing in instead of the dashboard. */
+(function(){
+var TO={'nin-enrollment-booking':'book','nin-enrollment-office-appointment':'book','nin-enrollment-requirements':'book','home-service-nin-enrollment':'book',
+'nin-verification':'nin','nin-slip':'nin','how-to-verify-nin-with-phone-number':'phone','bvn-verification':'bvn','how-to-check-bvn':'bvn',
+'ipe-clearance':'ipe','what-is-ipe-clearance':'ipe','ipe-modification-clearance':'ipemod','nin-validation':'validation','nin-personalisation':'personalization',
+'nin-modification':'modify','nin-date-of-birth-correction':'modify','how-to-change-details-on-nin':'modify','nin-delinking-and-self-service-modification':'delink','nin-attestation':'attest',
+'cac-tin-verification':'more','vehicle-and-id-verification':'more','data-and-bills':'data','send-money':'send','bulk-nin-validation-excel-upload':'bulk'};
+var to=TO[location.pathname.replace(/^\/|\.html$|\/$/g,'')];if(!to)return;
+function go(){document.querySelectorAll('a[href="/login"],a[href="/register"]').forEach(function(a){a.setAttribute('href',a.getAttribute('href')+'#/'+to)})}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go()})();
