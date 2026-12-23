@@ -4,7 +4,9 @@
 .xm-lights{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;overflow:hidden;border-top:2px solid #1d7a4a;height:14px}
 .xm-lights i{flex:none;width:7px;height:11px;border-radius:50%;background:#ffae00}
 .xm-lights i:nth-child(3n){background:#e3263f}.xm-lights i:nth-child(3n+1){background:#35c27a}
-.xm-float{position:fixed;z-index:60;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:300px;border-radius:14px;overflow:hidden;font-size:14px}
+.xm .auth .l .brand,.xm .sb .brand{flex-direction:column;align-items:flex-start;gap:6px}
+.xm .auth .l .brand::after,.xm .sb .brand::after{content:'🎄 Season’s greetings';font-size:13px;font-weight:700}
+.xm #app.mini .sb .brand::after{display:none}
 .xm-promo{background:#7d0f24;color:#fff;padding:32px 0;text-align:center}
 .xm-promo h2{color:#fff;margin:0 0 8px}.xm-promo p{margin:0 0 16px}
 .xm-promo a{display:inline-block;margin:4px;padding:11px 20px;border-radius:12px;background:#ffae00;color:#1b1530;font-weight:700}

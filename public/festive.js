@@ -6,8 +6,9 @@
   function el(tag, cls, text) { var e = d.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function store(s, k, v) { try { return v ? window[s].setItem(k, v) : window[s].getItem(k); } catch (e) { return null; } }
   var inApp = /^\/(app|login|register|signup)/.test(location.pathname), key = 'xmas-' + (newYear ? 'ny' : 'x') + now.getUTCFullYear();
-  if (!store('localStorage', key)) {
-    var bar = el('aside', 'xm-bar' + (inApp ? ' xm-float' : '')), x = el('button', 'xm-x', '×'), lights = el('div', 'xm-lights');
+  if (inApp) { d.documentElement.classList.add('xm'); }
+  else if (!store('localStorage', key)) {
+    var bar = el('aside', 'xm-bar'), x = el('button', 'xm-x', '×'), lights = el('div', 'xm-lights');
     for (var i = 0; i < 40; i++) lights.appendChild(el('i'));
     lights.setAttribute('aria-hidden', 'true'); x.type = 'button'; x.setAttribute('aria-label', 'Close greeting');
     x.onclick = function () { bar.remove(); store('localStorage', key, '1'); };
