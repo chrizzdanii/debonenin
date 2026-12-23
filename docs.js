@@ -128,6 +128,7 @@ function pdf(blocks, o = {}) {
   for (const b of blocks) {
     if (b.h) { const size = b.big ? 22 : 14; if (y < M + size * 3) newPage(); if (!b.big) y -= 8; for (const l of wrap(b.h, size, CW, true)) { text(l, M, y - size, size, true, '0.07 0.09 0.15'); y -= size * 1.25; } y -= 4; }
     else if (b.p != null) { const size = b.small ? 8.5 : 10.5; for (const l of wrap(b.p, size, CW, b.bold)) { if (y < M + 20) newPage(); text(l, b.center ? M + (CW - tw(l, size, b.bold)) / 2 : M, y - size, size, b.bold, b.small ? '0.42 0.45 0.5' : '0.22 0.25 0.32'); y -= size * 1.45; } y -= 3; }
+    else if (b.page) newPage();
     else if (b.gap) y -= 8;
     else if (b.table) {
       const t = b.table, ws = (t.widths || t.head.map(() => 100 / t.head.length)).map(w => CW * w / 100), size = 9, pad = 5, lead = size * 1.35;

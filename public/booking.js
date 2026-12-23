@@ -4,7 +4,7 @@ window.BOOKING = (() => {
   const put = (el, ...kids) => el.replaceChildren(...kids.flat(9).filter(x => x != null && x !== false));
   const opId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
   const navItems = () => [['book', 'Book NIN Enrolment', 'pin']];
-  const tiles = () => [{ id: 'book', t: 'Book NIN Enrolment', i: 'pin', hot: 1, tab: 'NIN Agency' }, { id: 'book', t: 'Book NIN Enrolment', i: 'pin', hot: 0, tab: 'Identity' }];
+  const tiles = () => [{ id: 'book', t: 'Book NIN Enrolment', i: 'pin', hot: 1, tab: 'NIN Agency' }];
   const badge = (b) => h('span', { class: 'badge ' + (b.status === 'done' || b.status === 'confirmed' ? '' : b.status === 'cancelled' || b.status === 'noshow' ? 'r' : 'y') }, b.statusText);
   const field = (label, el, o = {}) => h('div', { class: 'fcell' + (o.wide ? ' wide' : '') }, h('label', { class: 'lbl' }, label), el);
   const inp = (a) => h('div', { class: 'ig' }, h('input', { autocomplete: 'off', ...a }));
@@ -19,12 +19,7 @@ window.BOOKING = (() => {
     h('iframe', { class: 'vp-map', title: 'Map to our office', loading: 'lazy', src: 'https://www.google.com/maps?q=' + q_ + '&output=embed' })); };
 
   const kb = n => n > 1048575 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  const formPanel = (form, many) => h('div', { class: 'mban formdl' }, ic('file', 18), h('div', {}, h('b', {}, 'Enrolment form'),
-    h('div', {}, !form ? 'The form is not ready to download yet. Please check back before your visit.' : many ? 'Download the form, print one for each person, fill them and bring them when coming.' : 'Download the form, fill it and bring it when coming.'),
-    form ? h('a', { class: 'btn sm', href: '/api/book/form', download: form.name }, ic('file', 15), 'Download enrolment form (' + kb(form.size) + ')') : null));
-  const nameList = persons => persons && persons.length ? h('details', { class: 'pnames' }, h('summary', {}, 'See ' + persons.length + ' names'), h('ol', {}, persons.map(p => h('li', {}, p.name, p.phone || p.note ? h('span', { class: 'mut' }, ' · ' + [p.phone, p.note].filter(Boolean).join(' · ')) : null)))) : null;
-  const readAsDataUrl = f => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(f); });
-
+  const formPanel = () => null; // the form is now filled online, person by person
   async function page(m) {
     const r = await api('book/info'), agent = !!r.isAgent;
     if (curView() !== 'book') return;
@@ -68,8 +63,9 @@ window.BOOKING = (() => {
         go.replaceChildren(ic(kind === 'home' ? 'send' : 'check', 16), listing() && n > 1 ? 'Book ' + Math.min(n, max || n) + ' people' : kind === 'home' ? 'Request home service' : agent ? 'Book for my customer' : 'Book my place');
       };
       const cell = (p, key, label, attrs) => { const x = h('input', { 'aria-label': label, placeholder: label, ...attrs }); x.value = p[key] || ''; x.addEventListener('input', () => { p[key] = x.value; }); return h('div', { class: 'ig' }, x); };
+      const fillBtn = (p, after) => h('button', { type: 'button', class: 'btn sm ' + (p.form ? 'out' : ''), on: { click: () => { const w = String(p.name || '').trim().split(/\s+/); ENROL.open(p.form || { surname: w[0] || '', firstname: w[1] || '', othernames: w.slice(2).join(' '), phone: p.phone || '' }, f => { p.form = f; p.name = [f.surname, f.firstname, f.othernames].filter(Boolean).join(' '); p.phone = f.phone || p.phone || ''; after(p); }); } } }, p.form ? '✓ Form filled (edit)' : 'Fill enrolment form');
       const drawRows = () => {
-        put(table, rows.map((p, i) => h('div', { class: 'prow_' }, h('b', {}, String(i + 1)), cell(p, 'name', 'Full name', { maxlength: 80 }), cell(p, 'phone', 'Phone (optional)', { type: 'tel', maxlength: 14 }), cell(p, 'note', 'Note (optional)', { maxlength: 100 }),
+        put(table, rows.map((p, i) => h('div', { class: 'prow_' }, h('b', {}, String(i + 1)), cell(p, 'name', 'Full name', { maxlength: 80 }), cell(p, 'phone', 'Phone (optional)', { type: 'tel', maxlength: 14 }), cell(p, 'note', 'Note (optional)', { maxlength: 100 }), fillBtn(p, drawRows),
           h('button', { type: 'button', class: 'sq', 'aria-label': 'Remove person ' + (i + 1), on: { click: () => { rows.splice(i, 1); drawRows(); } } }, ic('x', 15))))); count();
       };
       file.onchange = async () => {
@@ -82,7 +78,7 @@ window.BOOKING = (() => {
         if (x.skipped.length) put(skipped, h('p', { class: 'msg' }, x.skipped.length + ' line(s) were left out: ' + x.skipped.slice(0, 8).map(s => 'row ' + s.row + ' (' + s.why + ')').join(', ') + '. Fix them in your file or add them below.'));
       };
       put(listBox, h('label', { class: 'lbl' }, agent ? 'Your customers' : 'People coming'),
-        h('p', { class: 'mut', style: 'margin:0 0 8px;font-size:13px' }, 'Upload an Excel or CSV file with Full name, Phone number and Note, or add the names one by one.'),
+        h('p', { class: 'mut', style: 'margin:0 0 8px;font-size:13px' }, 'Upload our Excel template with everyone’s enrolment details, or add names one by one and tap “Fill enrolment form” beside each.'),
         h('div', { class: 'pacts' }, h('a', { class: 'btn out sm', href: '/api/book/template', download: '' }, ic('file', 15), 'Get the list template'), h('button', { class: 'btn out sm', type: 'button', on: { click: () => { rows.push({ name: '', phone: '', note: '' }); drawRows(); } } }, ic('plus', 15), 'Add a person')),
         file, skipped, table, info);
 
@@ -96,11 +92,13 @@ window.BOOKING = (() => {
         countCell.style.display = g && !r.lists ? '' : 'none'; listBox.style.display = listing() ? '' : 'none';
         put(formBox, formPanel(r.form, g)); count();
       };
-      who.onchange = sync;
+      const me = {}, single = h('div'), bulk = h('div', { class: 'mban' }, ic('file', 18), h('div', {}, h('b', {}, 'Enrolling many people?'), h('div', {}, 'Upload one Excel list with everyone’s enrolment details.')), h('button', { type: 'button', class: 'btn sm', on: { click: () => { who.value = 'group'; who.onchange(); listBox.scrollIntoView({ behavior: 'smooth' }); } } }, 'Bulk upload'));
+      const paintSingle = () => put(single, h('div', { class: 'mban' }, ic('file', 18), h('div', {}, h('b', {}, 'Enrolment form'), h('div', {}, me.form ? 'Saved for ' + me.name + '.' : 'Fill it online in 3 short steps.')), fillBtn(me, paintSingle)));
+      who.onchange = () => { sync(); single.style.display = group() || !r.lists ? 'none' : ''; bulk.style.display = group() || !r.lists ? 'none' : ''; };
 
       let extra;
       if (kind === 'office') {
-        const dsel = h('select', { 'aria-label': 'Date' }, h('option', { value: '' }, 'Choose a date…'), r.days.map(d => h('option', { value: d.day }, d.label))), slots = h('div', { class: 'mtiles', style: 'margin-top:10px' });
+        const dsel = h('select', { 'aria-label': 'Date' }, h('option', { value: '' }, 'Choose a date…'), r.days.map(d => { const o = h('option', { value: d.day }, d.label); o.disabled = !!d.holiday; return o; })), slots = h('div', { class: 'mtiles', style: 'margin-top:10px' });
         dsel.onchange = () => { day = dsel.value; slot = ''; const d = d_(); put(slots, d ? d.slots.map(s => h('button', { type: 'button', class: 'mtile', disabled: !s.left, 'data-s': s.slot, on: { click: () => { slot = s.slot; slots.querySelectorAll('.mtile').forEach(b => b.classList.toggle('on', b.dataset.s === slot)); count(); } } }, h('div', {}, h('b', {}, s.label), h('small', {}, s.left ? s.left + ' place' + (s.left === 1 ? '' : 's') + ' left' : 'Full')), h('span', { class: 'rd' }))) : []); count(); };
         extra = h('div', { class: 'fcell wide' }, h('label', { class: 'lbl' }, 'Date and time'), r.days.length ? [h('div', { class: 'ig' }, ic('clock'), dsel), slots] : h('p', { class: 'msg' }, 'No dates are open right now. Please check back soon or choose home service.'));
       } else {
@@ -112,17 +110,19 @@ window.BOOKING = (() => {
         h('div', { class: 'fgrid' }, field('Who is this for?', h('div', { class: 'ig' }, ic('users'), who)), countCell,
           h('div', { class: 'fcell' }, nameL, h('div', { class: 'ig' }, ic('user'), name)), h('div', { class: 'fcell' }, phoneL, h('div', { class: 'ig' }, ic('phone'), phone)),
           field('Email (optional)', h('div', { class: 'ig' }, ic('mail'), email), { wide: true }), listBox, extra, field('Note (optional)', note, { wide: true })),
-        formBox, msg, go);
-      drawRows(); sync();
+        formBox, single, bulk, msg, go);
+      drawRows(); paintSingle(); who.onchange();
       go.onclick = async () => {
         msg.className = 'msg'; msg.textContent = '';
         if (kind === 'office' && (!day || !slot)) { msg.textContent = 'Choose a date and a time.'; return; }
         const used = rows.filter(p => (p.name + p.phone + p.note).trim());
         if (listing() && used.length < 2) { msg.textContent = 'Add at least two people to your list, or choose a single booking.'; return; }
+        if (r.lists && listing() && used.some(p => !p.form)) { msg.textContent = 'Fill the enrolment form for every person (' + used.filter(p => !p.form).length + ' still to fill), or upload the Excel template with all details.'; return; }
+        if (r.lists && !group() && !me.form) { msg.textContent = 'Please fill the enrolment form first.'; return; }
         const max = maxNow();
         if (listing() && max < 1) { msg.textContent = 'That time is full. Please choose another.'; return; }
         const now = listing() ? used.slice(0, max) : [], later = listing() ? used.slice(max) : [];
-        go.disabled = true; const x = await api('book/submit', { op, kind, who: who.value, name: name.value, phone: phone.value, email: email.value, people: group() ? people.value : 1, persons: now, note: note.value, day, slot, lga: extra.lga ? extra.lga.value : '', address: extra.addr ? extra.addr.value : '' }); go.disabled = false;
+        go.disabled = true; const x = await api('book/submit', { op, kind, who: who.value, name: name.value, phone: phone.value, email: email.value, people: group() ? people.value : 1, persons: listing() || !me.form ? now : [me], note: note.value, day, slot, lga: extra.lga ? extra.lga.value : '', address: extra.addr ? extra.addr.value : '' }); go.disabled = false;
         if (!x.ok) { msg.textContent = x.msg || 'Could not book. Please try again.'; return; }
         op = opId(); rows = later; done(x, now.length > 1 || (group() && !r.lists)); loadMine(); refresh();
       };
@@ -164,11 +164,11 @@ window.BOOKING = (() => {
     async function load() {
       const r = await api('admin/book/list', { filter, by }); if (!r.ok) return put(list, h('p', { class: 'msg' }, r.msg || 'Could not load. Run supabase/13-enrol-bookings.sql in Supabase first.'));
       const c = r.counts || {}, tabs = [['open', 'Open', (c.new || 0) + (c.confirmed || 0)], ['today', 'Today', r.today], ['tomorrow', 'Tomorrow', r.tomorrow], ['done', 'Completed', c.done || 0], ['cancelled', 'Cancelled', c.cancelled || 0], ['all', 'All', '']];
-      put(head, h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;align-items:center' }, tabs.map(([k, l, n]) => h('button', { type: 'button', class: 'btn sm ' + (filter === k ? '' : 'out'), on: { click: () => { filter = k; load(); } } }, l + (n !== '' ? ' (' + n + ')' : ''))), h('a', { class: 'btn out sm', style: 'margin-left:auto', href: '/api/admin/book/export', download: '' }, ic('file', 15), 'Download all (CSV)')),
+      put(head, h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;align-items:center' }, tabs.map(([k, l, n]) => h('button', { type: 'button', class: 'btn sm ' + (filter === k ? '' : 'out'), on: { click: () => { filter = k; load(); } } }, l + (n !== '' ? ' (' + n + ')' : ''))), h('a', { class: 'btn out sm', style: 'margin-left:auto', href: '/api/admin/book/export', download: '' }, ic('file', 15), 'Download all (CSV)'), h('a', { class: 'btn out sm', href: '/api/admin/book/forms?type=pdf', download: '' }, 'Filled forms (PDF)'), h('a', { class: 'btn out sm', href: '/api/admin/book/forms?type=xlsx', download: '' }, 'Filled forms (Excel)')),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;align-items:center' }, h('b', { style: 'font-size:13px' }, 'Booked by:'), [['all', 'Everyone'], ['agent', 'Agents'], ['customer', 'Customers']].map(([k, l]) => h('button', { type: 'button', class: 'btn sm ' + (by === k ? '' : 'out'), on: { click: () => { by = k; load(); } } }, l))));
       if (!r.rows.length) return put(list, emptyBox('pin', 'No bookings here', 'Bookings from customers and agents appear here.'));
       const t = h('table', { class: 'tbl' }, h('tr', {}, ['Reference', 'When / where', 'Person', 'People', 'Status', 'Booked by', ''].map(x => h('th', {}, x))));
-      r.rows.forEach(b => t.append(h('tr', {}, h('td', {}, h('code', { class: 'mono' }, b.ref)), h('td', {}, b.kind === 'office' ? [h('b', {}, b.dayLabel), h('div', { class: 'mut' }, b.slot)] : [h('b', {}, 'Home service'), h('div', { class: 'mut' }, b.place)]), h('td', {}, b.name, h('div', { class: 'mut' }, b.phone)), h('td', {}, b.people), h('td', {}, badge(b)), h('td', { class: 'mut' }, h('span', { class: 'badge ' + (b.byAgent ? '' : 'y') }, b.byAgent ? 'Agent' : 'Customer'), h('div', {}, b.uemail)), h('td', { style: 'display:flex;gap:8px' }, b.status === 'new' ? h('button', { class: 'btn sm', type: 'button', on: { click: async () => { if (!await askOK('Confirm booking ' + b.ref + ' for ' + b.name + '?')) return; const z = await api('admin/book/update', { id: b.id, action: 'confirm' }); toast(z.msg); if (z.ok) load(); } } }, 'Confirm') : null, h('button', { class: 'btn out sm', type: 'button', on: { click: () => open(b) } }, 'Open')))));
+      r.rows.forEach(b => t.append(h('tr', {}, h('td', {}, h('code', { class: 'mono' }, b.ref)), h('td', {}, b.kind === 'office' ? [h('b', {}, b.dayLabel), h('div', { class: 'mut' }, b.slot)] : [h('b', {}, 'Home service'), h('div', { class: 'mut' }, b.place)]), h('td', {}, b.name, h('div', { class: 'mut' }, b.phone)), h('td', {}, b.people), h('td', {}, badge(b)), h('td', { class: 'mut' }, h('span', { class: 'badge ' + (b.byAgent ? '' : 'y') }, b.byAgent ? 'Agent' : 'Customer'), h('div', {}, b.uemail)), h('td', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('a', { class: 'btn out sm', href: '/api/admin/book/forms?type=pdf&ref=' + encodeURIComponent(b.ref), download: '' }, 'Form PDF'), h('a', { class: 'btn out sm', href: '/api/admin/book/forms?type=xlsx&ref=' + encodeURIComponent(b.ref), download: '' }, 'Excel'), b.status === 'new' ? h('button', { class: 'btn sm', type: 'button', on: { click: async () => { if (!await askOK('Confirm booking ' + b.ref + ' for ' + b.name + '?')) return; const z = await api('admin/book/update', { id: b.id, action: 'confirm' }); toast(z.msg); if (z.ok) load(); } } }, 'Confirm') : null, h('button', { class: 'btn out sm', type: 'button', on: { click: () => open(b) } }, 'Open')))));
       put(list, t);
     }
     function open(b) {
@@ -186,9 +186,13 @@ window.BOOKING = (() => {
       on.checked = c.on; office.value = c.office; const tel = h('input', { type: 'tel', maxlength: 11 }); tel.value = c.phone; hours.value = c.hours; cap.value = c.cap; days.value = c.days; lead.value = c.lead; agentNote.value = c.agentNote; note.value = c.note;
       const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], closed = DAYS.map((d, i) => { const k = h('input', { type: 'checkbox' }); k.checked = c.closed.includes(i); return [d, i, k]; }), slots = Object.entries(r.slots).map(([k, l]) => { const x = h('input', { type: 'checkbox' }); x.checked = c.slots.includes(k); return [k, l, x]; });
       const chk = (l, k) => h('label', { style: 'display:inline-flex;gap:6px;align-items:center;margin:0 14px 6px 0;font-size:13.5px' }, k, l), save = h('button', { class: 'btn', type: 'button' }, 'Save booking settings'), msg = h('div', { class: 'msg' });
-      save.onclick = async () => { const z = await api('admin/book/settings', { save: 1, cfg: { on: on.checked, office: office.value, phone: tel.value, hours: hours.value, cap: cap.value, days: days.value, lead: lead.value, closed: closed.filter(x => x[2].checked).map(x => x[1]), slots: slots.filter(x => x[2].checked).map(x => x[0]), note: note.value, agentNote: agentNote.value } }); msg.className = 'msg' + (z.ok ? ' good' : ''); msg.textContent = z.ok ? 'Saved.' : z.msg || 'Could not save.'; };
+      let off = [...c.holidays]; const pick = h('input', { type: 'date', 'aria-label': 'Public holiday date' }), chips = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0' }); pick.min = new Date().toLocaleDateString('en-CA');
+      const paintOff = () => put(chips, off.length ? off.map(d => h('button', { type: 'button', class: 'btn out sm', 'aria-label': 'Remove holiday ' + d, on: { click: () => { off = off.filter(x => x !== d); paintOff(); } } }, new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + '  ✕')) : h('span', { class: 'mut' }, 'No holidays added.'));
+      const holidayBox = h('div', { class: 'fcell wide', style: 'margin:12px 0' }, h('b', {}, 'Public holidays (no booking)'), h('p', { class: 'mut', style: 'margin:2px 0 8px;font-size:13px' }, 'Pick a date, tap Add, then Save booking settings.'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('div', { class: 'ig' }, pick), h('button', { type: 'button', class: 'btn sm', on: { click: () => { if (pick.value && !off.includes(pick.value)) { off.push(pick.value); off.sort(); } pick.value = ''; paintOff(); } } }, 'Add holiday')), chips); paintOff();
+      save.onclick = async () => { const z = await api('admin/book/settings', { save: 1, cfg: { on: on.checked, office: office.value, phone: tel.value, hours: hours.value, cap: cap.value, days: days.value, lead: lead.value, closed: closed.filter(x => x[2].checked).map(x => x[1]), slots: slots.filter(x => x[2].checked).map(x => x[0]), note: note.value, agentNote: agentNote.value, holidays: off } }); msg.className = 'msg' + (z.ok ? ' good' : ''); msg.textContent = z.ok ? 'Saved. ' + (z.warn || '') : z.msg || 'Could not save.'; };
       put(set, h('h3', { style: 'margin:0 0 6px' }, 'Booking settings'), h('p', { class: 'mut', style: 'margin:0 0 14px;max-width:720px' }, 'Home service customers call or WhatsApp the enrolment number below. You get an email for every booking.'),
-        chk('Booking is open', on), h('div', { class: 'fgrid', style: 'margin-top:12px' }, field('Office address (shown only after an office booking)', office, { wide: true }), field('Enrolment phone and WhatsApp', h('div', { class: 'ig' }, tel)), field('Opening days and hours (text)', h('div', { class: 'ig' }, hours)), field('People per time slot', h('div', { class: 'ig' }, cap)), field('How many days ahead can people book', h('div', { class: 'ig' }, days)), field('Earliest booking: days from today', h('div', { class: 'ig' }, lead))),
+        chk('Booking is open', on), holidayBox, h('div', { class: 'fgrid', style: 'margin-top:12px' }, field('Office address (shown only after an office booking)', office, { wide: true }), field('Enrolment phone and WhatsApp', h('div', { class: 'ig' }, tel)), field('Opening days and hours (text)', h('div', { class: 'ig' }, hours)), field('People per time slot', h('div', { class: 'ig' }, cap)), field('How many days ahead can people book', h('div', { class: 'ig' }, days)), field('Earliest booking: days from today', h('div', { class: 'ig' }, lead))),
         h('div', { style: 'margin:6px 0 12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 0' }, h('b', { style: 'font-size:13px;margin-right:10px' }, 'Closed on: '), closed.map(([d, i, k]) => chk(d, k))), h('div', { style: 'margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 0' }, h('b', { style: 'font-size:13px;margin-right:10px' }, 'Time slots offered: '), slots.map(([k, l, x]) => chk(l, x))),
         field('Message for customers', note, { wide: true }), field('Message for agents', agentNote, { wide: true }), h('div', { style: 'margin-top:12px' }, save), msg);
     }

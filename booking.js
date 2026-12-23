@@ -11,6 +11,7 @@
 const crypto = require('crypto');
 const Mailer = require('./mailer');
 const docs = require('./docs.js');
+const EF = require('./public/enrol-fields.js');
 const { readFile } = require('./bulk-invites.js').parse; // the same .xlsx / .csv reader the invitation upload uses
 
 module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp, express }) {
@@ -33,11 +34,12 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
   const people_ = v => { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
   const listPhone = v => { let d = String(v || '').replace(/\D/g, ''); if (/^[789]\d{9}$/.test(d)) d = '0' + d; return d; }; // Excel drops the leading zero
   function cleanPerson(p) { // -> { person } or { bad }
+    let form = null; if (p && p.form) { const r = EF.check(p.form); if (r.bad) return { bad: r.bad }; form = r.form; p = { ...p, name: [form.surname, form.firstname, form.othernames].filter(Boolean).join(' ').slice(0, 80), phone: form.phone || p.phone }; }
     const name = txt(p && p.name, 80), raw = txt(p && p.phone, 30), note = txt(p && p.note, 100);
     if (name.length < 3 || !/\p{L}/u.test(name)) return { bad: 'Enter the full name' };
     const phone = raw ? normPhone(listPhone(raw)) : '';
     if (raw && !phone) return { bad: 'Phone number is not valid (leave it empty if there is none)' };
-    return { person: { name, phone: phone || '', note } };
+    return { person: { name, phone: phone || '', note, ...(form ? { form } : {}) } };
   }
   const formInfo = async () => { try { const m = JSON.parse((await getSet('book_form_info')) || 'null'); return m && m.name ? m : null; } catch { return null; } };
   const ready = async () => OK || (Date.now() - checkedAt > 30000 && (await check()));
@@ -49,7 +51,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     const int = (v, d, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
     const slots = Array.isArray(c.slots) ? c.slots.filter(s => SLOTS[s]) : DEFAULTS.slots;
     return { on: c.on !== false, office: lines(c.office, 300) || OFFICE, phone: String(c.phone || '').replace(/\D/g, '').slice(0, 11) || PHONE, hours: txt(c.hours == null ? DEFAULTS.hours : c.hours, 120), cap: int(c.cap, DEFAULTS.cap, 1, 500), days: int(c.days, DEFAULTS.days, 1, 60), lead: int(c.lead, DEFAULTS.lead, 0, 14),
-      closed: Array.isArray(c.closed) ? c.closed.map(Number).filter(n => n >= 0 && n <= 6) : DEFAULTS.closed, slots: slots.length ? slots : DEFAULTS.slots, note: lines(c.note, 400), agentNote: lines(c.agentNote, 400) };
+      closed: Array.isArray(c.closed) ? c.closed.map(Number).filter(n => n >= 0 && n <= 6) : DEFAULTS.closed, slots: slots.length ? slots : DEFAULTS.slots, holidays: (Array.isArray(c.holidays) ? c.holidays : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)), note: lines(c.note, 400), agentNote: lines(c.agentNote, 400) };
   }
   const lagos = (add = 0) => new Date(Date.now() + 3600e3 + add * 864e5).toISOString().slice(0, 10); // today (or later) in Nigeria, as YYYY-MM-DD
   const wday = d => new Date(d + 'T12:00:00Z').getUTCDay();
@@ -61,7 +63,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     const from = lagos(c.lead), to = lagos(c.lead + c.days);
     const used = {}; (await all("SELECT day, slot, COALESCE(SUM(people),0)::int n FROM enrol_bookings WHERE kind='office' AND " + ACTIVE + ' AND day >= ? AND day <= ? GROUP BY day, slot', from, to)).forEach(r => { used[dateStr(r.day) + '|' + r.slot] = r.n; });
     const out = [];
-    for (let i = c.lead; i <= c.lead + c.days; i++) { const d = lagos(i); if (c.closed.includes(wday(d))) continue; out.push({ day: d, label: dayLabel(d), slots: c.slots.map(s => ({ slot: s, label: SLOTS[s], left: Math.max(0, c.cap - (used[d + '|' + s] || 0)) })) }); }
+    for (let i = c.lead; i <= c.lead + c.days; i++) { const d = lagos(i); if (c.closed.includes(wday(d))) continue; const off = c.holidays.includes(d); out.push({ day: d, holiday: off, label: dayLabel(d) + (off ? ' (public holiday)' : ''), slots: c.slots.map(s => ({ slot: s, label: SLOTS[s], left: off ? 0 : Math.max(0, c.cap - (used[d + '|' + s] || 0)) })) }); }
     return out;
   }
   const waNumber = async c => { let n = c.phone; if (/^0\d{10}$/.test(n)) n = '234' + n.slice(1); return n.length >= 10 ? n : ''; };
@@ -77,7 +79,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     res.set('Cache-Control', 'no-store'); res.set('X-Content-Type-Options', 'nosniff'); res.set('Content-Disposition', 'attachment; filename="' + f.name + '"'); res.type(f.type).send(Buffer.from(f.data, 'base64'));
   }));
   app.get('/api/book/template', auth, (req, res) => {
-    res.set('Content-Disposition', 'attachment; filename="DEBONE-list-of-people.csv"'); res.type('text/csv; charset=utf-8').send(docs.csv([['Full name', 'Phone number', 'Note']]));
+    res.set('Content-Disposition', 'attachment; filename="DEBONE-list-of-people.csv"'); res.type('text/csv; charset=utf-8').send(docs.csv([[...EF.FIELDS.map(f => f[0] === 'dob' ? 'Date of birth (DD/MM/YYYY)' : f[1]), 'Note']]));
   });
   app.post('/api/book/list', auth, proGate, limit('booklist', 30, 10 * 60e3), express.json({ limit: '2mb' }), wrap(async (req, res) => {
     const m = /^data:[^,]*;base64,([A-Za-z0-9+\/=]+)$/.exec(String((req.body || {}).dataUrl || ''));
@@ -89,10 +91,12 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
       const cells = rows[r].map(x => String(x || '').trim().toLowerCase()), n = cells.map((x, i) => /name/.test(x) ? i : -1).filter(i => i >= 0);
       if (n.length) { head = r; names = n; ph = cells.findIndex(x => /phone|mobile|gsm|tel/.test(x)); nt = cells.findIndex(x => /note|remark|comment/.test(x)); break; }
     }
+    const cols = EF.FIELDS.map(f => head < 0 ? -1 : rows[head].findIndex(x => String(x || '').trim().toLowerCase().startsWith(f[1].toLowerCase()))), full = cols[0] >= 0 && cols[1] >= 0; // the full enrolment template
     const people = [], skipped = [], seen = new Set();
     for (let r = head + 1; r < rows.length; r++) {
       const row = rows[r]; if (!row.some(x => String(x || '').trim())) continue;
-      const v = cleanPerson({ name: names.map(i => row[i] || '').join(' '), phone: ph >= 0 ? row[ph] : '', note: nt >= 0 ? row[nt] : '' });
+      let form; if (full) { form = Object.fromEntries(EF.FIELDS.map((f, i) => [f[0], cols[i] >= 0 ? String(row[cols[i]] || '').trim() : ''])); if (/^\d{5}$/.test(form.dob)) form.dob = new Date(Date.UTC(1899, 11, 30) + form.dob * 864e5).toISOString().slice(0, 10); } // Excel stores typed dates as day numbers
+      const v = cleanPerson({ form, name: names.map(i => row[i] || '').join(' '), phone: ph >= 0 ? row[ph] : '', note: nt >= 0 ? row[nt] : '' });
       const key = v.person && (v.person.name.toLowerCase() + '|' + v.person.phone);
       if (v.bad || seen.has(key)) { skipped.push({ row: r + 1, why: v.bad || 'Listed twice' }); continue; }
       if (people.length >= MAX_LIST) { skipped.push({ row: r + 1, why: 'Only ' + MAX_LIST + ' people can be uploaded at once' }); continue; }
@@ -107,13 +111,13 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
   }));
 
   const waText = b => 'Hello DEBONE, I booked a NIN enrolment home service on the website.\nReference: ' + b.ref + '\nName: ' + b.name + '\nPhone: ' + b.phone + '\nPeople: ' + b.people + (b.by_agent ? ' (agent booking)' : '') + '\nLocation: ' + [b.address, b.lga, b.state].filter(Boolean).join(', ') + (b.note ? '\nNote: ' + b.note : '') + '\nPlease confirm a time for the visit.';
-  app.post('/api/book/submit', auth, proGate, limit('bookmake', 30, 60 * 60e3), express.json({ limit: '300kb' }), need, wrap(async (req, res) => {
+  app.post('/api/book/submit', auth, proGate, limit('bookmake', 30, 60 * 60e3), express.json({ limit: '600kb' }), need, wrap(async (req, res) => {
     const c = await conf(), b = req.body || {}, u = req.user; if (!c.on) return res.json({ ok: false, msg: 'Booking is closed for now. Please check back soon.' });
     const kind = b.kind === 'home' ? 'home' : b.kind === 'office' ? 'office' : ''; if (!kind) return res.json({ ok: false, msg: 'Choose office visit or home service.' });
     const who = WHO[b.who] ? b.who : 'self', name = txt(b.name, 80), phone = normPhone(b.phone), email = txt(b.email, 120).toLowerCase(), note = txt(b.note, 300);
     let persons = [];
     if (Array.isArray(b.persons) && b.persons.length) {
-      if (who !== 'group') return res.json({ ok: false, msg: 'A list of names is only for a group booking.' });
+      if (who !== 'group' && b.persons.length > 1) return res.json({ ok: false, msg: 'A list of names is only for a group booking.' });
       if (!(await listsOn())) return res.json({ ok: false, msg: 'Booking with a list of names is being set up. Please try again later.' });
       if (b.persons.length > MAX_LIST) return res.json({ ok: false, msg: 'A list can hold up to ' + MAX_LIST + ' people.' });
       for (let i = 0; i < b.persons.length; i++) { const v = cleanPerson(b.persons[i]); if (v.bad) return res.json({ ok: false, msg: 'Person ' + (i + 1) + ': ' + v.bad + '.' }); persons.push(v.person); }
@@ -129,6 +133,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     if (kind === 'office') {
       day = String(b.day || ''); slot = String(b.slot || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !c.slots.includes(slot)) return res.json({ ok: false, msg: 'Choose a date and a time.' });
+      if (c.holidays.includes(day)) return res.json({ ok: false, msg: 'That day is a public holiday. Please pick another date.' });
       if (day < lagos(c.lead) || day > lagos(c.lead + c.days) || c.closed.includes(wday(day))) return res.json({ ok: false, msg: 'We are not taking bookings for that date. Please pick another.' });
     } else {
       state = 'Rivers'; lga = txt(b.lga, 60); address = txt(b.address, 200);
@@ -151,7 +156,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     await audit(u.email, 'enrol_booking', ref + ' ' + kind + ' ' + (day || state));
     await alertAdmin('booking', 'New ' + (agentBooking ? 'AGENT' : 'customer') + ' enrolment booking ' + ref + ': ' + (kind === 'office' ? dayLabel(day) : 'home service'), { title: agentBooking ? 'New agent booking' : 'New customer booking', intro: (u.name || u.email) + (agentBooking ? ' (agent)' : ' (customer)') + ' booked a NIN enrolment for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '.', lines: ['Reference: ' + ref, what, (agentBooking && persons.length ? 'Agent contact: ' : 'Name: ') + name + ' · Phone: ' + phone, persons.length ? persons.length + ' names are on the list in Enrolment Bookings.' : '', note ? 'Note: ' + note : '', kind === 'home' ? 'They are being sent to WhatsApp to chat with you.' : 'Open Enrolment Bookings in the admin to confirm it.'], hash: '/a/bookings', req });
     const formed = await formInfo(), title = agentBooking ? 'Agent booking received' : 'Booking received';
-    const formLine = formed ? (people > 1 ? 'Download the enrolment form from your booking page. Fill one for each person and bring them when coming.' : 'Download the enrolment form from your booking page, fill it and bring it when coming.') : '';
+    const formLine = persons.some(p => p.form) ? 'We have your filled enrolment form. You do not need to download or print anything.' : 'Our team will help you complete the enrolment form.';
     await tellUser(u.id, 'order', title, 'We received your ' + (agentBooking ? 'agent ' : '') + 'NIN enrolment booking (' + ref + ') for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '. ' + what + '.', '#/book', 'We received your NIN enrolment booking',
       { title, intro: agentBooking ? 'We received the enrolment booking you made as an agent.' : 'Thank you. We received your NIN enrolment booking.', lines: ['Reference: ' + esc(ref), esc(what), 'People: ' + people, (agentBooking && persons.length ? 'Agent contact: ' : 'Name: ') + esc(name), ...persons.map((p, i) => (i + 1) + '. ' + esc(p.name)).slice(0, 50), persons.length > 50 ? 'And ' + (persons.length - 50) + ' more, listed on your booking page.' : '', formLine, kind === 'office' ? 'We will confirm your slot shortly. You will get a reminder the day before.' : 'Our team will chat with you on WhatsApp to agree a time.', kind === 'office' ? 'Office: ' + esc(c.office) : '', 'Call or WhatsApp: ' + c.phone, kind === 'office' ? 'Map: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.office) : ''] });
     res.json({ ok: true, ref, kind, what, phone: c.phone, visit: kind === 'office' ? visit(c) : null, wa: kind === 'home' ? await waLink(ref) : '' });
@@ -172,7 +177,7 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     res.json({ ok: true, msg: 'Booking cancelled.' });
   }));
 
-  const bringLine = async b => (await formInfo()) ? (b.people > 1 ? 'Please bring a completed enrolment form for each person. Download it from your booking page.' : 'Please bring your completed enrolment form. Download it from your booking page.') : '';
+  const bringLine = async () => 'Please come with your identity documents.';
 
   /* ---------- admin ---------- */
   app.post('/api/admin/book/form', adm, limit('bookformset', 20, 10 * 60e3), express.json({ limit: '5mb' }), wrap(async (req, res) => {
@@ -220,12 +225,27 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
     res.json({ ok: true, msg: 'Updated.' });
   }));
   app.post('/api/admin/book/settings', adm, need, wrap(async (req, res) => {
+    let warn = '';
     if (req.body.save) {
-      const b = req.body.cfg || {}, cur = await conf(), next = { ...cur, on: b.on !== false && b.on !== 0, office: lines(b.office, 300), phone: String(b.phone || '').replace(/\D/g, '').slice(0, 11), hours: txt(b.hours, 120), cap: Math.min(500, Math.max(1, Math.floor(Number(b.cap)) || cur.cap)), days: Math.min(60, Math.max(1, Math.floor(Number(b.days)) || cur.days)), lead: Math.min(14, Math.max(0, Number.isFinite(Math.floor(Number(b.lead))) ? Math.floor(Number(b.lead)) : cur.lead)), closed: (Array.isArray(b.closed) ? b.closed : cur.closed).map(Number).filter(n => n >= 0 && n <= 6), slots: (Array.isArray(b.slots) ? b.slots : cur.slots).filter(s => SLOTS[s]), note: lines(b.note, 400), agentNote: lines(b.agentNote, 400) };
+      const b = req.body.cfg || {}, cur = await conf(), next = { ...cur, on: b.on !== false && b.on !== 0, office: lines(b.office, 300), phone: String(b.phone || '').replace(/\D/g, '').slice(0, 11), hours: txt(b.hours, 120), cap: Math.min(500, Math.max(1, Math.floor(Number(b.cap)) || cur.cap)), days: Math.min(60, Math.max(1, Math.floor(Number(b.days)) || cur.days)), lead: Math.min(14, Math.max(0, Number.isFinite(Math.floor(Number(b.lead))) ? Math.floor(Number(b.lead)) : cur.lead)), closed: (Array.isArray(b.closed) ? b.closed : cur.closed).map(Number).filter(n => n >= 0 && n <= 6), slots: (Array.isArray(b.slots) ? b.slots : cur.slots).filter(s => SLOTS[s]), note: lines(b.note, 400), agentNote: lines(b.agentNote, 400), holidays: [...new Set(Array.isArray(b.holidays) ? b.holidays : cur.holidays)].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= lagos()).sort().slice(0, 100) };
       if (!next.slots.length) return res.json({ ok: false, msg: 'Keep at least one time slot open.' });
-      await setSet('book_cfg', JSON.stringify(next)); await audit(req.user.email, 'enrol_settings', 'cap ' + next.cap + ', days ' + next.days);
+      await setSet('book_cfg', JSON.stringify(next)); await audit(req.user.email, 'enrol_settings', 'cap ' + next.cap + ', days ' + next.days + ', holidays ' + next.holidays.length);
+      if (next.holidays.length) { const n = Number((await q("SELECT COUNT(*) n FROM enrol_bookings WHERE kind='office' AND status IN ('new','confirmed') AND day IN (" + next.holidays.map(() => '?').join(',') + ')', ...next.holidays)).n); if (n) warn = n + ' existing booking(s) fall on a holiday. Please contact those people to choose another date.'; }
     }
-    res.json({ ok: true, cfg: await conf(), slots: SLOTS, whatsapp: !!(await waNumber(await conf())) });
+    res.json({ ok: true, warn, cfg: await conf(), slots: SLOTS, whatsapp: !!(await waNumber(await conf())) });
+  }));
+  app.get('/api/admin/book/forms', adm, limit('bookforms', 60, 10 * 60e3), need, wrap(async (req, res) => {
+    const ref = String(req.query.ref || ''), rows = await all(SEL + " WHERE " + (ref ? 'b.ref=?' : "b.status IN ('new','confirmed')") + ' ORDER BY b.id DESC LIMIT 1000', ...(ref ? [ref] : []));
+    const list = rows.flatMap(b => people_(b.persons).filter(p => p.form).map(p => ({ b, f: p.form })));
+    if (!list.length) return res.status(404).type('text/plain').send('No filled enrolment forms here yet.');
+    const val = (f, k) => k === 'dob' && f.dob ? f.dob.split('-').reverse().join('/') : String(f[k] || '').toUpperCase(), when = b => b.day ? dateStr(b.day).split('-').reverse().join('/') : '';
+    const pdf = req.query.type === 'pdf', name = 'DEBONE-enrolment-forms-' + (ref.replace(/\W/g, '') || 'open');
+    const buf = pdf ? docs.pdf(list.flatMap(({ b, f }, i) => [...(i ? [{ page: true }] : []), { h: 'NATIONAL IDENTIFICATION NUMBER (NIN) ENROLMENT FORM' }, { p: 'Booking reference: ' + b.ref }, { gap: true },
+      { table: { head: ['Field', 'Details'], widths: [32, 68], rows: [...EF.FIELDS.map(x => [(x[0] === 'height' ? 'HEIGHT (CM)' : x[1].toUpperCase()), val(f, x[0])]), ['DATE OF ENROLMENT', when(b)]] } }]), { footer: 'DEBONE Digital Hub' })
+      : docs.xlsx([{ name: 'Enrolment forms', rows: [['Reference', ...EF.FIELDS.map(x => x[1]), 'Date of enrolment'], ...list.map(({ b, f }) => [b.ref, ...EF.FIELDS.map(x => val(f, x[0])), when(b)])] }]);
+    await audit(req.user.email, 'enrol_forms_download', (ref || 'open bookings') + ' · ' + list.length);
+    res.set('Cache-Control', 'no-store'); res.set('Content-Disposition', 'attachment; filename="' + name + (pdf ? '.pdf"' : '.xlsx"'));
+    res.type(pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buf);
   }));
   app.get('/api/admin/book/export', adm, limit('bookexp', 20, 10 * 60e3), need, wrap(async (req, res) => {
     const rows = await all(SEL + ' ORDER BY b.id DESC LIMIT 5000');
