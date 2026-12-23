@@ -89,7 +89,7 @@ lk('meter_address', 'Bank & meter', 'Address by meter number', 550, { meter_numb
 /* ---------- core helpers ---------- */
 const getSet = async k => ((await q('SELECT v FROM settings WHERE k=?', k)) || {}).v;
 const setSet = (k, v) => run('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v);
-const cfgAll = async () => Object.fromEntries((await all("SELECT k,v FROM settings WHERE k NOT IN ('secret','provider_list','ea_plans')")).map(r => [r.k, r.v]));
+const cfgAll = async () => Object.fromEntries((await all("SELECT k,v FROM settings WHERE k NOT IN ('secret','provider_list','ea_plans','book_form','book_form_info')")).map(r => [r.k, r.v]));
 const ADMIN = (E.ADMIN_EMAIL || '').trim().toLowerCase();
 const isAdmin = e => !!ADMIN && String(e).toLowerCase() === ADMIN;
 const PASS_FEE = E.PASS_PAYSTACK_FEE !== '0';
@@ -353,7 +353,7 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
-app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
+app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start', '/api/book/list', '/api/book/submit', '/api/admin/book/form'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
 let sessionMw;
 app.use('/api', (req, res, next) => { sessionMw = sessionMw || session({ store: new Store(), secret: SECRET, resave: false, saveUninitialized: false, name: 'dv.sid',
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 30 * 864e5 } }); sessionMw(req, res, next); }); // 'auto': secure cookie on https, normal cookie on http://localhost
@@ -851,7 +851,7 @@ BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit,
 require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock }); // email announcements
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit });
 MAN = require('./manual.js')({ app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT: () => WT, normPhone, STATES, secret: () => SECRET, express }); // NIN modification, attestation, DOB, IPE clearance, self-service and delinked modification: see manual.js
-BOOK = require('./booking.js')({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp: async () => (await getSet('whatsapp')) || E.WHATSAPP || '' }); // NIN enrolment booking: visit our office or home service via WhatsApp: see booking.js
+BOOK = require('./booking.js')({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp: async () => (await getSet('whatsapp')) || E.WHATSAPP || '', express }); // NIN enrolment booking: visit our office or home service via WhatsApp: see booking.js
 require('./bulk-run.js')({ app, auth, wrap, limit, S, clean, choicesFor, runService, priceFor, bal, proGate, express, audit }); // upload an Excel / CSV file to run many NIN, BVN, IPE, validation or personalisation requests at once: see bulk-run.js
 FUN = require('./funnel.js')({ app, auth, adm, wrap, limit, q, all, run, audit }); // sign-up to funding report and last-page tracking: see funnel.js // stuck orders, sales report, audit log and CSV export: see ops.js
 require('./exports.js')({ app, adm, wrap, limit, q, all, audit, S, priceView, staffPrices, staffSet, getVTU: () => VTU, getMAN: () => MAN, getFUN: () => FUN, E, N0 }); // downloadable price list (Word / PDF / Excel) and customer activity report: see exports.js
