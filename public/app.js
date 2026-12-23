@@ -38,7 +38,7 @@ receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',buil
 list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',alert:'<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>',
 chart:'<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>',arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
 down:'<path d="M12 4v12M6 12l6 6 6-6"/>',send:'<path d="M21 3L3 10.5l7 3 3 7z"/><path d="M10 13.5L21 3"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',cap:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>'};
-const logoEl=()=>{const d=h('div',{class:'logo'},'D'),im=h('img',{src:'/logo.png',alt:'DEBONE'});im.onload=()=>d.replaceChildren(im);return d};
+const logoEl=()=>{const d=h('div',{class:'logo'},'D'),im=h('img',{src:'/icon-192.png',alt:'DEBONE'});im.onload=()=>d.replaceChildren(im);return d};
 try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch{}
 const flipTheme=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch{}};
 const ic=(n,s=18)=>h('span',{class:'ic',html:'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(I[n]||'')+'</svg>'});

@@ -1,0 +1,14 @@
+.xm-bar{position:relative;background:#32006e;color:#fff;text-align:center;padding:9px 48px 20px;font-weight:700}
+.xm-bar p{margin:0}
+.xm-x{position:absolute;right:6px;top:4px;width:34px;height:34px;border:0;background:none;color:#fff;font-size:22px;cursor:pointer}
+.xm-lights{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;overflow:hidden;border-top:2px solid #1d7a4a;height:14px}
+.xm-lights i{flex:none;width:7px;height:11px;border-radius:50%;background:#ffae00}
+.xm-lights i:nth-child(3n){background:#e3263f}.xm-lights i:nth-child(3n+1){background:#35c27a}
+.xm-float{position:fixed;z-index:60;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:300px;border-radius:14px;overflow:hidden;font-size:14px}
+.xm-promo{background:#7d0f24;color:#fff;padding:32px 0;text-align:center}
+.xm-promo h2{color:#fff;margin:0 0 8px}.xm-promo p{margin:0 0 16px}
+.xm-promo a{display:inline-block;margin:4px;padding:11px 20px;border-radius:12px;background:#ffae00;color:#1b1530;font-weight:700}
+.xm-promo a+a{background:none;color:#fff;border:2px solid #fff}
+.xm-sky{position:fixed;inset:0;pointer-events:none;z-index:70;overflow:hidden}
+.xm-sky span{position:absolute;top:-20px;color:#ffae00;animation:xm-fall 5s linear forwards}
+@keyframes xm-fall{to{transform:translateY(105vh) rotate(220deg)}}
