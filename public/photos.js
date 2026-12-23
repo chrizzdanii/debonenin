@@ -27,24 +27,27 @@ if(art){const S=[['finger','Capturing fingerprint','NIN enrolment booked','/nin-
 const track=document.querySelector('#services .bento');
 if(track){const M={'verification':'phone','slip':'cafe','bvn':'lagos','ipe':'work','validation':'desk','personalisation':'sofa','modification':'call','attestation':'boss','correction':'home','delink':'care','cac':'boss','vehicle':'agent','data':'phone','send':'sofa','enrol':'finger'};
  const keys=Object.keys(P);[...track.children].forEach((c,j)=>{const h=c.getAttribute('href')||'',m=Object.keys(M).find(k=>h.includes(k));const f=el('span','pic');f.appendChild(img(m?M[m]:keys[j%keys.length],'/art-office.svg'));c.prepend(f)});
- track.classList.add('track','flow');
-/* the cards glide in an endless loop: a second, hidden copy follows the first, so there is never a gap or a jump back */
+ track.classList.add('track','flow','four');
+/* one card at a time, in an endless loop, and only while the row is on screen. It rests with whole cards showing. */
 const cards=[...track.children];cards.forEach(c=>c.classList.remove('r'));
 const copies=cards.map(c=>{const k=c.cloneNode(true);k.setAttribute('aria-hidden','true');k.tabIndex=-1;k.querySelectorAll('img').forEach(i=>i.onerror=()=>{i.onerror=null;i.src='/art-office.svg'});track.appendChild(k);return k});
 const loop=()=>copies[0].offsetLeft-cards[0].offsetLeft;
-let pos=0,last=0,hold=0,paused=still,hover=false,focus=false,seenNow=false,raf=0;
-const tick=t=>{const dt=Math.min(t-(last||t),50);last=t;const w=loop();
- if(!paused&&!hover&&!focus&&t>hold&&w>0){if(Math.abs(track.scrollLeft-pos)>2)pos=track.scrollLeft;pos+=dt*0.045;if(pos>=w)pos-=w;track.scrollLeft=pos}
- else pos=track.scrollLeft;
- raf=seenNow?requestAnimationFrame(tick):0};
-new IntersectionObserver(es=>{seenNow=es[0].isIntersecting;if(seenNow&&!raf){last=0;raf=requestAnimationFrame(tick)}}).observe(track);
-const rest=(ms=3000)=>hold=performance.now()+ms;
-const move=d=>{const w=loop(),step=cards[0].offsetWidth+18;rest();if(d<0&&track.scrollLeft<step)track.scrollLeft+=w;else if(d>0&&track.scrollLeft>=w)track.scrollLeft-=w;track.scrollBy({left:d*step,behavior:still?'auto':'smooth'})};
+let paused=still,hover=false,focus=false,seen=false,started=false,timer,anim=0;
+const step=()=>cards[0].offsetWidth+18;
+const glide=to=>{cancelAnimationFrame(anim);const from=track.scrollLeft,t0=performance.now(),dur=still?0:800;
+ const f=t=>{const k=dur?Math.min(1,(t-t0)/dur):1;track.scrollLeft=from+(to-from)*(1-Math.pow(1-k,3));if(k<1)anim=requestAnimationFrame(f)};anim=requestAnimationFrame(f)};
+const move=d=>{const w=loop(),s=step();let i=Math.round(track.scrollLeft/s);
+ if(d>0&&i>=cards.length){track.scrollLeft-=w;i-=cards.length}else if(d<0&&i<=0){track.scrollLeft+=w;i+=cards.length}glide((i+d)*s)};
+const arm=(wait=3200)=>{clearTimeout(timer);if(seen&&!paused)timer=setTimeout(()=>{if(!hover&&!focus&&!document.hidden)move(1);arm()},wait)};
+const rest=()=>arm(5000);
+/* starts when at least half of the row has been scrolled into view, and stops when it leaves */
+new IntersectionObserver(es=>{seen=es[0].intersectionRatio>=.5;if(seen){if(!started){started=true;track.classList.add('go-in')}arm(2000)}else clearTimeout(timer)},{threshold:[0,.5]}).observe(track);
 track.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')hover=true});track.addEventListener('pointerleave',()=>hover=false);
 track.addEventListener('focusin',e=>focus=e.target.matches(':focus-visible'));track.addEventListener('focusout',()=>focus=false);
-['touchstart','touchmove','touchend','wheel'].forEach(n=>track.addEventListener(n,()=>rest(),{passive:true}));
-const nav=el('div','tnav'),pp=btn('arw','Pause or play the services',paused?'▶':'❚❚',()=>{paused=!paused;hold=0;pp.textContent=paused?'▶':'❚❚'});
-nav.append(btn('arw','Previous services','‹',()=>move(-1)),pp,btn('arw','Next services','›',()=>move(1)));track.before(nav)}
+track.addEventListener('touchstart',()=>{cancelAnimationFrame(anim);clearTimeout(timer)},{passive:true});
+track.addEventListener('touchend',()=>{rest();setTimeout(()=>glide(Math.round(track.scrollLeft/step())*step()),350)},{passive:true});
+const nav=el('div','tnav'),pp=btn('arw','Pause or play the services',paused?'▶':'❚❚',()=>{paused=!paused;pp.textContent=paused?'▶':'❚❚';arm(300)});
+nav.append(btn('arw','Previous services','‹',()=>{move(-1);rest()}),pp,btn('arw','Next services','›',()=>{move(1);rest()}));track.before(nav)}
 
 /* 3. enrolment cards, gallery and page banners */
 document.querySelectorAll('.ec img').forEach((i,j)=>{const back=i.src;i.onerror=()=>{i.onerror=null;i.src=back};i.src=u(P[j?'home':'finger'][0]);i.alt=P[j?'home':'finger'][1]});
