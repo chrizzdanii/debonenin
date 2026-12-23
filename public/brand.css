@@ -7,3 +7,36 @@
 #app.mini .brand img.lg-m{display:block;width:40px;height:40px}
 @media (max-width:760px){.brand img.lg{height:34px}}
 @media (max-width:360px){.nav-in .brand img.lg{height:25px}.nav-in{gap:6px}}
+/* services: continuous glide */
+#services .bento.flow{scroll-snap-type:none;scroll-behavior:auto;padding-top:10px;padding-bottom:18px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent);mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent)}
+#services .flow>a{transition:transform .35s,box-shadow .35s}
+#services .flow>a .pic{overflow:hidden}
+#services .flow>a .pic img{transition:transform .6s}
+#services .flow>a:hover{transform:translateY(-8px);box-shadow:0 22px 40px -18px rgba(91,33,182,.55)}
+#services .flow>a:hover .pic img{transform:scale(1.08)}
+
+/* motion: only for people who have not asked their device to reduce it */
+@media (prefers-reduced-motion:no-preference){
+/* headline, text and buttons arrive in turn */
+.hero .chip,.hero h1,.hero .lead,.hero .cta,.hero .pts,.phero h1,.auth h1{animation:m-up .8s cubic-bezier(.2,.7,.2,1) backwards}
+.hero h1,.phero h1{animation-delay:.1s}.hero .lead{animation-delay:.22s}.hero .cta{animation-delay:.34s}.hero .pts{animation-delay:.46s}
+.hero h1 em{display:inline-block;animation:m-glow 3s ease-in-out 1s 3}
+/* a light sweep across the main buttons */
+.hero .cta .btn:first-child,.band .btn:first-child,.xm-promo a:first-of-type{position:relative;overflow:hidden}
+.hero .cta .btn:first-child::after,.band .btn:first-child::after,.xm-promo a:first-of-type::after{content:'';position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(105deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-140%) skewX(-18deg);animation:m-shine 4.5s ease-in-out 1.5s infinite;pointer-events:none}
+.btn{transition:transform .2s,box-shadow .2s}.btn:active{transform:scale(.96)}
+/* how it works: each step draws its line and pops its number */
+.steps .st b{display:inline-block}.steps .st.in b{animation:m-pop .6s cubic-bezier(.3,1.6,.5,1) calc(var(--d,0ms) + .3s) backwards}
+.steps .st{position:relative}.steps .st::before{content:'';position:absolute;left:22px;right:22px;top:0;height:3px;border-radius:3px;background:linear-gradient(90deg,#5b21b6,#ffae00);transform:scaleX(0);transform-origin:left;transition:transform 1s .35s}
+.steps .st.in::before{transform:scaleX(1)}
+.steps .st.in:hover,.trio>.r.in:hover,.tiles>.r.in:hover,.ec.r.in:hover{transform:translateY(-6px);transition-delay:0s}
+/* questions open smoothly */
+details[open]>:not(summary){animation:m-up .35s ease-out}
+/* reading progress along the top of long pages */
+@supports (animation-timeline:scroll()){.nav::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;background:linear-gradient(90deg,#5b21b6,#ffae00);transform-origin:left;animation:m-bar linear both;animation-timeline:scroll(root)}}
+}
+@keyframes m-up{from{opacity:0;transform:translateY(18px)}}
+@keyframes m-pop{from{opacity:0;transform:scale(.3)}}
+@keyframes m-glow{50%{text-shadow:0 0 22px rgba(255,191,36,.75)}}
+@keyframes m-shine{0%{transform:translateX(-140%) skewX(-18deg)}35%,100%{transform:translateX(340%) skewX(-18deg)}}
+@keyframes m-bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
