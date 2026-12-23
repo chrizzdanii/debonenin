@@ -504,3 +504,36 @@ img,video,canvas{max-width:100%;height:auto}
 .vp{display:grid;grid-template-columns:1fr 1fr;border:2px solid #4c1d95;border-radius:18px;overflow:hidden;margin:14px 0}.vp-main{padding:20px}.vp h3{margin:0 0 6px}.vp-addr{display:flex;gap:8px;font-size:17px;line-height:1.4}.vp-ref{border-top:2px dashed #a78bfa;padding-top:12px}.vp-ref code{font-size:20px;font-weight:800}
 .vp-map{width:100%;height:100%;min-height:260px;border:0}.vp-act{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.vp-wa{background:#128c4a;color:#fff}.vp-ok{text-align:center;margin-bottom:12px}.vp-ok .vp-act,.vp-ok .refrow{justify-content:center}
 @media (max-width:720px){.vp{grid-template-columns:1fr}}
+
+/* ===== phone dashboard. Scoped to #app so the homepage rules in brand.css (.hero, .sec, .foot) cannot squash it ===== */
+@media (max-width:760px){
+  #app .hero{padding:20px 16px;text-align:left}
+  #app .sb .sec{padding:18px 12px 6px}
+  #app .foot{padding:20px 16px 90px}
+  #app .tbar .inst{display:none} /* the install popup replaces this button on phones */
+  #app .bars{padding:0 12px}
+  #app .bar{flex-wrap:wrap}
+  #app .bar>span{flex:1 1 200px}
+  #app .bar>.btn{width:100%;justify-content:center}
+  #app .hero .big{font-size:32px}
+  #app .hero .hf .acct{font-size:12px;line-height:1.5}
+  #app .hero .hf .bt{margin-left:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #app .hero .hf .bt .btn{min-width:0;white-space:normal;text-align:center}
+  /* dashboard order: wallet, add money, services, then the tips */
+  #app #main:has(>.hero){display:flex;flex-direction:column}
+  #app #main:has(>.hero)>*{order:3;flex:none}
+  #app #main>.hero{order:0;margin-bottom:14px}
+  #app #main:has(>.hero)>.cd:has(.tabs){order:2;margin-bottom:14px}
+  #app #main:has(>.hero)>.cd:not(.gcard,.vcard,.banner):not(:has(.tabs)){order:1} /* add money */
+  #app #main>.vcard{order:1;position:relative;padding-right:48px} /* the written help stays near the top for people who need to read it */
+  #app #main>.vcard>div{min-width:0!important;flex:1 1 0!important}
+  #app #main>.vcard>.sq{position:absolute;top:8px;right:8px;border:0;background:none}
+  #app #main>.vcard>.btn{width:100%;justify-content:center}
+  #app #main>.banner{flex-wrap:wrap}
+  #app #main>.banner>div{min-width:200px}
+  #app #main>.banner>.btn{width:100%;justify-content:center}
+  #app .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:20px}
+  #app .tabs .tab{padding:8px 4px;font-size:12px}
+  #app .tabs .ig{grid-column:1/-1}
+  #app .tile.dup{display:none} /* a service listed under two tabs shows once under All Services */
+}

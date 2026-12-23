@@ -297,6 +297,7 @@ function dashboard(m){
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
     if(tabSel==='All Services'){[['Fund Wallet','plus',1,'#/deposit','fund wallet deposit'],['Send Money','send',1,'#/send','send money transfer wallet'],['History','clock',0,'#/transactions','history transactions']].filter(a=>(a[0]+' '+a[4]).toLowerCase().includes(t)).forEach(a=>box.append(tile(a[0],a[1],a[2],a[3],n++)))}
     if(ME.admin&&(tabSel==='Admin'||tabSel==='All Services'))ADM.filter(a=>a[1].toLowerCase().includes(t)).forEach(a=>box.append(tile(a[1],a[2],0,'#/'+a[0],n++)));
+    const seen=new Set();box.querySelectorAll('a.tile').forEach(x=>{const k=x.getAttribute('href');if(seen.has(k))x.classList.add('dup');seen.add(k)}); // hidden on phones only
     if(!box.children.length)box.append(h('p',{class:'mut'},'No service matches your search.'))};
   const tb=h('div',{class:'tabs'});
   const paintTabs=()=>{tb.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.textContent===tabSel))};
