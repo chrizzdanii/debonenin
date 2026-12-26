@@ -28,3 +28,6 @@ var TO={'nin-enrollment-booking':'book','nin-enrollment-office-appointment':'boo
 var to=TO[location.pathname.replace(/^\/|\.html$|\/$/g,'')];if(!to)return;
 function go(){document.querySelectorAll('a[href="/login"],a[href="/register"]').forEach(function(a){a.setAttribute('href',a.getAttribute('href')+'#/'+to)})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go()})();
+
+/* when the owner opens agent prices to everyone, the home page says so */
+fetch('/api/public',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(j=>{const s=document.getElementById('agents');if(!j.allAgents||!s)return;const h=s.querySelector('h2'),p=h&&h.nextElementSibling;if(h)h.textContent='Agent prices are open to everyone right now.';if(p)p.textContent='Create a free account and pay agent prices on every service. No application is needed while this is on.'}).catch(()=>{});

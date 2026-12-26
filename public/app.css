@@ -549,3 +549,5 @@ img,video,canvas{max-width:100%;height:auto}
 .pnames summary{cursor:pointer;font-weight:700;color:var(--y)}.pnames ol{margin:6px 0 0;padding-left:20px}
 @media (max-width:640px){.prow_{grid-template-columns:26px 1fr 44px;border:1px solid var(--line);border-radius:12px;padding:8px}.prow_>.ig{grid-column:2}.prow_>b{grid-row:1}.prow_>.sq{grid-column:3;grid-row:1}.prow_>.fill{grid-column:2;justify-self:stretch;justify-content:center}.formdl .btn{width:100%;justify-content:center}}
 #main input[type=file]{max-width:100%;width:100%;min-width:0;box-sizing:border-box}
+
+.sortbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:14px 0 10px;font-size:13px;color:var(--mut);font-weight:700}.sortbar select{margin-left:4px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--inp);color:var(--txt);font:inherit;font-weight:600;max-width:100%}

@@ -242,6 +242,6 @@ var DVChat = (function () {
     /* words that were mis-spelled and what they were read as, so the assistant can say "I read walet as wallet" */
   function fixes(idx, q) { const out = []; for (const w of rawWords(q)) { if (STOPN.has(w) || w.length < 4 || /^\d+$/.test(w) || idx.vocab[canon(stem(w))] || idx.vocab[w]) continue; const r = resolve(idx, canon(stem(w))); if (r && r !== w && dist(w, r, 3) <= 3 && !out.some(x => x[0] === w)) out.push([w, r]) } return out.slice(0, 3) }
 
-  return { build, ask, fixes, searchSections, hiWords, tokens, stem, norm, smalltalk, queryTokens, scoreDocs, resolve };
+  return { show, build, ask, fixes, searchSections, hiWords, tokens, stem, norm, smalltalk, queryTokens, scoreDocs, resolve };
 })();
 if (typeof module !== 'undefined') module.exports = DVChat;

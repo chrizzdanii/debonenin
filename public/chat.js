@@ -83,12 +83,29 @@ const TALK = {
 };
 
 /* ---------- the answer ---------- */
+const MORE_RE = /^(yes|yeah|ok(ay)?|sure|more|continue|go on|and then|then what|what next|next)$|\b(tell me more|more (details|info|about (it|that|this))|explain( (it|that|this|more|further|better))?$|i (do not|don'?t|dont) understand)/i;
+const REF_RE = /\b(it|its|that|this|them|those|these|one)\b|^(and|what about|how about|also|so|then|why|what of)\b/i;
+const lastCtx = () => { for (let i = CHAT.msgs.length - 1; i >= 0; i--) if (CHAT.msgs[i].ctx) return CHAT.msgs[i].ctx; return null; }; // read from the saved chat, so it survives a page reload
+function followUp(q, idx, adm) {
+  const c = lastCtx(); if (!c) return null; const t = q.trim().replace(/[?.!]+$/, '');
+  if (c.keys && REF_RE.test(t) && PRICE_RE.test(t) && !svcMatch(t).length) { const list = c.keys.map(k => SV[k]).filter(Boolean); if (list.length) return { blocks: priceBlocks(list), chips: ['How do I run it?'], ctx: c, price: true }; }
+  if (c.priceQ && REF_RE.test(t) && PRICE_RE.test(t) && !svcMatch(t).length) { const x = liveAnswer(c.topic); if (x) return { blocks: x.blocks, chips: x.chips || [], ctx: c, price: true }; }
+  if (MORE_RE.test(t) && c.sec && idx.secs[c.sec]) {
+    const seen = c.seen || [], next = idx.secs[c.sec].docs.filter(d => !seen.includes(d.i) && (adm || !d.admin) && d.i > seen[0]).slice(0, 3);
+    if (next.length) return { blocks: [{ t: 'p', text: 'More on **' + c.title + '**:' }, ...next.map(d => d.type === 'li' ? { t: 'list', items: [d.text] } : DVChat.show(d))], chips: ['Tell me more'], ctx: { ...c, seen: seen.concat(next.map(d => d.i)) }, src: { id: c.sec, title: c.title } };
+    return { blocks: [{ t: 'p', text: 'That is all I have on **' + c.title + '**. Which part is not clear? Ask it in your own words, or chat with support.' }], chips: [], ctx: c, wa: true };
+  }
+  if (!REF_RE.test(t) || !c.topic) return null;
+  const r = DVChat.ask(idx, c.topic + ' ' + t, { admin: adm });
+  return r.kind === 'answer' ? { blocks: r.blocks, chips: ['Tell me more', ...r.related.map(x => x.q)], src: r.src, ctx: { ...c, sec: r.src && r.src.id, title: r.src && r.src.title, seen: [r.docId] } } : null;
+}
 async function chatReply(q) {
   const me = cMe(); if (me && me.admin && typeof loadAdminPart === 'function') { try { await loadAdminPart() } catch {} }
   const idx = chatIndex(), st = DVChat.smalltalk(q);
+  const fu = followUp(q, idx, !!(me && me.admin)); if (fu) { CHAT.lastPrice = !!fu.price; return fu; }
   if (st) return TALK[st.kind]();
   const live = liveAnswer(q);
-  if (live) { CHAT.lastPrice = !!live.price; return { blocks: live.blocks, chips: live.chips || [], wa: live.wa, go: live.go, src: null, live: true } }
+  if (live) { CHAT.lastPrice = !!live.price; const keys = live.price ? svcMatch(q).map(s => s.key) : []; return { ctx: keys.length ? { keys, topic: q } : PRICE_RE.test(q) ? { topic: q, priceQ: true } : null, blocks: live.blocks, chips: live.chips || [], wa: live.wa, go: live.go, src: null, live: true } }
   CHAT.lastPrice = false;
   const adm = !!(me && me.admin); let r = DVChat.ask(idx, q, { admin: adm });
   if (CHAT.lastQ && (/^(and|what about|how about|also|then|so|for|why|what of|is it|does it|can i)\b/i.test(q.trim()) || (DVChat.tokens(q).length <= 2 && r.kind !== 'answer'))) { // a short follow-up: read it together with the last question
@@ -98,7 +115,7 @@ async function chatReply(q) {
     CHAT.lastQ = q; const pre = [];
     const fx = DVChat.fixes ? DVChat.fixes(idx, q) : []; if (fx.length) pre.push({ t: 'p', text: 'I read ' + fx.map(x => '“' + x[0] + '” as “' + x[1] + '”').join(' and ') + '.' });
     if (r.guess) pre.push({ t: 'p', text: 'I am not fully sure, but I think you are asking: “' + (r.said || (r.src && r.src.title) || 'this') + '”.' });
-    return { blocks: pre.concat(r.blocks), chips: r.related.map(x => x.q), src: r.src, wa: false }
+    return { blocks: pre.concat(r.blocks), chips: ['Tell me more', ...r.related.map(x => x.q)], src: r.src, wa: false, ctx: { topic: r.said || (r.src && r.src.title) || q, sec: r.src && r.src.id, title: r.src && r.src.title, seen: [r.docId] } }
   }
   return { blocks: [{ t: 'p', text: 'I am not sure I understood that. I can only answer questions about DEBONE Digital Hub. Try asking in other words, or pick one of these:' }], chips: r.related.length ? r.related.map(x => x.q) : WELCOME_CHIPS(), src: null, wa: true, low: true };
 }
@@ -189,6 +206,6 @@ async function chatAsk(q, byVoice) {
   const dots = h('div', { class: 'cm b' }, h('span', { class: 'chata sm' }, ic('spark', 14)), h('div', { class: 'cb typing', 'aria-label': 'Typing' }, h('i'), h('i'), h('i'))); CHAT.log.append(dots); CHAT.log.scrollTop = CHAT.log.scrollHeight;
   let r; try { r = await chatReply(q) } catch (e) { r = { blocks: [{ t: 'p', text: 'Sorry, something went wrong on my side. Please try again, or open the Guide.' }], chips: WELCOME_CHIPS(), wa: true } }
   await new Promise(ok => setTimeout(ok, 280));
-  CHAT.msgs.push({ r: 'b', blocks: r.blocks, chips: r.chips, src: r.src || null, wa: !!r.wa, go: r.go || null }); chatSave(); CHAT.busy = false; chatPaint(false);
+  CHAT.msgs.push({ r: 'b', blocks: r.blocks, chips: r.chips, src: r.src || null, wa: !!r.wa, go: r.go || null, ctx: r.ctx || null }); chatSave(); CHAT.busy = false; chatPaint(false);
   if (CHAT.speak || byVoice) chatSay(r.blocks); // asked by voice: the answer is read back, like a conversation
 }

@@ -359,7 +359,7 @@ app.use('/api', (req, res, next) => { // blocks requests that come from other we
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && !req.is('application/json')) ? res.status(415).json({ ok: false, msg: 'Unsupported request.' }) : next()); // JSON only (also stops cross-site form posts)
 const smallJson = express.json({ limit: '50kb', verify: (req, res, buf) => { req.raw = buf; } });
-app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start', '/api/book/list', '/api/book/submit', '/api/admin/book/form'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
+app.use((req, res, next) => ['/api/transfer/proof', '/api/agent/apply', '/api/register', '/api/manual/submit', '/api/bulk/preview', '/api/admin/bulkinvite/preview', '/api/admin/bulkinvite/start', '/api/book/list', '/api/book/submit', '/api/admin/book/form', '/api/admin/activity/office'].includes(req.path) ? next() : smallJson(req, res, next)); // receipt photos and uploaded invitation lists are parsed later, only for logged-in users (the admin)
 app.use('/api', (req, res, next) => { // remembers when prices last changed, shown on every price list
   const price = ['/admin/price', '/admin/vtu/save', '/admin/sync-prices'].includes(req.path) || (req.path === '/admin/manual/prices' && req.body && req.body.rows);
   if (req.method === 'POST' && price) { const send = res.json.bind(res); res.json = b => { if (b && b.ok) setSet('prices_updated_at', new Date().toISOString()).catch(() => {}).then(() => send(b)); else send(b); return res; }; }
@@ -380,7 +380,7 @@ const touch = async (uid, login) => {
   if (!(await seenCheck())) return;
   try {
     if (login) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_login=now(), last_seen=now() WHERE id=?', uid); }
-    else if (Date.now() - (seenAt.get(uid) || 0) > 5 * 60e3) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_seen=now() WHERE id=?', uid); }
+    else if (Date.now() - (seenAt.get(uid) || 0) > 2 * 60e3) { seenAt.set(uid, Date.now()); await run('UPDATE users SET last_seen=now() WHERE id=?', uid); }
     if (seenAt.size > 5000) seenAt.clear();
   } catch (e) { console.error('touch', e.message); }
 };
@@ -502,7 +502,7 @@ app.post('/api/login', limit('login', 10, 15 * 60e3), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => req.session.destroy(() => res.clearCookie('dv.sid').json({ ok: true })));
-app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', states: STATES, ...(PRO ? await PRO.publicInfo() : {}) }); }));
+app.post('/api/public', wrap(async (req, res) => { const c = await cfgAll(); res.json({ whatsapp: c.whatsapp || E.WHATSAPP || '', regMode: c.reg_mode || 'open', allAgents: c.all_agents === '1', states: STATES, ...(PRO ? await PRO.publicInfo() : {}) }); }));
 const bankAccounts = c => [1, 2].map(i => ({ bank: c['bank' + i + '_bank'] || E['BANK' + i + '_BANK'] || '', name: c['bank' + i + '_name'] || E['BANK' + i + '_NAME'] || '', number: c['bank' + i + '_number'] || E['BANK' + i + '_NUMBER'] || '' })).filter(b => b.bank && b.number);
 app.post('/api/me', auth, wrap(async (req, res) => {
   const [rows, t, pend, c, SP] = await Promise.all([all('SELECT k,price,price_ind,cost,active,agent_only FROM prices'),
@@ -774,7 +774,7 @@ async function checkReq(row, force, admin) {
   if ((['completed', 'complete', 'success', 'successful', 'done'].includes(s) && (pdf || hasData)) || (!s && pdf)) { // completed only when a real result arrives
     const out = { data: prune(scrub(d || {})), photo: photoOf(r) || null, pdf: pdf || null };
     if (row.svc === 'bvn_retrieval') out.data = prune({ phone: d && d.phone || String(row.input).split('|')[0], bvn: d && d.bvn, ...(d && Array.isArray(d.bvns) && d.bvns.length > 1 ? { all_bvns_found: d.bvns.join(', ') } : {}) });
-    if ((await run("UPDATE reqs SET status='completed',result=? WHERE id=? AND status='pending'", JSON.stringify(out), row.id)).changes) {
+    if ((await run("UPDATE reqs SET status='completed',checked=now(),result=? WHERE id=? AND status='pending'", JSON.stringify(out), row.id)).changes) {
       try { const u = (await q('SELECT id,email FROM users WHERE id=?', row.uid)) || { id: row.uid, email: '' }; await archive(u, { key: row.svc, label: row.label }, { out: {} }, { pdf_base64: pdf || null, ...r }, 'completed', row.price); } catch {}
       await orderReady(row.uid, row.label);
     }
@@ -835,6 +835,7 @@ app.post('/api/paystack/webhook', wrap(async (req, res) => {
 
 /* ---------- admin ---------- */
 const adm = [auth, adminOnly];
+require('./activity.js')(app, { all, wrap, getSet, setSet, adm, audit, ADMIN });
 /* ---------- guide: the admin chapters are sent only to the admin (the customer chapters are a normal public file) ---------- */
 const GUIDE_ADMIN = require('./guide-admin.js'), GUIDE_ROLES = require('./guide-roles.js');
 /* each role gets only its own chapters; the admin gets all of them */
@@ -1082,7 +1083,21 @@ app.post('/api/admin/invite/delete', adm, wrap(async (req, res) => { await run('
 app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const s = '%' + String(req.body.q || '').trim().toLowerCase() + '%';
   await seenCheck();
-  res.json({ ok: true, seen: SEEN_OK, rows: await all("SELECT id,name,email,phone,agent_status,bal,active,totp_on" + (SEEN_OK ? ',last_login,last_seen' : '') + (FUN && await FUN.ready() ? ',last_page,last_page_at' : '') + " FROM users WHERE lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ? ORDER BY id DESC LIMIT 300", s, s, s) });
+  // Sorting and filtering happen here, over every account, before the 300 limit. Only these fixed choices reach the SQL.
+  const funded = "(SELECT COALESCE(SUM(amt),0) FROM tx WHERE tx.uid=users.id AND tx.status='credited')";
+  const SORTS = { joined: 'id', name: "lower(COALESCE(NULLIF(name,''),email))", email: 'lower(email)', balance: 'bal', funded, ...(SEEN_OK ? { active: 'COALESCE(last_seen,last_login)' } : {}) };
+  const SHOW = {
+    all: 'TRUE',
+    never: "NOT EXISTS (SELECT 1 FROM tx WHERE tx.uid=users.id AND tx.status='credited')",
+    unfinished: "EXISTS (SELECT 1 FROM pay WHERE pay.uid=users.id AND pay.status='pending') AND NOT EXISTS (SELECT 1 FROM pay WHERE pay.uid=users.id AND pay.status='paid')",
+    ...(SEEN_OK ? { online: "last_seen > now() - interval '5 minutes'", today: "last_seen > now() - interval '24 hours'", away: "COALESCE(last_seen,last_login,created) < now() - interval '30 days'" } : {})
+  };
+  const pick = (m, k, d) => Object.prototype.hasOwnProperty.call(m, k) ? k : d;
+  const sort = pick(SORTS, req.body.sort, 'joined'), show = pick(SHOW, req.body.show, 'all'), dir = req.body.dir === 'asc' ? 'ASC' : 'DESC';
+  const rows = await all('SELECT id,name,email,phone,agent_status,bal,active,totp_on,created,' + funded + ' AS funded' + (SEEN_OK ? ",last_login,last_seen,COALESCE(last_seen > now() - interval '5 minutes', false) AS online" : '') + (FUN && await FUN.ready() ? ',last_page,last_page_at' : '')
+    + " FROM users WHERE (lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ?) AND " + SHOW[show] + ' ORDER BY ' + SORTS[sort] + ' ' + dir + ' NULLS LAST, id DESC LIMIT 300', s, s, s);
+  const online = SEEN_OK ? Number((await q("SELECT COUNT(*) n FROM users WHERE last_seen > now() - interval '5 minutes'")).n) : null;
+  res.json({ ok: true, seen: SEEN_OK, online, sort, show, rows });
 }));
 /* ---------- admin turns off a user's two-step login (lost phone). Check the person's identity first. The user is signed out everywhere and told by notice and email. ---------- */
 app.post('/api/admin/user/2fa-reset', adm, limit('2fareset', 20, 60 * 60e3), wrap(async (req, res) => {

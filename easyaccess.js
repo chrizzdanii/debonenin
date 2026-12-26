@@ -264,7 +264,7 @@ module.exports = function install(c) {
     if (meta.kind === 'electricity' || meta.kind === 'exam') data.Message = note || 'Your order was delivered, but the token or PINs did not reach us automatically. Contact support and quote this order.';
     else if (note) data.Message = note;
     data['Amount paid'] = N(row.price);
-    if (!(await run("UPDATE reqs SET status='completed', result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return 'closed';
+    if (!(await run("UPDATE reqs SET status='completed', checked=now(), result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return 'closed';
     if (meta.kind === 'electricity' || meta.kind === 'exam') await audit('system', 'vtu_delivered_check_token', row.label + ' #' + row.id + ': delivered, but the token/PINs must be sent to the customer from the provider dashboard');
     const u = (await q('SELECT id,email FROM users WHERE id=?', row.uid)) || { id: row.uid, email: '' };
     await archive(u, { svc: row.svc, label: row.label, ident: meta.ident, price: row.price }, 'completed', data, j); await orderReady(row.uid, row.label); return 'completed';
@@ -339,7 +339,7 @@ module.exports = function install(c) {
     const row = await q('SELECT * FROM reqs WHERE id=?', Number(req.body.id) || 0); if (!row) return res.json({ ok: false, msg: 'Request not found.' });
     let meta = {}; try { meta = JSON.parse(row.input || '{}'); } catch {}
     const data = { ...(meta.info || {}), 'Amount paid': N(row.price), Message: String(req.body.note || 'Delivered.').slice(0, 300) };
-    if (!(await run("UPDATE reqs SET status='completed', result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return res.json({ ok: false, msg: 'This request is already closed.' });
+    if (!(await run("UPDATE reqs SET status='completed', checked=now(), result=? WHERE id=? AND status IN ('pending','review')", JSON.stringify({ data, pdf: null }), row.id)).changes) return res.json({ ok: false, msg: 'This request is already closed.' });
     await audit(req.user.email, 'complete_request', row.label + ' #' + row.id); await orderReady(row.uid, row.label); res.json({ ok: true, msg: 'Marked as delivered. The customer keeps the charge.' });
   }));
 

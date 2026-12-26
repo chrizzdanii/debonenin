@@ -43,7 +43,7 @@ try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light
 const flipTheme=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch{}};
 const ic=(n,s=18)=>h('span',{class:'ic',html:'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(I[n]||'')+'</svg>'});
 const N=n=>'₦'+Number(n||0).toLocaleString('en-NG');
-const fmt=s=>{const t=String(s),d=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t)?t:t.replace(' ','T')+'Z');return isNaN(d)?s:d.toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'})};
+const fmt=s=>{const t=String(s),d=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t)?t:t.replace(' ','T')+'Z');if(isNaN(d))return s;const o=d.toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'});(window.DV_TIMES=window.DV_TIMES||{})[o]=d.getTime();return o};
 const apiRaw=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json().catch(()=>({ok:false,msg:'The service is temporarily unavailable. Before trying again, check Transactions to see whether you were charged.'}))).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
 let _pend=0,_pt=0;
 const api=(a,d)=>{_pend++;clearTimeout(_pt);_pt=setTimeout(()=>{if(_pend>0)document.documentElement.classList.add('loading')},300);
@@ -126,7 +126,7 @@ async function authView(){
   const setType=k=>{acct=k;tC.classList.toggle('on',k==='customer');tA.classList.toggle('on',k==='agent');tC.setAttribute('aria-pressed',String(k==='customer'));tA.setAttribute('aria-pressed',String(k==='agent'));paint();msg.textContent=''};
   const typeW=h('div',{},h('label',{class:'lbl'},'I am registering as'),h('div',{class:'atypes',role:'group','aria-label':'Account type'},tC,tA));
   const nmW=h('div',{class:'hide'},h('label',{class:'lbl'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Mobile number'),h('div',{class:'ig'},ic('phone'),phone),pub.regMode==='invite'&&!AGT?[h('label',{class:'lbl'},'Invite code'),h('div',{class:'ig'},ic('badge'),invite),h('p',{class:'mut',style:'font-size:12px;margin-top:6px'},'Registration is by invitation. Ask us for a code.')]:null,trap);
-  const acW=h('div',{class:'hide'},typeW);
+  const acW=h('div',{class:'hide'},pub.allAgents?h('div',{class:'areq'},h('b',{},'Agent prices are open to everyone right now'),h('p',{},'Just create your account. You get agent prices and agent services with no application or ID upload while this offer is on.')):typeW);
   const pwBar=h('i',{}),pwTxt=h('span',{class:'mut'},'Use at least 8 characters. A mix of letters and numbers is stronger.');
   const pwBox=h('div',{class:'pwm hide'},h('div',{class:'pwb'},pwBar),pwTxt);
   pass.addEventListener('input',()=>{const v=pass.value;let s=0;if(v.length>=8)s++;if(v.length>=12)s++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))s++;if(/\d/.test(v))s++;if(/[^A-Za-z0-9]/.test(v))s++;const lv=!v?0:v.length<8?1:s<=2?2:s<=3?3:4;pwBar.style.width=[0,25,50,75,100][lv]+'%';pwBar.className='l'+lv;pwTxt.textContent=[ 'Use at least 8 characters. A mix of letters and numbers is stronger.','Too short. Use at least 8 characters.','Okay. Add numbers or capital letters to make it stronger.','Good password.','Strong password.'][lv]});
@@ -157,6 +157,7 @@ async function authView(){
   if(pub.regMode==='closed'){sw.classList.add('hide');q.textContent='New registrations are closed right now. Please contact support.'}
   sw.onclick=e=>{e.preventDefault();reg=!reg;nmW.classList.toggle('hide',!reg);acW.classList.toggle('hide',!reg);agW.classList.toggle('hide',!reg);pass.autocomplete=reg?'new-password':'current-password';pass.placeholder=reg?'At least 8 characters':'Password';paint();q.textContent=reg?'Already registered? ':"Don't have an account? ";sw.textContent=reg?'Sign in':'Create one now';msg.textContent='';setUrl();pwBox.classList.toggle('hide',!reg)};
   if((/^\/(register|signup)\/?$/.test(location.pathname)||/[?&](signup|type=agent)/.test(location.search))&&pub.regMode!=='closed'){sw.onclick({preventDefault(){}});if(/[?&]type=agent/.test(location.search))setType('agent')}
+  if(pub.allAgents&&!agOk&&acct==='agent')setType('customer');
   setUrl();
   if(AGT){const lk=await api('agentlink/check',{token:AGT});sw.classList.add('hide');q.textContent='';
     if(lk.valid){agOk=true;sw.onclick({preventDefault(){}});sw.classList.add('hide');q.textContent='';title.textContent=lk.business?'Welcome, '+lk.business:'Agent registration';if(lk.email)agSub='You were invited to join as a verified agent. This invitation was made for '+lk.email+'. It works once and only for you, so please do not share it.';sub.textContent=agSub||'You were invited to join as a verified agent. This link works once and only for you, so please do not share it.';if(lk.email){email.value=lk.email;email.readOnly=true;email.setAttribute('aria-readonly','true');email.style.opacity='.8'}typeW.classList.add('hide');acct='customer';paint()}
@@ -204,10 +205,10 @@ function buildPages(list){
 const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/funnel','Sign-up Funnel','chart'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/manual','Modification Jobs','badge'],['a/bookings','Enrolment Bookings','clock'],['a/announce','Email Announcements','send'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
   ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
+  ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
   ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['send','Send Money','send'],['transactions','Transactions','swap']]],
   ...(VTU.navItems().length?[['DATA, TV & BILLS',VTU.navItems()]]:[]),
-  ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ['NIN & BVN MODIFICATION',MAN.navItems()],
   ['BOOKING & BULK',[...BOOKING.navItems(),...BULKUP.navItems()]],
   ['NIN SERVICES',[['ipe','IPE Clearance','shield'],['personalization','NIN Personalisation','badge'],['validation','NIN Validation','circle']]],
@@ -297,6 +298,8 @@ function dashboard(m){
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
     if(tabSel==='All Services'){[['Fund Wallet','plus',1,'#/deposit','fund wallet deposit'],['Send Money','send',1,'#/send','send money transfer wallet'],['History','clock',0,'#/transactions','history transactions']].filter(a=>(a[0]+' '+a[4]).toLowerCase().includes(t)).forEach(a=>box.append(tile(a[0],a[1],a[2],a[3],n++)))}
     if(ME.admin&&(tabSel==='Admin'||tabSel==='All Services'))ADM.filter(a=>a[1].toLowerCase().includes(t)).forEach(a=>box.append(tile(a[1],a[2],0,'#/'+a[0],n++)));
+    const FIRST=['nin','deposit','phone','bvn','bvnret','demo'],rank=x=>{const id=x.getAttribute('href').slice(2),i=FIRST.indexOf(id);if(i>=0)return i;const p=PAGES.find(y=>y.id===id);return id.startsWith('a/')?90:p&&p.tab==='NIN Agency'?10:MAN.tiles().some(y=>y.id===id)?11:p?30:20};
+    [...box.querySelectorAll('a.tile')].sort((a,b)=>rank(a)-rank(b)).forEach((x,i)=>{box.append(x);x.firstChild.className='tc c'+(i%5)});
     const seen=new Set();box.querySelectorAll('a.tile').forEach(x=>{const k=x.getAttribute('href');if(seen.has(k))x.classList.add('dup');seen.add(k)}); // hidden on phones only
     if(!box.children.length)box.append(h('p',{class:'mut'},'No service matches your search.'))};
   const tb=h('div',{class:'tabs'});
@@ -304,7 +307,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),VOICE.card()||'',fundStart()||'',guideCard()||'',agentBanner()||'',h('div',{class:'cd pad'},tb,box));paintTabs();draw();
+  m.append(hero(),h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),fundStart()||'',agentBanner()||'',VOICE.card()||'',guideCard()||'');paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -672,10 +675,15 @@ async function customerDialog(id){
 function aUsers(m){
   m.append(crumb(['Dashboard'],['Admin'],['Users']),titleRow('users','Users','Admin'));
   const s=h('input',{placeholder:'Search by name, email or phone',autocomplete:'off'}),list=h('div',{class:'cd pad ov',style:'margin-top:20px'});
-  const load=async()=>{const r=await api('admin/users',{q:s.value});list.replaceChildren();
-    if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search.'));return}
+  const pickOne=(opts,label)=>{const e=h('select',{'aria-label':label},opts.map(([v,t])=>h('option',{value:v},t)));e.onchange=()=>load();return e};
+  const show=pickOne([['all','Everyone'],['online','Online now'],['today','Active in last 24 hours'],['away','Away 30 days or more'],['never','Never funded wallet'],['unfinished','Started payment, never finished']],'Show'),
+    by=pickOne([['joined','Date joined'],['active','Last active'],['name','Name'],['email','Email'],['balance','Wallet balance'],['funded','Total funded']],'Sort by'),
+    order=pickOne([['desc','Descending (newest / highest first)'],['asc','Ascending (oldest / lowest / A to Z)']],'Order'),count=h('span',{class:'badge'});
+  const load=async()=>{const r=await api('admin/users',{q:s.value,show:show.value,sort:by.value,dir:order.value});list.replaceChildren();
+    count.textContent=r.online==null?'':r.online+' online now';count.hidden=r.online==null;
+    if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search or filter.'));return}
     const bl=await api('admin/p2p/blocked');const blocked=new Set(bl&&bl.ok?bl.ids:[]);
-    const t=h('table',{class:'tbl'},h('tr',{},['Name','Email','Phone','Balance','Last active','Last page','Status','Agent',''].map(x=>h('th',{},x))));
+    const t=h('table',{class:'tbl','data-sort':'off'},h('tr',{},['Name','Email','Phone','Balance','Funded','Joined','Last active','Last page','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
@@ -685,10 +693,10 @@ function aUsers(m){
       const t2=u.totp_on&&!self?h('button',{class:'btn out sm',on:{click:async()=>{if(!await askOK('Turn off two-step login for '+u.email+'?\n\nOnly do this after you have confirmed it is really the owner (registered email, phone number, recent transactions). The user will be signed out on every device and notified.'))return;const x=await api('admin/user/2fa-reset',{id:u.id});toast(x.msg);if(x.ok)load()}}},'Reset 2-step'):null;
       const bk=!self&&bl&&bl.ok&&!(u.email===ME.email)?h('button',{class:'btn out sm',on:{click:async()=>{const on=!blocked.has(u.id);if(!await askOK((on?'Stop ':'Allow ')+u.email+(on?' from sending money to other users? They can still receive money and use everything else.':' to send money to other users again?')))return;const x=await api('admin/p2p/block',{id:u.id,blocked:on});toast(x.msg);if(x.ok)load()}}},blocked.has(u.id)?'Allow sending':'Block sending'):null;
       const rs=h('button',{class:'btn out sm',on:{click:async()=>{if(!await askOK('Set a temporary password for '+u.email+'?'))return;const x=await api('admin/user/reset',{id:u.id});if(x.ok)modal('Temporary password',h('p',{class:'mut'},'Share this with '+u.email+' privately. They can change it under Profile Settings.'),h('div',{class:'ig',style:'margin-top:12px'},ic('lock'),h('input',{readonly:'',value:x.temp})));else toast(x.msg)}}},'Reset password');
-      t.append(h('tr',{},h('td',{},h('button',{class:'btn out sm',title:'View full details',on:{click:()=>customerDialog(u.id)}},u.name||'View details')),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{class:'mut',style:'white-space:nowrap',title:u.last_login?'Last login: '+fmt(u.last_login):''},r.seen===false?h('span',{title:'Run supabase/8-last-active.sql in Supabase once to turn this on'},'Setup needed'):u.last_seen||u.last_login?fmt(u.last_seen||u.last_login):'Not yet'),h('td',{class:'mut',title:u.last_page_at?fmt(u.last_page_at):''},u.last_page?FUNNEL.say(u.last_page):'—'),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
+      t.append(h('tr',{},h('td',{},h('button',{class:'btn out sm',title:'View full details',on:{click:()=>customerDialog(u.id)}},u.name||'View details')),h('td',{},u.email),h('td',{class:'mut'},u.phone||'—'),h('td',{style:'font-weight:700'},N(u.bal)),h('td',{},N(u.funded)),h('td',{class:'mut'},u.created?fmt(u.created):'—'),h('td',{class:'mut',style:'white-space:nowrap',title:u.last_login?'Last login: '+fmt(u.last_login):''},u.online?h('span',{class:'badge'},'● Online'):r.seen===false?h('span',{title:'Run supabase/8-last-active.sql in Supabase once to turn this on'},'Setup needed'):u.last_seen||u.last_login?fmt(u.last_seen||u.last_login):'Not yet'),h('td',{class:'mut',title:u.last_page_at?fmt(u.last_page_at):''},u.last_page?FUNNEL.say(u.last_page):'—'),h('td',{},h('span',{class:'badge '+(u.active?'':'r')},u.active?'Active':'Suspended')),h('td',{},h('span',{class:'badge '+(u.agent_status==='approved'||u.agent_status==='staff'?'':u.agent_status==='pending'?'y':'r')},u.agent_status==='staff'?'staff':u.agent_status==='approved'?'verified':u.agent_status==='pending'?'waiting':u.agent_status==='rejected'?'rejected':'not verified')),h('td',{style:'display:flex;gap:8px;flex-wrap:wrap'},fb,st,rs,t2,bk,sb,ag)))});
     list.append(t)};
   let tm;s.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(load,300)});
-  m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),list);load();
+  m.append(h('div',{class:'ig',style:'max-width:420px'},ic('search',16),s),h('div',{class:'sortbar'},h('label',{},'Show ',show),h('label',{},'Sort by ',by),h('label',{},'Order ',order),count),list);load();
 }
 function showCodes(c,codes,done){ // the 8 recovery codes are shown ONCE: save them, they are never shown again
   const txt=codes.join('\n'),ok=h('input',{type:'checkbox','aria-label':'I saved my recovery codes'}),fin=h('button',{class:'btn',disabled:''},'Done');
@@ -728,6 +736,21 @@ function aSettings(m){
   m.append(h('div',{class:'cd pad',style:'max-width:620px'},h('label',{class:'lbl',style:'margin-top:0'},'Support WhatsApp number (country code, no +)'),h('div',{class:'ig'},ic('wa'),wa),msg,b),
     h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px'},h('h3',{style:'margin:0 0 8px'},'Paystack'),h('span',{class:'badge '+(CF.paystack?'':'r')},CF.paystack?'Key is set':'Key is not set'),
       h('p',{class:'mut',style:'margin:12px 0 8px'},'In your Paystack dashboard, set this as the webhook URL:'),h('div',{class:'ig'},ic('globe'),h('input',{readonly:'',value:hook}),h('button',{'aria-label':'Copy',on:{click:()=>copyTxt(hook)}},ic('copy',16)))));
+  const act=h('input',{type:'checkbox'}),actCard=h('div',{class:'cd pad',style:'max-width:620px;margin-top:20px'},h('h3',{style:'margin:0 0 8px'},'Recent activity popup'),h('p',{class:'mut',style:'margin-bottom:10px'},'Shows visitors real payments and completed services from the last 3 days, with no names. When nothing has happened, nothing shows.'),h('label',{class:'optt'},act,'Show the popup'));
+  api('admin/activity').then(x=>{act.checked=!!x.on});act.onchange=async()=>{const x=await api('admin/activity',{on:act.checked});if(x.ok)toast(x.on?'Popup is on.':'Popup is off.')};m.append(actCard);
+  const box=h('textarea',{rows:5,style:'width:100%',placeholder:'24/12/2026, nin enrolment, 5000, R0012\n25/12/2026, photo, 20000, R0013'}),note=h('p',{class:'mut',role:'status',style:'margin:8px 0;white-space:pre-line'}),saved=h('div'),add=h('button',{class:'btn'},'Add records');
+  const office=async body=>{const x=await api('admin/activity/office',body);if(!x.ok){note.textContent=x.msg;return}
+    note.textContent=(body.lines||body.file?x.added+' added.'+(x.bad.length?'\n'+x.bad.join('\n'):'')+'\n':'')+'Services you can type: '+x.kinds.join(', ')+'.';if(body.lines&&!x.bad.length)box.value='';
+    saved.replaceChildren(...x.rows.map(r=>h('div',{class:'rowk'},h('span',{},r.day+' · '+r.what+(r.amt?' · '+N(r.amt):'')+' · '+r.ref),h('button',{class:'btn out sm',on:{click:()=>office({remove:r.ref})}},'Remove'))))};
+  add.onclick=()=>office({lines:box.value});
+  const file=h('input',{type:'file',accept:'.xlsx,.csv','aria-label':'Excel file of office records',style:'display:block;margin:6px 0'});
+  file.onchange=()=>{const f=file.files[0];if(!f)return;if(f.size>2e6){note.textContent='That file is too big. Keep it under 2 MB.';return}const fr=new FileReader();fr.onload=async()=>{note.textContent='Reading your file…';await office({file:fr.result});file.value=''};fr.readAsDataURL(f)};
+  const sample=h('button',{class:'btn out sm',type:'button',on:{click:()=>h('a',{href:URL.createObjectURL(new Blob(['Date,Service,Amount,Receipt number\n'],{type:'text/csv'})),download:'office-records-template.csv'}).click()}},'Download template');office({});
+  const mbox=h('textarea',{rows:5,style:'width:100%',placeholder:'NIN slip download is available on your dashboard'}),mnote=h('p',{class:'mut',role:'status',style:'margin:8px 0;white-space:pre-line'}),msave=h('button',{class:'btn'},'Save messages');
+  const msgs=async body=>{const x=await api('admin/activity/messages',body);if(!x.ok){mnote.textContent=x.msg;return}if(!x.bad.length)mbox.value=x.list.join('\n');mnote.textContent=body.lines==null?'':x.list.length+' saved.'+(x.bad.length?'\n'+x.bad.join('\n'):'')};
+  msave.onclick=()=>msgs({lines:mbox.value});msgs({});
+  actCard.append(h('h4',{style:'margin:14px 0 4px'},'Your messages'),h('p',{class:'mut',style:'margin-bottom:8px'},'One per line: offers, price promos, services. They show in the popup as "From DEBONE".'),mbox,msave,mnote);
+  actCard.append(h('h4',{style:'margin:14px 0 4px'},'Office records'),h('p',{class:'mut',style:'margin-bottom:8px'},'Real sales and services only, one per line: date, service, amount, receipt number. Leave the amount empty if you prefer. Records show for 14 days. Receipt numbers are never shown to visitors.'),box,add,h('p',{class:'mut',style:'margin:14px 0 4px'},'Or upload an Excel (.xlsx) or CSV file with four columns: Date, Service, Amount, Receipt number.'),file,sample,note,saved);
   twofaCard(m);
 }
 async function aTransfers(m){
@@ -810,7 +833,7 @@ async function aRequests(m){
 
 /* ===== agent verification ===== */
 function agentBanner(){
-  const st=ME.agentStatus||'none';if(ME.admin||ME.staff||st==='approved')return null;
+  const st=ME.agentStatus||'none';if(ME.admin||ME.staff||ME.agent||st==='approved')return null;
   const txt=st==='pending'?['Your agent application is being reviewed','You can keep using every service meanwhile. Agent prices apply as soon as it is approved.']:st==='rejected'?['Your agent application was not approved','Open it to see the reason and apply again.']:['Become a verified agent and pay lower prices','Everyone can use every service. Verified agents get the lower agent price on all of them. Apply once; it takes about 2 minutes.'];
   return h('a',{class:'cd pad banner',href:'#/agent',style:'display:flex;gap:14px;align-items:center;margin-bottom:20px;border-color:var(--y)'},ic('badge',26),h('div',{style:'flex:1'},h('b',{},txt[0]),h('div',{class:'mut',style:'font-size:13px'},txt[1])),h('span',{class:'btn sm'},st==='pending'?'View status':'Open'));
 }
@@ -821,6 +844,7 @@ async function agentPage(m){
   const st=r.status;ME.agentStatus=st;
   if(st==='approved'&&!ME.agent&&!ME.admin){const r2=await api('me');if(r2.ok){CF=r2;ME=r2.user;buildPages(r2.services)}}
   if(st==='approved'){c.append(emptyBox('circle','You are a verified agent','You pay the lower agent price on every service.'));return}
+  if(ME.agent&&!ME.admin&&st!=='approved'){c.append(emptyBox('circle','You have agent prices right now','Agent prices are open to everyone at the moment, so you do not need to apply.'));return}
   if(st==='pending'){c.append(emptyBox('clock','Application under review','Submitted '+fmt(r.app&&r.app.at)+'. We will approve it as soon as we have checked your details. You can close this page; agent prices apply automatically once approved.'));return}
   if(st==='rejected'&&r.app)c.append(h('div',{class:'cd pad',style:'border-color:var(--er);margin-bottom:18px'},h('b',{style:'color:var(--er)'},'Your last application was not approved'),h('p',{class:'mut',style:'margin-top:6px'},r.app.reason||'No reason was given.')));
   const f=(l,i,ph)=>{const x=h('input',{placeholder:ph||'',autocomplete:'off'});return[x,h('label',{class:'lbl'},l),h('div',{class:'ig'},ic(i,17),x)]};
