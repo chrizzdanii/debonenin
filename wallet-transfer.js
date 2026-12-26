@@ -234,6 +234,11 @@ module.exports = function mountTransfers(ctx) {
     if (req.body.blocked) await run('INSERT INTO p2p_blocked(uid,by) VALUES(?,?) ON CONFLICT (uid) DO NOTHING', u.id, req.user.email);
     else await run('DELETE FROM p2p_blocked WHERE uid=?', u.id);
     await audit(req.user.email, req.body.blocked ? 'p2p_block' : 'p2p_unblock', u.email);
+    try {
+      const title = req.body.blocked ? 'Sending money is paused' : 'Sending money is back on', line = req.body.blocked ? 'Sending money from your wallet has been paused. You can still receive money and use every other service.' : 'You can send money from your wallet again.';
+      if (PRO && PRO.notify) await PRO.notify(u.id, 'security', title, line, '#/send');
+      if (PRO && PRO.emailUser) await PRO.emailUser(u.id, title + ' on your DEBONE account', { title, intro: line, lines: req.body.blocked ? ['Please contact support if you have a question.'] : [] });
+    } catch (e) { console.error('p2p notice', e.message); }
     res.json({ ok: true, msg: (req.body.blocked ? u.email + ' can no longer send money.' : u.email + ' can send money again.') });
   }));
   app.post('/api/admin/p2p/blocked', adm, wrap(async (req, res) => res.json({ ok: true, ids: (await ready()) ? (await all('SELECT uid FROM p2p_blocked')).map(r => r.uid) : [] })));

@@ -14,6 +14,7 @@ const application = (extra = {}) => ({ business: 'Chidi Digital Centre', phone: 
 
 test.before(async () => {
   db = await H.newDb({ autoApprove: false }); // new accounts start unverified, like on the real site
+  await db.x("INSERT INTO settings(k,v) VALUES('auto_cfg','{\"agent\":false}')"); // these tests cover approving by hand
   fake = http.createServer((req, res) => { let b = ''; req.on('data', d => b += d); req.on('end', () => { res.setHeader('Content-Type', 'application/json');
     if (req.url.endsWith('/lookup.php')) return res.end(JSON.stringify({ status: 'success', data: { ok: 1 } }));
     res.end(JSON.stringify({ status: 'success', pdf_base64: 'JVBERi0=', user_data: { first_name: 'A' } })); }); }).listen(FAKE);

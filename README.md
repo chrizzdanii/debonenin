@@ -163,3 +163,16 @@ Run `supabase/12-manual-jobs.sql` once. Customers request NIN modification, atte
 - If the provider does not answer (timeout or broken reply), IPE / validation / personalisation / BVN retrieval money is **held**: see Admin -> Agency Requests (Refund or Mark delivered). Instant slips and look-ups are refunded and written to the Audit Log so you can check your provider dashboard.
 - Guides: customers use `public/guide-content.js`; agent and staff chapters are in `guide-roles.js` (server only). Each user has **My Price List** (PDF / Word / Excel) with only their own prices.
 - Admin -> Users -> name or **View details** shows one customer's profile, money and orders. Each viewing is written to the Audit Log.
+
+## Automation (auto.js)
+Switches and the answers customers send are under **Admin -> Agents & Invites -> Automation**. No new SQL is needed.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `MAIL_HOURS` | optional | Hours (Nigeria time, Monday to Saturday) for emails that are not urgent. Default `9-18`; `any` removes the limit. |
+
+- **Agent review:** instant, no key and no cost. It checks the file is a real, large enough picture or PDF, not used by another account, and that you have not rejected or removed the person before. It does not read the document, so open new agents' IDs from the alert email.
+- **Unfinished payments:** 2 hours or more after the attempt, at most once every 14 days, Paystack is checked first. Answers appear in the panel.
+- **Also automatic:** office bookings are confirmed, answered tickets close after 7 days, and you get one daily summary.
+- **Bank transfer receipts are still approved by you**, because a picture of a receipt can be faked.
+- `vercel.json` now runs the job twice a day (4am and 10am Nigeria time). For quicker emails use the 5-minute cron in the deploy guide.

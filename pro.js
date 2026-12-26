@@ -4,6 +4,7 @@
    Needs supabase/4-pro-features.sql. Until that is run every feature here answers "being set up" and the rest of the site is untouched. */
 const crypto = require('crypto');
 const Mailer = require('./mailer');
+const { inMailHours } = require('./auto.js');
 
 module.exports = function mountPro(ctx) {
   const { app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions } = ctx;
@@ -214,6 +215,7 @@ module.exports = function mountPro(ctx) {
     const a = ADMIN_EMAIL && await q('SELECT id FROM users WHERE lower(email)=?', ADMIN_EMAIL);
     if (a) await notify(a.id, 'ticket', 'New support ticket', subject + ' (' + req.user.email + ')', '#/a/tickets');
     if (ADMIN_EMAIL && mail.ready()) { const m = mail.layout({ title: 'New support ticket #' + id, intro: esc(subject), lines: ['From: ' + esc(req.user.email) + ' · ' + esc(category), esc(body).slice(0, 600).replace(/\n/g, '<br>')], button: { label: 'Reply in Admin', url: site(req) + '/app#/a/tickets' } }); await soon(mail.send({ to: ADMIN_EMAIL, subject: 'Support ticket #' + id + ': ' + subject.slice(0, 60), html: m.html, text: m.text })); }
+    await emailUser(req.user.id, 'We received your support ticket #' + id, { title: 'We received your message', intro: 'Your ticket #' + id + ' "' + esc(subject) + '" is with our support team.', lines: ['We will reply in the app and by email.'], button: { label: 'Open the ticket', url: site(req) + '/app#/support/' + id } });
     res.json({ ok: true, id, msg: 'Ticket sent. We will reply here and by email.' });
   }));
   async function thread(t) { return all('SELECT id,staff,body,at FROM ticket_msgs WHERE tid=? ORDER BY id', t.id); }
@@ -280,6 +282,7 @@ module.exports = function mountPro(ctx) {
     const old = u.email, rnd = crypto.randomBytes(16).toString('hex');
     await tx(async X => {
       for (const t of ['results', 'notifs', 'tokens', 'agent_apps', 'tickets']) await X.run('DELETE FROM ' + t + ' WHERE uid=?', u.id);
+      await X.run("DELETE FROM settings WHERE k='payf:'||?::int", u.id);
       await X.run('UPDATE transfers SET proof=NULL WHERE uid=?', u.id); await X.run('DELETE FROM sess WHERE uid=?', u.id);
       await X.run("UPDATE users SET name='Deleted user', email=?, phone=NULL, pass=?, active=0, totp_on=0, totp_secret=NULL, agent_status='none', ref_code=NULL, deleted_at=now() WHERE id=?", 'deleted-' + u.id + '@deleted.invalid', await bcrypt.hash(rnd, 10), u.id);
     });
@@ -345,7 +348,7 @@ module.exports = function mountPro(ctx) {
     i30: u => u.funded && u.idle >= 30 && u.idle < 90, i90: u => u.funded && u.idle >= 90 };
   async function runNudges() {
     const out = { sent: 0 };
-    if (!OK || !mail.ready()) return out;
+    if (!OK || !mail.ready() || !inMailHours(E)) return out;
     const last = Number(await getSet('nudge_last')) || 0; if (Date.now() - last < 6 * 36e5) return out; // look at most every 6 hours
     await setSet('nudge_last', String(Date.now()));
     const rows = await all(`SELECT u.id,u.name,u.email,u.bal,u.email_verified ev,(now()::date - u.created::date) age,
@@ -371,5 +374,5 @@ module.exports = function mountPro(ctx) {
     }
     return out;
   }
-  return { check, ready, publicInfo, runNudges, meInfo, onRegister, onLog, onAgentDecision, onPasswordChanged, captureError, gate, notify, mail, alertAdmin, emailUser };
+  return { check, ready, publicInfo, runNudges, meInfo, onRegister, onLog, onAgentDecision, onPasswordChanged, captureError, gate, notify, mail, alertAdmin, emailUser, unsubTok };
 };

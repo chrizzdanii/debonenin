@@ -11,6 +11,7 @@ const agent = (who, extra = {}) => call(who, 'register', { email: who + '@test.c
 const users = async who => await db.q('SELECT id,agent_status FROM users WHERE email=?', who + '@test.com');
 test.before(async () => {
   db = await H.newDb({ autoApprove: false });
+  await db.x("INSERT INTO settings(k,v) VALUES('auto_cfg','{\"agent\":false}')"); // these tests cover approving by hand
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', VP_API_KEY: 'test', BASE_URL: URL } });
   for (let i = 0; i < 120; i++) { try { if ((await fetch(URL + '/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
 });

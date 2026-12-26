@@ -10,6 +10,7 @@
 'use strict';
 const crypto = require('crypto');
 const Mailer = require('./mailer');
+const { automationCfg } = require('./auto.js');
 const docs = require('./docs.js');
 const EF = require('./public/enrol-fields.js');
 const { readFile } = require('./bulk-invites.js').parse; // the same .xlsx / .csv reader the invitation upload uses
@@ -152,12 +153,15 @@ module.exports = function mountBooking({ app, auth, adm, wrap, limit, q, all, ru
       const n = (await q("SELECT COALESCE(SUM(people),0)::int n FROM enrol_bookings WHERE kind='office' AND " + ACTIVE + ' AND day=? AND slot=?', day, slot)).n;
       if (n > c.cap) { await run('DELETE FROM enrol_bookings WHERE ref=?', ref); return res.json({ ok: false, msg: 'Sorry, that time just filled up (' + Math.max(0, c.cap - (n - people)) + ' place(s) left). Please choose another time.' }); }
     }
+    // the place is reserved and the limit was checked, so an office visit needs nobody to press Confirm
+    const auto = kind === 'office' && (await automationCfg(getSet)).booking;
+    if (auto) await run("UPDATE enrol_bookings SET status='confirmed', upd=now() WHERE ref=? AND status='new'", ref);
     const what = kind === 'office' ? 'Office visit on ' + dayLabel(day) + ', ' + SLOTS[slot] : 'Home service at ' + [address, lga, state].join(', ');
     await audit(u.email, 'enrol_booking', ref + ' ' + kind + ' ' + (day || state));
     await alertAdmin('booking', 'New ' + (agentBooking ? 'AGENT' : 'customer') + ' enrolment booking ' + ref + ': ' + (kind === 'office' ? dayLabel(day) : 'home service'), { title: agentBooking ? 'New agent enrolment booking' : 'New customer enrolment booking', intro: (u.name || u.email) + (agentBooking ? ' (agent)' : ' (customer)') + ' booked a NIN enrolment for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '.', lines: ['Reference: ' + ref, what, (agentBooking && persons.length ? 'Agent contact: ' : 'Name: ') + name + ' · Phone: ' + phone, persons.length ? persons.length + ' names are on the list in Enrolment Bookings.' : '', note ? 'Note: ' + note : '', kind === 'home' ? 'They are being sent to WhatsApp to chat with you.' : 'Open Enrolment Bookings in the admin to confirm it.'], hash: '/a/bookings', req });
-    const formed = await formInfo(), title = agentBooking ? 'Agent booking received' : 'Booking received';
+    const formed = await formInfo(), title = auto ? 'Booking confirmed' : agentBooking ? 'Agent booking received' : 'Booking received';
     const formLine = persons.some(p => p.form) ? 'We have your filled enrolment form. You do not need to download or print anything.' : 'Our team will help you complete the enrolment form.';
-    await tellUser(u.id, 'order', title, 'We received your ' + (agentBooking ? 'agent ' : '') + 'NIN enrolment booking (' + ref + ') for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '. ' + what + '.', '#/book', 'We received your NIN enrolment booking',
+    await tellUser(u.id, 'order', title, 'We received your ' + (agentBooking ? 'agent ' : '') + 'NIN enrolment booking (' + ref + ') for ' + people + ' ' + (people === 1 ? 'person' : 'people') + '. ' + what + '.', '#/book', auto ? 'Your NIN enrolment booking is confirmed' : 'We received your NIN enrolment booking',
       { title, intro: agentBooking ? 'We received the enrolment booking you made as an agent.' : 'Thank you. We received your NIN enrolment booking.', lines: ['Reference: ' + esc(ref), esc(what), 'People: ' + people, (agentBooking && persons.length ? 'Agent contact: ' : 'Name: ') + esc(name), ...persons.map((p, i) => (i + 1) + '. ' + esc(p.name)).slice(0, 50), persons.length > 50 ? 'And ' + (persons.length - 50) + ' more, listed on your booking page.' : '', formLine, kind === 'office' ? 'We will confirm your slot shortly. You will get a reminder the day before.' : 'Our team will chat with you on WhatsApp to agree a time.', kind === 'office' ? 'Office: ' + esc(c.office) : '', 'Call or WhatsApp: ' + c.phone, kind === 'office' ? 'Map: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.office) : ''] });
     res.json({ ok: true, ref, kind, what, phone: c.phone, visit: kind === 'office' ? visit(c) : null, wa: kind === 'home' ? await waLink(ref) : '' });
   }));

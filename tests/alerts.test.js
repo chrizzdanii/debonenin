@@ -14,6 +14,7 @@ const wait = async (fn, ms = 6000) => { const t = Date.now(); while (Date.now() 
 const sent = (to, re) => mails.find(m => m.to === to && re.test(m.subject));
 test.before(async () => {
   db = await H.newDb({ autoApprove: false });
+  await db.x("INSERT INTO settings(k,v) VALUES('auto_cfg','{\"agent\":false}')"); // covers the approve-by-hand alerts
   mailSrv = http.createServer((req, res) => { let b = ''; req.on('data', d => b += d); req.on('end', () => { try { const j = JSON.parse(b); mails.push({ to: j.to[0].email, subject: j.subject, html: j.htmlContent }); } catch {} res.setHeader('Content-Type', 'application/json'); res.end('{}'); }); });
   await new Promise(r => mailSrv.listen(MPORT, r));
   proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT, DATABASE_URL: db.url, ADMIN_EMAIL: 'boss@test.com', CRON_SECRET: 'cronsecret-test', ALERT_EMAIL: 'second@test.com', VP_API_KEY: 'test', VP_BASE: 'http://127.0.0.1:9/', PAYSTACK_SECRET: 'sk_test_x', BASE_URL: URL, BREVO_API_KEY: 'k', MAIL_FROM: 'DEBONE <hello@test.com>', MAIL_API_BASE: 'http://127.0.0.1:' + MPORT } });

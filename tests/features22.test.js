@@ -88,6 +88,7 @@ test('admin downloads: price list in Word, PDF and Excel; customer activity repo
 });
 
 test('NIN enrolment booking: slots, capacity, duplicates, home service, cancel, admin confirm, reminder', async () => {
+  await db.x("INSERT INTO settings(k,v) VALUES('auto_cfg','{\"booking\":false}') ON CONFLICT (k) DO UPDATE SET v=excluded.v"); // this test covers confirming by hand
   const bad = await call('ann', 'book/info'); assert.equal(bad.ok, true, JSON.stringify(bad)); assert.ok(bad.days.length > 3); assert.equal((await call('', 'book/info')).status, 401);
   assert.ok(!bad.days.some(d => new Date(d.day + 'T12:00:00Z').getUTCDay() === 0), 'Sundays are closed by default');
   const set = await call('admin', 'admin/book/settings', { save: 1, cfg: { on: true, office: '12 Test Street, Lagos', hours: 'Mon-Sat 9-5', cap: 2, days: 14, lead: 1, closed: [], slots: ['morning', 'midday', 'afternoon'], bring: 'ID', note: '' } }); assert.equal(set.ok, true); assert.equal(set.cfg.cap, 2);

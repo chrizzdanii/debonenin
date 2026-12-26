@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en-NG"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#4c1d95">
+<title>Your payment | DEBONE Digital Hub</title>
+<link rel="icon" href="/favicon.ico?v=3" sizes="48x48"><link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f2fb;font-family:Arial,Helvetica,sans-serif;color:#16142a;padding:20px}
+.box{max-width:460px;width:100%;background:#fff;border-radius:16px;padding:28px 24px;box-shadow:0 8px 30px rgba(76,29,149,.12)}
+.brand{font-weight:800;font-size:18px;color:#5b21b6;margin-bottom:18px}.brand span{font-weight:400;opacity:.8}
+h1{font-size:21px;margin:0 0 10px}p{line-height:1.6;color:#2a2840;font-size:15px;margin:0 0 16px}
+label.o{display:flex;gap:10px;align-items:center;border:1px solid #e3dff5;border-radius:10px;padding:11px 12px;margin-bottom:8px;font-size:14.5px;cursor:pointer}
+textarea{width:100%;box-sizing:border-box;border:1px solid #e3dff5;border-radius:10px;padding:10px;font:inherit;margin:6px 0 14px}
+button{background:#5b21b6;color:#fff;border:0;border-radius:12px;padding:13px 24px;font-size:15px;font-weight:700;cursor:pointer;min-height:44px}
+button:disabled{opacity:.6}.msg{color:#9b1c1c;font-weight:600}a{color:#5b21b6}
+</style></head><body>
+<div class="box"><div class="brand">DEBONE <span>Digital Hub</span></div>
+<h1 id="h">What stopped your payment?</h1>
+<p id="p">Choose one answer. It helps us fix what went wrong.</p>
+<form id="f">
+<label class="o"><input type="radio" name="r" value="problem">The payment page or my bank/card did not work</label>
+<label class="o"><input type="radio" name="r" value="debited">Money left my account but my wallet was not credited</label>
+<label class="o"><input type="radio" name="r" value="confused">I was not sure how to complete it</label>
+<label class="o"><input type="radio" name="r" value="cost">The charges or prices are more than I expected</label>
+<label class="o"><input type="radio" name="r" value="later">I will pay later</label>
+<label class="o"><input type="radio" name="r" value="changed">I no longer want to fund</label>
+<label class="o"><input type="radio" name="r" value="other">Something else</label>
+<textarea id="n" rows="3" maxlength="300" placeholder="Anything else we should know? (optional)" aria-label="Extra details"></textarea>
+<p id="m" class="msg" role="alert" hidden></p>
+<button id="go" type="submit">Send my answer</button>
+</form>
+<p style="margin-top:18px"><a href="/app#/deposit">Go to Fund Wallet</a></p></div>
+<script src="/why.js?v=fe5f0c26" defer></script>
+</body></html>
