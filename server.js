@@ -1218,6 +1218,7 @@ app.post('/api/admin/settings', adm, wrap(async (req, res) => {
 /* ---------- scheduled work: reconcile payments, poll requests, clean up old data ---------- */
 async function jobs() {
   const out = { payments: 0, requests: 0 };
+  try { await VTU.autoGuard(); } catch (e) { console.error('vtu guard', e.message); }
   try {
     if (E.PAYSTACK_SECRET) for (const p of await all("SELECT ref FROM pay WHERE status='pending' AND (at IS NULL OR (at > now() - interval '2 day' AND at < now() - interval '2 minute')) LIMIT 30")) { await settle(p.ref); out.payments++; }
     Object.assign(out, { requests: 0 }); const sw = await sweepReqs(0, 15, 25000); out.requests = sw.checked; out.requestsDone = sw.done; // every 30 minutes by itself

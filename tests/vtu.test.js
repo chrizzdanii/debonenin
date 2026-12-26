@@ -149,7 +149,7 @@ test('admin controls: prices, individual not below agent, switch a service off, 
   assert.equal((await call('ind', 'vtu/catalog')).data[0].types.find(t => t.key === 'cg').plans.find(p => p.id === '46').price, 440);
   assert.equal((await call('ind', 'admin/vtu/get')).status, 403); assert.equal((await call('ind', 'admin/vtu/save', { on: {}, m })).status, 403);
   assert.equal((await call('boss', 'admin/vtu/save', { on: { ...g.on, tv: 0 }, m })).ok, true); const off = await call('ind', 'vtu/buy', { kind: 'tv', company: 1, package: '90', iucno: '1234567890' });
-  assert.equal(off.ok, false); assert.match(off.msg, /switched off/); assert.equal((await call('ind', 'vtu/catalog')).tv, undefined); assert.equal((await call('ind', 'me')).vtu.tv, 0);
+  assert.equal(off.ok, false); assert.match(off.msg, /temporarily unavailable/); assert.equal((await call('ind', 'vtu/catalog')).tv, undefined); assert.equal((await call('ind', 'me')).vtu.tv, 0);
   assert.equal((await call('boss', 'admin/vtu/refresh')).ok, true);
   const gd = await call('boss', 'admin/vtu/get'); assert.match(gd.diag, /neco \(HTTP 403: not JSON: .*Cloudflare/);          // the admin is told WHY a list is empty
   assert.match((await call('boss', 'vtu/catalog')).diag, /neco/); assert.equal((await call('ind', 'vtu/catalog')).diag, undefined); // customers never see it

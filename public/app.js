@@ -167,7 +167,7 @@ async function authView(){
     const isAg=reg&&acct==='agent'&&!agOk;
     if(isAg&&step===1){const e1=name.value.trim().length<2?'Enter your full name.':!/^(0\d{10}|\+?234\d{10})$/.test(phone.value.replace(/[\s-]/g,''))?'Enter a valid Nigerian mobile number, for example 08012345678.':!/^\S+@\S+\.\S+$/.test(email.value.trim())?'Enter a valid email address.':pass.value.length<8?'Password must be at least 8 characters.':'';if(e1){msg.textContent=e1;return}msg.textContent='';step=2;paint();window.scrollTo({top:0,behavior:'smooth'});return}
     if(isAg){const e=bz.value.trim().length<2?'Enter your business or shop name.':adr.value.trim().length<5?'Enter your business address.':!stSel.value?'Choose your state.':!agFile?(idIn.files[0]?'Your ID is still loading. Wait a moment and try again.':'Upload a clear photo or PDF of a valid ID.'):!agAgree.checked?'Please confirm that your agent details and ID are genuine.':'';if(e){msg.textContent=e;return}}
-    const label=go.textContent;go.disabled=true;if(isAg&&pub.autoReview)go.textContent='Reviewing your document…';const r=await api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,remember:rem.checked,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value,ref:(new URLSearchParams(location.search).get('ref')||''),...(isAg?{accountType:'agent',business:bz.value,address:adr.value,state:stSel.value,regno:reg_no.value,dataUrl:agFile,docName:agName,agentAgree:agAgree.checked}:{})});go.disabled=false;go.textContent=label;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot();if(r.agentStatus)setTimeout(()=>toast(r.agentStatus==='approved'?'Account created. You are now a verified agent.':r.agentStatus==='rejected'?'Account created, but your ID was not accepted. Open Agent Verification to try again.':'Account created. Your agent application is under review.'),700)}else{if(isAg&&/email|phone number|password|invite|registration|Terms/i.test(r.msg||'')){step=1;paint()}if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
+    const label=go.textContent;go.disabled=true;const send=api(reg?'register':'login',{name:name.value,email:email.value,pass:pass.value,agree:agree.checked,code:code.value,remember:rem.checked,phone:phone.value,invite:invite.value,agentToken:agOk?AGT:'',website:trap.value,ref:(new URLSearchParams(location.search).get('ref')||''),...(isAg?{accountType:'agent',business:bz.value,address:adr.value,state:stSel.value,regno:reg_no.value,dataUrl:agFile,docName:agName,agentAgree:agAgree.checked}:{})});const r=isAg?await reviewPopup(send):await send;go.disabled=false;go.textContent=label;if(r.ok){if(agOk)history.replaceState(null,'',location.pathname+location.hash);boot();if(r.agentStatus)setTimeout(()=>toast(r.agentStatus==='approved'?'Account created. You are now a verified agent.':r.agentStatus==='rejected'?'Account created, but your ID was not accepted. Open Agent Verification to try again.':'Account created. Your agent application is under review.'),700)}else{if(isAg&&/email|phone number|password|invite|registration|Terms/i.test(r.msg||'')){step=1;paint()}if(r.needCode){codeW.classList.remove('hide');code.focus()}msg.textContent=r.msg||'Something went wrong.'}};
   [agree,agAgree,stSel].forEach(x=>x.addEventListener('change',()=>{msg.textContent=''}));[name,phone,email,pass,bz,adr,reg_no].forEach(x=>x.addEventListener('input',()=>{msg.textContent=''}));
   go.onclick=submit;pass.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});code.addEventListener('keydown',e=>{if(e.key==='Enter')submit()});
   const fc=(i,t,d)=>h('div',{class:'fcard'},ic(i,20),h('div',{},h('b',{},t),h('span',{},d)));
@@ -270,6 +270,19 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 
+/* popup shown while an agent document is sent and checked. It stays at least 14 seconds on success; errors show at once.
+   The steps name only what the server really does: it does not read what is written on the document. */
+async function reviewPopup(call){
+  const names=['Uploading your document securely','Checking the file type and size','Checking the file is clear enough','Recording your application','Preparing your result'],MIN=14000;
+  const li=names.map(t=>h('li',{},h('i'),t)),fill=h('i');
+  const md=h('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':'Reviewing your document'},h('div',{class:'cd pad mbox rvbox'},h('div',{class:'ci'},ic('shield',34)),h('h2',{},'Reviewing your document'),h('p',{class:'mut'},'Please keep this page open.'),h('div',{class:'pbar'},fill),h('ul',{class:'rvsteps',role:'status'},li)));
+  document.body.append(md);
+  const t0=Date.now(),paint=()=>{const p=Math.min(.95,(Date.now()-t0)/MIN),n=Math.min(li.length-1,Math.floor(p*li.length));fill.style.width=p*100+'%';li.forEach((x,i)=>x.className=i<n?'done':i===n?'now':'')};
+  paint();const timer=setInterval(paint,200);
+  try{const r=await call;if(r&&r.ok){await new Promise(done=>setTimeout(done,Math.max(0,MIN-(Date.now()-t0))));fill.style.width='100%';li.forEach(x=>x.className='done');await new Promise(done=>setTimeout(done,600))}return r}
+  finally{clearInterval(timer);md.remove()}
+}
+
 /* ===== dashboard ===== */
 function hero(){
   const eye=h('button',{'aria-label':'Show or hide balance',on:{click:()=>{hideBal=!hideBal;paintBal();eye.replaceChildren(ic(hideBal?'eyeoff':'eye',22))}}},ic(hideBal?'eyeoff':'eye',22));
@@ -283,9 +296,9 @@ const ONLY_ONLINE=()=>CF&&CF.bankOn===false; // admin switched bank transfer off
 function fundStart(){
   if(!CF.needsFunding||ME.admin)return null;
   const go=a=>{location.hash='#/deposit'+(a?'?amt='+a:'')};
-  return h('div',{class:'cd pad',style:'border:1px solid var(--pri,#0a7);display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px'},
+  return h('div',{class:'cd pad fundc',style:'border:1px solid var(--pri,#0a7);display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px'},
     h('div',{style:'flex:1;min-width:230px'},h('b',{style:'font-size:16px'},'Add money to get started'),h('p',{class:'mut',style:'margin:4px 0 0;font-size:13.5px'},'Your wallet pays for every service. Add money once, then verify, buy data or pay bills in seconds. Bank transfer has no extra fee.')),
-    h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
+    h('div',{class:'famts',style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
 }
 function dashboard(m){
   const box=h('div',{class:'tiles'});
@@ -307,7 +320,8 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),fundStart()||'',agentBanner()||'',VOICE.card()||'',guideCard()||'');paintTabs();draw();
+  const vc=VOICE.card(),gc=guideCard(),help=vc||gc?h('div',{class:'dhelp'},vc||'',gc||''):'';
+  m.append(hero(),fundStart()||'',help,h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -852,8 +866,7 @@ async function agentPage(m){
   ph.value=r.phone||'';
   const sel=h('select',{},h('option',{value:''},'Choose your state'),r.states.map(x=>h('option',{value:x},x))),file=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf'}),msg=h('div',{class:'msg',role:'alert'}),go=h('button',{class:'btn w'},'Submit application');
   let data=null,name='';file.onchange=()=>{msg.textContent='';data=null;const x=file.files[0];if(!x)return;if(x.size>2.5*1024*1024){msg.textContent='That file is larger than 2.5 MB. Choose a smaller photo or PDF.';file.value='';return}name=x.name;const fr=new FileReader();fr.onload=()=>{data=fr.result};fr.readAsDataURL(x)};
-  go.onclick=async()=>{go.disabled=true;msg.textContent='';const x=await api('agent/apply',{business:bn.value,phone:ph.value,address:ad.value,state:sel.value,regno:rg.value,dataUrl:data,name});go.disabled=false;go.textContent='Submit application';if(x.ok){if(x.status==='approved'){const me=await api('me');if(me.ok){CF=me;ME=me.user;buildPages(me.services);shell()}toast('Approved. You are now a verified agent.')}else toast(x.status==='rejected'?'Your ID was not accepted. See the reason below and try again.':'Application submitted');render()}else msg.textContent=x.msg};
-  go.addEventListener('click',()=>{if(go.disabled&&r.autoReview)go.textContent='Reviewing your document…'});
+  go.onclick=async()=>{go.disabled=true;msg.textContent='';const send=api('agent/apply',{business:bn.value,phone:ph.value,address:ad.value,state:sel.value,regno:rg.value,dataUrl:data,name}),x=data?await reviewPopup(send):await send;go.disabled=false;go.textContent='Submit application';if(x.ok){if(x.status==='approved'){const me=await api('me');if(me.ok){CF=me;ME=me.user;buildPages(me.services);shell()}toast('Approved. You are now a verified agent.')}else toast(x.status==='rejected'?'Your ID was not accepted. See the reason below and try again.':'Application submitted');render()}else msg.textContent=x.msg};
   c.append(h('p',{class:'mut',style:'margin-bottom:6px'},r.autoReview?'Tell us about your business and upload a valid ID in your own name. Your document is reviewed automatically, usually in a few seconds. Upload a correct, genuine ID: agent access is removed if the document is wrong.':'Tell us about your business and upload a valid ID. We review every application by hand. Your documents are seen only by our administrator.'),bnL,bnW,phL,phW,adL,adW,h('label',{class:'lbl'},'State *'),h('div',{class:'ig'},ic('pin',17),sel),rgL,rgW,
     h('label',{class:'lbl'},'ID document *'),h('p',{class:'mut',style:'font-size:12.5px;margin:-4px 0 8px'},'NIN slip, voter’s card, driver’s licence, international passport or agent licence. Photo (JPG, PNG, WebP) or PDF, up to 2.5 MB. Make sure it is clear and readable.'),h('div',{class:'ig'},ic('idcard',17),file),msg,go);
 }

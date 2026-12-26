@@ -105,7 +105,9 @@ module.exports = function install(c) {
     let d = {}; try { d = JSON.parse((await getSet('vtu_cfg')) || '{}'); } catch {}
     const on = { data: 1, tv: 1, electricity: 1, exam: 1, ...(d.on || {}) }, m = {};
     for (const [g] of GROUPS) m[g] = { ...DEFM(g), ...((d.m || {})[g] || {}) };
-    return { on, m, off: d.off || [], px: d.px || {} }; // off = data services switched off, px = own MTN Awoof prices
+    const low = (await getSet('vtu_low')) === '1', raw = { ...on };
+    if (low) for (const k of Object.keys(on)) on[k] = 0;
+    return { on, raw, low, m, off: d.off || [], px: d.px || {} }; // off = data services switched off, px = own MTN Awoof prices
   }
   const margin = (cost, m, agent) => cost + Math.ceil(cost * (agent ? m.ap : m.ip) / 100) + (agent ? m.af : m.if);
   /* STAFF price: the owner can set a staff profit (percent + naira) per group. Left empty = staff pay the same as agents, which is how it worked before. */
@@ -141,20 +143,20 @@ module.exports = function install(c) {
     if (g.on.exam) out.exam = Object.entries(EXAM).map(([n, [name, t]]) => { const p = plansOf(t)[0]; return p ? { code: +n, name, plan: p.name, unit: priceFor(p.price, g.m['exam_' + name.toLowerCase()], u) } : null; }).filter(Boolean);
     return out;
   }
-  app.post('/api/vtu/catalog', auth, wrap(async (req, res) => res.json(await catalogFor(req.user))));
+  app.post('/api/vtu/catalog', auth, wrap(async (req, res) => { await autoGuard().catch(() => {}); res.json(await catalogFor(req.user)); }));
 
   /* ---------- verify a smart card or a meter (free, and the provider insists on it before paying) ---------- */
   app.post('/api/vtu/verify', auth, limit('vtuv', 30, 60e3), wrap(async (req, res) => {
     const b = req.body || {}, g = await cfg();
     if (b.kind === 'tv') {
-      if (!g.on.tv) return res.json({ ok: false, msg: 'This service is switched off right now.' });
+      if (!g.on.tv) return res.json({ ok: false, msg: 'This service is temporarily unavailable. Please check back later. You were not charged.' });
       const v = vTv(b); if (v.err) return res.json({ ok: false, msg: v.err });
       const r = await ea('verify-tv', { body: { company: v.company, iucno: v.iucno }, timeout: 25000 });
       if (cls(r) !== 'success') { const f = why(r, req.user.admin, 'Verification failed. Check the smart card number and try again.'); if (f.internal) await audit('system', 'vtu_unavailable', 'verify TV: ' + f.raw); return res.json({ ok: false, msg: f.msg.replace(' You were not charged.', '') }); }
       const j = r.json; return res.json({ ok: true, info: { name: j.customer_name, package: j.current_package, status: j.customer_status, due: j.due_date, renewal: j.renewal_amount, balance: j.current_balance } });
     }
     if (b.kind === 'electricity') {
-      if (!g.on.electricity) return res.json({ ok: false, msg: 'This service is switched off right now.' });
+      if (!g.on.electricity) return res.json({ ok: false, msg: 'This service is temporarily unavailable. Please check back later. You were not charged.' });
       const v = vEl(b); if (v.err) return res.json({ ok: false, msg: v.err });
       const r = await ea('verify-electricity', { body: { company: v.company, metertype: v.metertype, meterno: v.meterno, amount: v.amount }, timeout: 25000 });
       if (cls(r) !== 'success') { const f = why(r, req.user.admin, 'Verification failed. Check the meter number and try again.'); if (f.internal) await audit('system', 'vtu_unavailable', 'verify meter: ' + f.raw); return res.json({ ok: false, msg: f.msg.replace(' You were not charged.', '') }); }
@@ -213,7 +215,7 @@ module.exports = function install(c) {
   app.post('/api/vtu/buy', auth, c.gate || ((req, res, next) => next()), limit('vtubuy', 20, 60e3), wrap(async (req, res) => {
     const b = req.body || {}, kind = String(b.kind || ''), u = req.user, g = await cfg();
     if (!['data', 'tv', 'electricity', 'exam'].includes(kind)) return res.json({ ok: false, msg: 'Unknown service.' });
-    if (!g.on[kind]) return res.json({ ok: false, msg: 'This service is switched off right now.' });
+    if (!g.on[kind]) return res.json({ ok: false, msg: 'This service is temporarily unavailable. Please check back later. You were not charged.' });
     if (!E.EA_API_KEY) return res.json({ ok: false, msg: 'This service is temporarily unavailable. You were not charged. Please try again later.' + (u.admin ? ' [Admin only: EA_API_KEY is not set in your environment]' : '') });
     await ensurePlans();
     const o = order(kind, b, g, u); if (o.err) return res.json({ ok: false, msg: o.err });
@@ -294,8 +296,42 @@ module.exports = function install(c) {
     else if (s === 'tv') n[g] = plansOf(TV[Object.keys(TV).find(k => 'tv_' + TV[k][0].toLowerCase() === g)][1]).length;
     else if (s === 'exam') { const p = plansOf(EXAM[Object.keys(EXAM).find(k => 'exam_' + EXAM[k][0].toLowerCase() === g)][1])[0]; n[g] = p ? p.price : 0; } } return n; };
   app.post('/api/admin/vtu/get', adm, wrap(async (req, res) => { const [g] = await Promise.all([cfg(), ensurePlans()]);
-    res.json({ ok: true, diag: (await getSet('ea_plans_err')) || '', key: !!E.EA_API_KEY, mode: EA_MODE, guard: GUARD, webhookKey: !!E.EA_WEBHOOK_KEY, on: g.on, groups: GROUPS.map(([k, label, svc]) => ({ key: k, label, svc, ...g.m[k], sp: g.m[k].sp == null ? null : g.m[k].sp, sf: g.m[k].sf == null ? null : g.m[k].sf })), counts: counts(), services: Object.entries(DATA).flatMap(([n, types]) => Object.entries(types).map(([k, t]) => ({ key: t, net: NETS[n], label: TYPE_LABEL[k], on: !g.off.includes(t) }))),
+    res.json({ ok: true, diag: (await getSet('ea_plans_err')) || '', key: !!E.EA_API_KEY, mode: EA_MODE, guard: GUARD, webhookKey: !!E.EA_WEBHOOK_KEY, on: g.raw, low: g.low, min: Number(await getSet('vtu_min')) || 0, groups: GROUPS.map(([k, label, svc]) => ({ key: k, label, svc, ...g.m[k], sp: g.m[k].sp == null ? null : g.m[k].sp, sf: g.m[k].sf == null ? null : g.m[k].sf })), counts: counts(), services: Object.entries(DATA).flatMap(([n, types]) => Object.entries(types).map(([k, t]) => ({ key: t, net: NETS[n], label: TYPE_LABEL[k], on: !g.off.includes(t) }))),
       awoof: plansOf('mtn_awoof').map(p => ({ id: p.id, name: p.name, validity: p.validity, cost: p.price, ...g.px[p.id] })), plansAt: PLANS.at || 0, discos: discos(), extraDiscos: DISCOS_BASE.length < discos().length }); }));
+  // pauses Data, TV, electricity and exam pins while the provider wallet is below the admin's limit. Looks at most every 10 minutes.
+  let guardAt = 0;
+  async function autoGuard(force) {
+    if (!force && Date.now() - guardAt < 10 * 60e3) return;
+    guardAt = Date.now();
+    const min = Number(await getSet('vtu_min')) || 0, was = (await getSet('vtu_low')) === '1';
+    let low = false;
+    if (min > 0) {
+      const r = await ea('wallet-balance', { method: 'GET', live: true, timeout: 8000 }), j = r.json || {};
+      if (cls(r) !== 'success' || j.balance == null) return; // no clear answer: change nothing
+      low = Number(j.balance) < min;
+    }
+    if (low === was) return;
+    await setSet('vtu_low', low ? '1' : '0');
+    await audit('system', 'vtu_auto', low ? 'paused: provider balance low' : 'resumed');
+    await alertAdmin('review', low ? 'Data & Bills paused: top up provider wallet' : 'Data & Bills back on', { title: low ? 'Services paused' : 'Services resumed', intro: low ? 'Your provider wallet is below ' + N0(min) + '. Customers see "temporarily unavailable" until you top up.' : 'Customers can buy again.', lines: [] });
+  }
+
+  app.post('/api/admin/vtu/switch', adm, wrap(async (req, res) => {
+    const b = req.body || {};
+    if (b.on) {
+      let d = {}; try { d = JSON.parse((await getSet('vtu_cfg')) || '{}'); } catch {}
+      d.on = {}; for (const s of ['data', 'tv', 'electricity', 'exam']) d.on[s] = b.on[s] ? 1 : 0;
+      await setSet('vtu_cfg', JSON.stringify(d));
+      await audit(req.user.email, 'vtu_switch', Object.entries(d.on).map(([k, v]) => k + ':' + (v ? 'on' : 'off')).join(' '));
+    }
+    if (b.min !== undefined) {
+      const n = Math.floor(Number(b.min));
+      if (!(n >= 0 && n <= 1e9)) return res.json({ ok: false, msg: 'Enter a valid amount.' });
+      await setSet('vtu_min', String(n)); await autoGuard(true);
+    }
+    res.json({ ok: true, msg: 'Saved.' });
+  }));
+
   app.post('/api/admin/vtu/save', adm, wrap(async (req, res) => {
     const on = {}, m = {}, bi = req.body || {};
     for (const s of ['data', 'tv', 'electricity', 'exam']) on[s] = (bi.on || {})[s] ? 1 : 0;
@@ -343,5 +379,5 @@ module.exports = function install(c) {
     await audit(req.user.email, 'complete_request', row.label + ' #' + row.id); await orderReady(row.uid, row.label); res.json({ ok: true, msg: 'Marked as delivered. The customer keeps the charge.' });
   }));
 
-  return { isVtu, check, ensurePlans, catalogFor, ready: () => !!E.EA_API_KEY, cfgOn: async () => (await cfg()).on };
+  return { autoGuard, isVtu, check, ensurePlans, catalogFor, ready: () => !!E.EA_API_KEY, cfgOn: async () => (await cfg()).on };
 };

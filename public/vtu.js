@@ -3,15 +3,15 @@
 window.VTU = (() => {
   const SVC = [['data', 'Buy Data', 'phone', 1], ['tv', 'Cable TV', 'tv', 0], ['electricity', 'Electricity', 'bolt', 0], ['exam', 'Exam Pins', 'cap', 0]];
   const on = k => !(CF && CF.vtu) || CF.vtu[k] !== 0;
-  const tiles = () => SVC.filter(s => on(s[0])).map(s => ({ id: s[0], t: s[1], i: s[2], hot: s[3], tab: 'Data & Bills' }));
-  const navItems = () => SVC.filter(s => on(s[0])).map(s => [s[0], s[1], s[2]]);
+  const tiles = () => SVC.map(s => ({ id: s[0], t: s[1], i: s[2], hot: s[3], tab: 'Data & Bills' }));
+  const navItems = () => SVC.map(s => [s[0], s[1], s[2]]);
   const head = (m, id, title, pill) => { const s = SVC.find(x => x[0] === id); m.append(crumb(['Dashboard'], ['Data & Bills', '#/dashboard'], [title]), titleRow(s[2], title, pill)); };
   const catalog = async (m, key) => { // loads prices and plans; shows a friendly message instead of a broken page
     const box = h('div'); m.append(box);
     const r = await api('vtu/catalog');
     if (!r.ok) { box.append(h('p', {}, r.msg || 'Could not load this page.')); return null; }
     if (r.bal != null) setBal(r.bal);
-    if (!r.on[key]) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Switched off for now', 'This service is not available right now. Please check back later.'))); return null; }
+    if (!r.on[key]) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Service temporarily unavailable', 'Please check back later. You have not been charged.'))); return null; }
     if (key === 'data' && !r.data.length) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'No data plans right now', 'Please check back later.'))); return null; }
     if (!r[key] || !r[key].length && Array.isArray(r[key])) { box.append(h('div', { class: 'cd pad', style: 'max-width:620px' }, emptyBox('clock', 'Not available right now', 'Prices are being updated. Please try again in a few minutes.'), r.diag ? h('p', { style: 'color:var(--y);padding:0 24px 20px;font-size:13px' }, 'Admin only: ' + r.diag) : null)); return null; }
     box.remove(); return r;
@@ -157,7 +157,10 @@ window.VTU = (() => {
       r.guard ? null : h('p', { class: 'mut', style: 'font-size:12.5px' }, 'Price guard is OFF (EA_PRICE_GUARD=0).')));
     m.append(st);
     const onv = { ...r.on }, sw = h('div', { style: 'display:flex;gap:22px;flex-wrap:wrap;margin-bottom:16px' });
-    [['data', 'Data'], ['tv', 'Cable TV'], ['electricity', 'Electricity'], ['exam', 'Exam pins']].forEach(([k, l]) => { const b = h('button', { class: 'sw' + (onv[k] ? ' on' : ''), 'aria-label': l + ' on or off', on: { click: () => { onv[k] = onv[k] ? 0 : 1; b.classList.toggle('on', !!onv[k]); } } }); sw.append(h('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:600' }, b, l)); });
+    const flip = async () => { const x = await api('admin/vtu/switch', { on: onv }); toast(x.msg); if (x.ok) { const me = await api('me'); if (me.ok) CF = me; } };
+    const min = h('input', { type: 'number', min: 0, value: r.min || 0, 'aria-label': 'Pause when provider balance is below', style: 'max-width:160px' });
+    m.append(h('div', { class: 'cd pad', style: 'margin-bottom:20px' }, h('b', {}, 'Automatic pause'), h('p', { class: 'mut', style: 'margin:4px 0 10px' }, 'Pause all four services when your provider wallet is below this amount (₦), and turn them back on after you top up. 0 means never.' + (r.low ? ' PAUSED NOW: the balance is low.' : '')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, min, h('button', { type: 'button', class: 'btn sm', on: { click: async () => { const x = await api('admin/vtu/switch', { min: min.value }); toast(x.msg); } } }, 'Save limit'))));
+    [['data', 'Data'], ['tv', 'Cable TV'], ['electricity', 'Electricity'], ['exam', 'Exam pins']].forEach(([k, l]) => { const b = h('button', { class: 'sw' + (onv[k] ? ' on' : ''), 'aria-label': l + ' on or off', on: { click: () => { onv[k] = onv[k] ? 0 : 1; b.classList.toggle('on', !!onv[k]); flip(); } } }); sw.append(h('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:600' }, b, l)); });
     const c = h('div', { class: 'cd pad ov' }), t = h('table', { class: 'tbl' }, h('tr', {}, ['Service', 'Provider cost', 'Staff profit %', 'Staff profit ₦', 'Agent profit %', 'Agent profit ₦', 'Customer profit %', 'Customer profit ₦'].map(x => h('th', {}, x)))), inp = {};
     r.groups.forEach(g => { const mk = v => h('input', { type: 'number', min: 0, step: 'any', value: v, 'aria-label': g.label }), mkS = (v, l) => h('input', { type: 'number', min: 0, step: 'any', value: v == null ? '' : v, placeholder: 'same as agent', 'aria-label': g.label + ' ' + l }); inp[g.key] = { sp: mkS(g.sp, 'staff profit percent'), sf: mkS(g.sf, 'staff profit naira'), ap: mk(g.ap), af: mk(g.af), ip: mk(g.ip), if: mk(g.if) };
       const cost = g.svc === 'exam' ? (r.counts[g.key] ? N(r.counts[g.key]) + ' / pin' : 'not loaded') : g.svc === 'electricity' ? 'the amount' : (r.counts[g.key] || 0) + ' plans';

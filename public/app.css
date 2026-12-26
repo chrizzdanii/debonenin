@@ -551,3 +551,22 @@ img,video,canvas{max-width:100%;height:auto}
 #main input[type=file]{max-width:100%;width:100%;min-width:0;box-sizing:border-box}
 
 .sortbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:14px 0 10px;font-size:13px;color:var(--mut);font-weight:700}.sortbar select{margin-left:4px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--inp);color:var(--txt);font:inherit;font-weight:600;max-width:100%}
+
+/* dashboard help cards, review popup, and phone tidy-up */
+.dhelp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;margin-bottom:14px}
+.dhelp>*{margin:0!important;position:relative}
+.rvbox{text-align:center;max-width:420px}.rvbox .ci{margin:0 auto 10px}.rvbox .pbar{margin:16px 0}
+.rvsteps{list-style:none;margin:0;padding:0;text-align:left;display:grid;gap:10px}
+.rvsteps li{display:flex;gap:10px;align-items:center;color:var(--mut)}
+.rvsteps i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);flex:none}
+.rvsteps li.now{color:var(--txt);font-weight:700}.rvsteps li.now i{border-color:var(--pri);border-right-color:transparent;animation:rvspin 1s linear infinite}
+.rvsteps li.done i{background:var(--ok);border-color:var(--ok)}
+@keyframes rvspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.rvsteps li.now i{animation:none}}
+@media(max-width:640px){
+  .fundc>*{flex:1 1 100%!important;min-width:0!important}
+  .famts{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))}.famts .btn:last-child{grid-column:1/-1}
+  .dhelp .cd>div{flex:1 1 calc(100% - 100px)!important;min-width:0!important}
+  .dhelp .cd>.btn{flex:1 1 130px;justify-content:center}
+  .tabs{flex-wrap:nowrap;overflow-x:auto}.tabs>.tab{flex:none}.tabs>.ig{flex:0 0 200px}
+}
