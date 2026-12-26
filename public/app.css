@@ -570,3 +570,27 @@ main>.gcard{margin-bottom:20px}
   main>.vcard>.btn,main>.gcard>.btn{flex:1 1 130px;justify-content:center}
   .tabs{flex-wrap:nowrap;overflow-x:auto}.tabs>.tab{flex:none}.tabs>.ig{flex:0 0 200px}
 }
+
+/* ===== phone layout: one consistent arrangement. Keep last so it wins ===== */
+@media (max-width:640px){
+  /* notices: icon beside the words, button underneath */
+  #app .bars .bar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+  #app .bars .bar>.btn,#app .bars .bar>a{grid-column:1/-1;width:100%}
+  /* voice help card: mic and words on one row, button full width below */
+  #app #main>.vcard{display:grid!important;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+  #app #main>.vcard{padding-right:18px}
+  #app #main>.vcard>div{padding-right:28px}
+  #app #main>.vcard>.btn{grid-column:1/-1;width:100%}
+  /* page headings: Back on its own top row on every page; extra actions in two neat columns */
+  #app .trow{gap:10px;margin-bottom:16px}
+  #app .trow>.sp{width:100%;margin:0;order:-1}
+  #app .trow>.sp:has(>:nth-child(2)){order:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #app .trow>.sp:has(>:nth-child(2))>*{justify-content:center;width:100%;margin:0}
+  #app .trow>.sp:has(>:nth-child(2))>:last-child:nth-child(odd){grid-column:1/-1}
+  /* date boxes use the full width */
+  #app #main div:has(>input[type=date]){flex:1 1 100%;width:100%}
+  #app #main input[type=date]{width:100%}
+  #app #main div:has(>div>input[type=date])>.btn{flex:1 1 100%;justify-content:center}
+  /* the search bar already has a mic, so the floating one does not cover buttons */
+  body .vfab{display:none}
+}

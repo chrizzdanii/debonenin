@@ -415,6 +415,12 @@ async function linkBind(tok) { // an emailed invitation is tied to one address: 
 }
 const maskEmail = e => { const [l, d] = String(e).split('@'); return (l || '').slice(0, 2) + '***@' + (d || ''); };
 app.post('/api/agentlink/check', limit('alchk', 40, 10 * 60e3), wrap(async (req, res) => { const tok = linkTok(req.body.token), st = await linkState(tok), b = st === 'ok' ? await linkBind(tok) : null; res.json({ ok: true, valid: st === 'ok', msg: st === 'ok' ? '' : LINK_MSG[st], email: b ? b.email : '', business: b ? b.business : '' }); }));
+// Gmail ignores dots and anything after "+", so john.doe+1@gmail.com is the same inbox as johndoe@gmail.com
+async function emailTaken(email) {
+  if (await q('SELECT 1 x FROM users WHERE lower(email)=?', email)) return true;
+  const [name, domain] = email.split('@'); if (!['gmail.com', 'googlemail.com'].includes(domain)) return false;
+  return !!(await q("SELECT 1 x FROM users WHERE split_part(lower(email),'@',2) IN ('gmail.com','googlemail.com') AND replace(split_part(split_part(lower(email),'@',1),'+',1),'.','')=?", name.split('+')[0].replace(/\./g, '')));
+}
 app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4mb' }), wrap(async (req, res) => {
   if (req.body.website) return res.json({ ok: false, msg: 'Could not create the account.' }); // hidden trap field: only bots fill it in
   const c = await cfgAll(), mode = c.reg_mode || 'open', ltok = linkTok(req.body.agentToken);
@@ -435,7 +441,7 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
   }
   const needInvite = !bypass && mode === 'invite';
   if (needInvite && !invite) return res.json({ ok: false, msg: 'You need an invite code from us to register. Please contact support to get one.' });
-  if (await q('SELECT 1 x FROM users WHERE email=?', email)) return res.json({ ok: false, msg: 'That email already has an account.' });
+  if (await emailTaken(email)) return res.json({ ok: false, msg: 'That email already has an account. Sign in, or reset your password.' });
   if (await q('SELECT 1 x FROM users WHERE phone=?', phone)) return res.json({ ok: false, msg: 'That phone number is already registered.' });
   const hash = await bcrypt.hash(pass, 10); let id;
   try {

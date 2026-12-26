@@ -48,3 +48,11 @@ test('customer details are admin only and hold no secrets', async () => {
   assert.equal(r.user.email, 'ann@test.com'); assert.ok(r.tx.length && r.requests.length === 2);
   assert.ok(!/"pass"|totp_secret|\$2[aby]\$/.test(JSON.stringify(r)));
 });
+
+test('one email, one account: capitals, Gmail dots and +tags are all the same address', async () => {
+  const reg = (who, email) => call(who, 'register', { name: 'Dup Tester', email, pass: 'secret123', agree: true, phone: H.phone() });
+  assert.equal((await reg('d1', 'john.doe@gmail.com')).ok, true);
+  for (const [i, e] of ['John.Doe@Gmail.com', 'johndoe@gmail.com', 'john.doe+2@gmail.com', 'johndoe@googlemail.com'].entries()) assert.equal((await reg('d' + (i + 2), e)).ok, false, e);
+  assert.equal((await reg('d9', 'john.doe@example.com')).ok, true);
+  assert.equal((await reg('d10', 'johndoe@example.com')).ok, true, 'dots matter outside Gmail');
+});
