@@ -320,8 +320,7 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  const vc=VOICE.card(),gc=guideCard(),help=vc||gc?h('div',{class:'dhelp'},vc||'',gc||''):'';
-  m.append(hero(),fundStart()||'',help,h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
+  m.append(hero(),fundStart()||'',VOICE.card()||'',guideCard()||'',h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
