@@ -1,15 +1,19 @@
 /* Admin only: remind people who started a payment and never paid, and give a one-time wallet bonus. Nothing here runs by itself. */
 'use strict';
 const Mailer = require('./mailer.js'), crypto = require('crypto'), { inMailHours } = require('./auto.js');
-module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock, settle }) => {
+module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock, settle, unsubTok }) => {
   const mail = Mailer.create(E, (to, subject, status, err) => run('INSERT INTO mail_log(to_email,subject,status,err) VALUES(?,?,?,?)', to, subject, status, String(err || '').slice(0, 300)));
   const BONUS = 100, SVC = 'Bonus credit', WEEK = 7 * 864e5, BATCH = 8;
   const site = req => (E.BASE_URL || (req ? req.protocol + '://' + req.get('host') : 'https://debonedigital.com')).replace(/\/$/, '');
   const load = async k => JSON.parse((await getSet(k)) || '{}');
   const stopped = async () => new Set((await all('SELECT email FROM agent_invite_optouts').catch(() => [])).map(r => r.email));
-  const send = (req, to, subject, lines) => {
-    const url = site(req) + '/app', text = [...lines, 'Open DEBONE: ' + url, 'DEBONE Digital Hub', 'To stop these emails, reply with the word STOP.'].join('\n\n');
-    return mail.send({ to, subject, text, html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6">' + text.split('\n\n').map(p => '<p>' + mail.esc(p) + '</p>').join('') + '</div>', replyTo: E.ADMIN_EMAIL || undefined });
+  /* the same branded design (logo, button) as the site's other emails */
+  const send = async (req, to, subject, { title, intro, lines = [], label, path }) => {
+    const u = await q('SELECT id,name FROM users WHERE lower(email)=?', to.toLowerCase());
+    const first = mail.esc(String((u && u.name) || '').split(' ')[0] || 'there'), un = u && unsubTok ? site(req) + '/api/unsub?u=' + u.id + '&t=' + unsubTok(u.id) : '';
+    const m = mail.layout({ title, intro: 'Hello ' + first + ', ' + intro, lines, button: { label, url: site(req) + '/app' + path },
+      note: un ? '<a href="' + mail.esc(un) + '">Stop these reminders</a>. We will still send important account and payment emails.' : 'To stop these emails, reply with the word STOP.' });
+    return mail.send({ to, subject, html: m.html, text: m.text, replyTo: E.ADMIN_EMAIL || undefined });
   };
   const badAddress = r => r.skipped || /HTTP 400|HTTP 422/.test(String(r.err));
   const locked = (name, fn) => wrap(async (req, res) => {
@@ -23,22 +27,23 @@ module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, se
       SELECT p.uid,p.at FROM pay p WHERE p.status='pending' AND NOT EXISTS (SELECT 1 FROM pay d WHERE d.uid=p.uid AND d.status='paid' AND d.at >= p.at)
       UNION ALL SELECT t.uid,t.at FROM transfers t WHERE t.status='awaiting_transfer' AND NOT EXISTS (SELECT 1 FROM tx d WHERE d.uid=t.uid AND d.status='credited' AND d.svc LIKE 'Wallet funding%' AND d.at >= t.at)
     ) a ON a.uid=u.id WHERE u.active=1 AND a.at < now() - interval '30 minutes' GROUP BY u.id,u.email ORDER BY u.id`);
+    const followed = new Set((await all("SELECT k,v FROM settings WHERE k LIKE 'payf:%'")).filter(x => Date.now() - JSON.parse(x.v).at < 2 * WEEK).map(x => x.k));
     const out = await stopped(), sent = await load('unpaid_sent'), no = new Set((await all("SELECT k FROM settings WHERE k LIKE 'nomail:%' AND v<>''")).map(x => x.k));
     return rows.filter(r => {
-      if (no.has('nomail:' + r.id) || out.has(r.email.toLowerCase()) || /@deleted\.invalid$/.test(r.email)) return false;
+      if (followed.has('payf:' + r.id) || no.has('nomail:' + r.id) || out.has(r.email.toLowerCase()) || /@deleted\.invalid$/.test(r.email)) return false;
       const was = typeof sent[r.id] === 'number' ? { t: sent[r.id], n: 1 } : sent[r.id];
       if (!was || new Date(r.last).getTime() > was.t) return !was || Date.now() - was.t >= 864e5; // a new attempt: at most one email a day
       return was.n < 2 && Date.now() - was.t >= WEEK;
     });
   };
-  const remind = async (req, max) => {
+  const remind = async (req, max, olderOnly) => {
     let n = 0; const t0 = Date.now();
-    for (const u of (await unpaid()).slice(0, max)) {
+    for (const u of (await unpaid()).filter(u => !olderOnly || Date.now() - new Date(u.last).getTime() > 30 * 864e5).slice(0, max)) {
       if (Date.now() - t0 > 20000) break; // the next run carries on
       // ask Paystack first, so nobody who really paid is told that they did not
       if (E.PAYSTACK_SECRET) for (const p of await all("SELECT ref FROM pay WHERE uid=? AND status='pending' ORDER BY at DESC LIMIT 3", u.id)) await settle(p.ref).catch(() => {});
       if (!(await unpaid()).some(x => x.id === u.id)) continue;
-      const r = await send(req, u.email, 'Your payment was not completed', ['Hello,', 'You started adding money to your DEBONE wallet, but we have not received the payment.', 'You can try again any time. If money already left your bank, please do not pay twice: reply to this email with your payment reference.']);
+      const r = await send(req, u.email, 'Your payment was not completed', { title: 'Your payment was not completed', intro: 'you started adding money to your DEBONE wallet, but we have not received it.', lines: ['You can try again any time.', 'If money already left your bank, please do not pay twice. Reply to this email with your payment reference.'], label: 'Fund my wallet', path: '#/deposit' });
       if (!r.ok && !badAddress(r)) return { sent: n, error: String(r.err || '').slice(0, 160) };
       const sent = await load('unpaid_sent'), was = typeof sent[u.id] === 'number' ? { t: sent[u.id], n: 1 } : sent[u.id];
       sent[u.id] = { t: Date.now(), n: was && new Date(u.last).getTime() <= was.t ? was.n + 1 : 1 };
@@ -50,7 +55,7 @@ module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, se
   const auto = async req => {
     if (!mail.ready() || !inMailHours(E) || (await getSet('unpaid_auto')) === '0') return 0;
     const k = lockKey('unpaid'); if (!(await getLock(k))) return 0;
-    try { const r = await remind(req, 60); if (r.sent || r.error) await audit('system', 'unpaid_reminders', r.sent + ' sent' + (r.error ? '; stopped: ' + r.error : '')); return r.sent; } finally { await freeLock(k); }
+    try { const r = await remind(req, 60, true); if (r.sent || r.error) await audit('system', 'unpaid_reminders', r.sent + ' sent' + (r.error ? '; stopped: ' + r.error : '')); return r.sent; } finally { await freeLock(k); }
   };
   app.post('/api/admin/unpaid/get', adm, wrap(async (req, res) => res.json({ ok: true, count: (await unpaid()).length, mailReady: mail.ready(), auto: (await getSet('unpaid_auto')) !== '0', cron: !!E.CRON_SECRET })));
   app.post('/api/admin/unpaid/auto', adm, wrap(async (req, res) => { await setSet('unpaid_auto', req.body.on ? '1' : '0'); res.json({ ok: true }); }));
@@ -85,7 +90,7 @@ module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, se
       if (!(await ready()) || !(await signupOn())) return;
       const old = (String(req.headers.cookie || '').match(/(?:^|; )dvd=([0-9a-f]{32})/) || [])[1], device = old || crypto.randomBytes(16).toString('hex');
       if (!old) res.append('Set-Cookie', 'dvd=' + device + '; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax' + (req.secure ? '; Secure' : ''));
-      if (await give(uid, email, phone, device, req.ip) && mail.ready()) await send(req, email, 'You have received a bonus', ['Hello,', 'Welcome. A bonus has been added to your DEBONE wallet. Log in to see your balance.']);
+      if (await give(uid, email, phone, device, req.ip) && mail.ready()) await send(req, email, 'You have received a bonus', { title: 'Welcome, your bonus is ready', intro: 'welcome to DEBONE. We have added a bonus to your wallet.', lines: ['Log in to see your balance.'], label: 'See my balance', path: '#/wallet' });
     } catch (e) { console.error('signup bonus', e.message); }
   };
   /* how much of the bonus is still unspent: that part cannot be sent to anyone */
@@ -114,7 +119,7 @@ module.exports = ({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, se
     for (let i = 0; i < max && ids.length; i++) {
       const u = await q('SELECT email FROM users WHERE id=? AND active=1', ids[0]);
       if (u && !out.has(u.email.toLowerCase())) {
-        const r = await send(req, u.email, 'You have received a bonus', ['Hello,', 'A bonus has been added to your DEBONE wallet. Log in to see your new balance.']);
+        const r = await send(req, u.email, 'You have received a bonus', { title: 'A bonus is in your wallet', intro: 'we have added a bonus to your DEBONE wallet.', lines: ['Log in to see your new balance.'], label: 'See my balance', path: '#/wallet' });
         if (!r.ok && !badAddress(r)) return { left: ids.length, error: true };
       }
       ids.shift(); await setSet('bonus_mailq', JSON.stringify(ids));
