@@ -628,3 +628,9 @@ main>.gcard{margin-bottom:20px}
 .enic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--yt);color:var(--y)}
 .entx{display:grid;gap:2px}.entx b{font-size:18px}.entx span{color:var(--mut);font-size:14px}
 @media(max-width:640px){.enrol{grid-template-columns:auto minmax(0,1fr)}.enrol>.btn{grid-column:1/-1;width:100%;justify-content:center}}
+
+/* admin tables: compact rows, and the small on/off switches on Set Prices */
+.utbl td,.ptbl td{vertical-align:middle}
+.ptbl .sw{width:46px;height:26px;padding:0}.ptbl .sw.on::after{left:23px}
+@media (min-width:601px){.utbl td{white-space:nowrap;padding:10px 12px}.utbl td:first-child{white-space:normal;min-width:150px}
+.utbl td:last-child{white-space:normal;min-width:340px}.utbl td:last-child .btn{margin:3px}}

@@ -131,6 +131,7 @@ const chargeH = async (id, n, label) => {
 const holdClose = async hid => { if (hid > 0) await run("UPDATE order_holds SET settled_at=now(), outcome='auto' WHERE id=? AND settled_at IS NULL", hid).catch(() => {}); };
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
 let OPS = null; let FUN = null; let MAN = null; let BOOK = null; let PRO = null; // the professional-features module (pro.js), mounted below
+let BONUS = null; // welcome bonus rules (outreach.js)
 let DVA = null; // credits transfers to a customer's own account number (virtual-account.js)
 let AUTO = null; // automatic reviews and follow-up emails (auto.js)
 let BULK = null; // bulk agent invitations by email (bulk-invites.js)
@@ -468,6 +469,7 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
     throw e;
   }
   await regen(req); req.session.uid = id; await touch(id, true); if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
+  await BONUS.signup(req, res, id, email, phone);
   const review = ap ? await agentApplied(req, id, String(req.body.name || '').trim(), email, ap) : null;
   if (ltok && PRO) await PRO.onAgentDecision(id, true); // registered through an agent link: confirm the agent access by email
   if ((await getSet('signup_alert')) !== '0') await alertAdmin('signup', 'New sign-up: ' + email, { title: 'New account created', intro: (String(req.body.name || '').trim() || email) + ' just created an account' + (ap ? ' and applied to become an agent.' : '.'), lines: ['Email: ' + email, 'Phone: ' + (phone || '-'), req.body.ref ? 'Invited by a referral link' : '', 'Total users now: ' + (await q('SELECT COUNT(*) n FROM users')).n], hash: '/a/users', req });
@@ -932,13 +934,14 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 }));
 
 /* ---------- data, cable TV, electricity and exam pins (EasyAccess): see easyaccess.js ---------- */
-VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady, chargeH, holdClose });
+VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge: async (id, n) => (await run('UPDATE users SET bal=bal-? WHERE id=? AND bal>=?', n, id, n + await BONUS.cashLock(id))).changes === 1, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady, chargeH: async (id, n, label) => (await bal(id)) - (await BONUS.cashLock(id)) < n ? 0 : chargeH(id, n, label), holdClose });
 PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
-WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
+WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin, bonusLock: (id, X) => BONUS.lock(id, X) }); // send money to another user by email or phone: see wallet-transfer.js
 DVA = require('./virtual-account.js')({ app, E, q, run, tx, auth, adm, wrap, limit, audit, getSet, setSet, ps, refund, log, alertAdmin: (...a) => alertAdmin(...a), N0: n => N0(n) });
 AUTO = require('./auto.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, setSet, getPRO: () => PRO, settle, secret: () => SECRET, getLock, freeLock, N0 }); // automatic agent review, payment follow-up, daily summary: see auto.js
 BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, express }); // upload a list of businesses: each gets its own one-time agent link by email (see bulk-invites.js)
 require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock }); // email announcements
+BONUS = require('./outreach.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock, settle }); // unpaid reminders and bonus
 OPS = require('./ops.js')({ app, adm, wrap, limit, q, all, run, tx, log, audit });
 MAN = require('./manual.js')({ app, auth, adm, wrap, limit, q, all, run, tx, audit, getSet, setSet, chargeH, holdClose, refund, log, tellUser, alertAdmin, proGate, getWT: () => WT, normPhone, STATES, secret: () => SECRET, express }); // NIN modification, attestation, DOB, IPE clearance, self-service and delinked modification: see manual.js
 BOOK = require('./booking.js')({ app, auth, adm, wrap, limit, q, all, run, audit, getSet, setSet, tellUser, alertAdmin, proGate, normPhone, STATES, getWhatsapp: async () => (await getSet('whatsapp')) || E.WHATSAPP || '', express }); // NIN enrolment booking: visit our office or home service via WhatsApp: see booking.js
@@ -1275,6 +1278,8 @@ async function jobs() {
     await run("UPDATE reqs SET result=? WHERE status='completed' AND at < now() - interval '7 day' AND result NOT LIKE '%has expired%'", '{"data":{"note":"This result has expired and was deleted for your privacy."},"pdf":null}');
     await run("UPDATE agent_apps SET doc=NULL WHERE doc IS NOT NULL AND status='rejected' AND upd < now() - interval '90 day'");
     if (AUTO) Object.assign(out, await AUTO.run()); // before the general reminders, so nobody gets two emails about the same thing
+    if (BONUS) out.unpaid = await BONUS.auto().catch(e => { console.error('unpaid', e.message); return 0; });
+    if (BONUS) await BONUS.autoBonusMail().catch(e => console.error('bonus mail', e.message));
     if (PRO && PRO.runNudges) out.nudges = (await PRO.runNudges().catch(e => { console.error('nudges', e.message); return { sent: 0 }; })).sent;
     await run('DELETE FROM sess WHERE exp < ?', Date.now()); await run("DELETE FROM rate WHERE at < now() - interval '1 day'"); await run("DELETE FROM locks WHERE at < now() - interval '10 minutes'");
   } catch (e) { console.error('job error', e.message); out.error = true; }

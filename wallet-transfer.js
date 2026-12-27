@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const Mailer = require('./mailer');
 
 module.exports = function mountTransfers(ctx) {
-  const { app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO } = ctx;
+  const { app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, bonusLock } = ctx;
   const esc = Mailer.esc, N = n => '₦' + Number(n || 0).toLocaleString('en-NG');
   const MIN = 100, DEF = { max: 200000, daily: 500000, newDaily: 50000 }, NEW_DAYS = 7, MAX_MAX = 1000000, MAX_DAILY = 5000000;
   const NO_ACCOUNT = 'No active account was found with those details. Check the email address or phone number and try again.';
@@ -139,6 +139,8 @@ module.exports = function mountTransfers(ctx) {
           if (!rows[me.id] || !rows[me.id].active) return { err: 'Your account is not active.' };
           if (!rows[to.id] || !rows[to.id].active) return { err: NO_ACCOUNT };
           if (rows[me.id].bal < amt) return { err: 'Not enough balance. Your wallet has ' + N(rows[me.id].bal) + '.', short: true };
+          const held = await bonusLock(me.id, X);
+          if (rows[me.id].bal - held < amt) return { err: 'Your ' + N(held) + ' bonus can be used on services but cannot be sent. You can send up to ' + N(Math.max(0, rows[me.id].bal - held)) + '.', short: true };
           if (await blocked(X, me.id)) return { err: 'Sending money is switched off for your account. Please contact support.' };
           if ((await spentToday(X, me.id)) + amt > dly) return { err: 'This would go over your daily sending limit of ' + N(dly) + '.' };
           const ins = await X.run('INSERT INTO wallet_transfers(ref,op,from_uid,to_uid,amt,note) VALUES(?,?,?,?,?,?) RETURNING id,at', ref, op, me.id, to.id, amt, note);

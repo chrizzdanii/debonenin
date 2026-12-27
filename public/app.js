@@ -683,7 +683,7 @@ function aPrices(m){
   m.append(h('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px'},sync,missing?h('span',{class:'badge r'},missing+' services have no provider price yet'):h('span',{class:'badge'},'All provider prices set')));
   const dl=(l,u)=>h('a',{class:'btn out sm',href:u,download:''},l);
   m.append(h('div',{class:'cd pad',style:'margin-bottom:16px'},h('h3',{style:'margin:0 0 4px'},'Download price list'),h('p',{class:'mut',style:'margin:0 0 12px;font-size:13.5px'},'A ready-made list of every service and today\'s price (including data, TV and NIN modification), to send to your agents.'),h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},h('b',{style:'align-self:center;font-size:13px'},'Agents:'),dl('Word','/api/admin/export/prices?role=agent&fmt=docx'),dl('PDF','/api/admin/export/prices?role=agent&fmt=pdf'),dl('Excel','/api/admin/export/prices?role=agent&fmt=xlsx'),h('b',{style:'align-self:center;font-size:13px;margin-left:10px'},'Customers:'),dl('Word','/api/admin/export/prices?role=customer&fmt=docx'),dl('PDF','/api/admin/export/prices?role=customer&fmt=pdf'),dl('Excel','/api/admin/export/prices?role=customer&fmt=xlsx'))));
-  const c=h('div',{class:'cd pad ov'}),t=h('table',{class:'tbl'},h('tr',{},['Service','Group','Provider price','Staff price','Agent price','Individual price','Margin (agent / individual)','Active','Agents only',''].map(x=>h('th',{},x))));
+  const c=h('div',{class:'cd pad ov'}),t=h('table',{class:'tbl ptbl'},h('tr',{},['Service','Group','Provider price','Staff price','Agent price','Individual price','Margin (agent / individual)','Active','Agents only',''].map(x=>h('th',{},x))));
   Object.values(SV).forEach(s=>{const cost=h('input',{type:'number',min:0,value:s.cost||0,'aria-label':'Provider price'}),price=h('input',{type:'number',min:0,value:s.sell,'aria-label':'Agent price'}),ind=h('input',{type:'number',min:0,value:s.sellInd,'aria-label':'Individual price'}),stf=h('input',{type:'number',min:0,step:1,value:s.sellStaff||'',placeholder:s.cost?String(s.cost):'provider','aria-label':'Staff price (empty = provider price)'}),mar=h('b',{}),act=h('button',{class:'sw'+(s.active?' on':''),'aria-label':'Active',on:{click:()=>{s.active=!s.active;act.classList.toggle('on',s.active)}}}),sv=h('button',{class:'btn out sm'},'Save');
     const lk=h('button',{class:'sw'+(s.agentOnly?' on':''),'aria-label':'Agents only',on:{click:()=>{s.agentOnly=!s.agentOnly;lk.classList.toggle('on',s.agentOnly)}}});
     const calc=()=>{if(!(+cost.value)){mar.textContent='—';mar.style.color='var(--mut)';return}const d=(+price.value||0)-(+cost.value||0),d2=(+ind.value||0)-(+cost.value||0);mar.textContent=(d>=0?'':'-')+N(Math.abs(d))+' / '+(d2>=0?'':'-')+N(Math.abs(d2));mar.style.color=d>=0&&(+ind.value||0)>=(+price.value||0)?'var(--ok)':'var(--er)'};calc();cost.oninput=price.oninput=ind.oninput=calc;
@@ -766,7 +766,7 @@ function aUsers(m){
     count.textContent=r.online==null?'':r.online+' online now';count.hidden=r.online==null;
     if(!r.rows||!r.rows.length){list.append(emptyBox('users','No users found','Try a different search or filter.'));return}
     const bl=await api('admin/p2p/blocked');const blocked=new Set(bl&&bl.ok?bl.ids:[]);
-    const t=h('table',{class:'tbl','data-sort':'off'},h('tr',{},['Name','Email','Phone','Balance','Funded','Joined','Last active','Last page','Status','Agent',''].map(x=>h('th',{},x))));
+    const t=h('table',{class:'tbl utbl','data-sort':'off'},h('tr',{},['Name','Email','Phone','Balance','Funded','Joined','Last active','Last page','Status','Agent',''].map(x=>h('th',{},x))));
     r.rows.forEach(u=>{const self=u.email===ME.email;
       const st=h('button',{class:'btn out sm',disabled:self?'':null,on:{click:async()=>{const x=await api('admin/user/status',{id:u.id,active:!u.active});toast(x.msg);if(x.ok)load()}}},u.active?'Suspend':'Activate');
       const fb=u.active&&!self?h('button',{class:'btn sm',on:{click:()=>fundDialog(u,()=>load())}},'Fund wallet'):null;
@@ -887,11 +887,23 @@ async function aTransfers(m){
   }
   drawSettings();drawList();
 }
+function outreachCards(){
+  const box=h('div'),card=(title,text,...btns)=>h('div',{class:'cd pad',style:'margin-bottom:16px'},h('b',{},title),h('p',{class:'mut',style:'margin:6px 0 12px'},text),h('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},btns));
+  const loop=async(path,b)=>{b.disabled=true;let x;do{x=await api(path,{});if(x.ok&&x.left)b.textContent='Sending… '+x.left+' left'}while(x.ok&&x.left);toast(x.ok?'Emails sent':x.msg);draw()};
+  const draw=async()=>{const u=await api('admin/unpaid/get'),g=await api('admin/bonus/get');if(!u.ok||!g.ok)return;
+    const rem=h('button',{class:'btn sm',disabled:!u.count||!u.mailReady?'':null,on:{click:async()=>{if(await askOK('Email '+u.count+' people who started a payment and did not pay?'))loop('admin/unpaid/send',rem)}}},'Email '+u.count+' people');
+    const give=h('button',{class:'btn sm',disabled:g.count&&g.ready?null:'',on:{click:async()=>{if(!await askOK('Credit ₦100 to '+g.count+' users? This costs '+N(g.total)+' and cannot be undone.'))return;give.disabled=true;const x=await api('admin/bonus/give',{});toast(x.msg);draw()}}},'Give ₦100 to '+g.count+' users');
+    const tell=h('button',{class:'btn out sm',on:{click:()=>loop('admin/bonus/mail',tell)}},'Email '+g.emails+' credited users');
+    box.replaceChildren(card('Unfinished payments',!u.mailReady?'Set up your email service first.':!u.cron?'Automatic sending needs CRON_SECRET in your hosting settings.':'Automatic sending is '+(u.auto?'ON':'OFF')+'. Old and new users get one email, then one more after 7 days. Sends Monday to Saturday, daytime.',h('button',{class:'btn out sm',on:{click:async()=>{await api('admin/unpaid/auto',{on:!u.auto});draw()}}},u.auto?'Turn automatic off':'Turn automatic on'),rem),
+      card('Welcome bonus',g.ready?'New sign-ups get ₦100: '+(g.signup?'ON':'OFF')+'. Existing users not yet credited cost up to '+N(g.total)+'. One per person.':'First run supabase/17-bonus.sql in Supabase.',h('button',{class:'btn out sm',on:{click:async()=>{await api('admin/bonus/signup',{on:!g.signup});draw()}}},g.signup?'Stop for new sign-ups':'Start for new sign-ups'),give,g.emails?tell:''))};
+  draw();return box;
+}
 async function aPayments(m){
   m.append(crumb(['Dashboard'],['Admin'],['Payments']),titleRow('card','Payments','Admin'));
   const c=h('div',{class:'cd pad ov'}),re=h('button',{class:'btn'},ic('swap',15),'Re-check all waiting payments');
   re.onclick=async()=>{re.disabled=true;const x=await api('admin/pay/recheck',{});re.disabled=false;toast(x.msg);render()};
   m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:760px'},'Every Paystack payment attempt. "Waiting" means Paystack has not confirmed it yet (the customer may have abandoned it). Confirmed payments are credited automatically.'),h('div',{style:'margin-bottom:16px'},re),c);
+  c.before(outreachCards());
   const r=await api('admin/payments');if(!r.rows||!r.rows.length)return c.append(emptyBox('card','No payments yet','Payments appear here when customers fund their wallets.'));
   const t=h('table',{class:'tbl'},h('tr',{},['Date','Customer','Wallet credit','Customer paid','Status'].map(x=>h('th',{},x))));
   r.rows.forEach(p=>t.append(h('tr',{},h('td',{class:'mut'},fmt(p.at)),h('td',{},p.email||'-'),h('td',{style:'font-weight:700'},N(p.amt)),h('td',{},N(p.charged||p.amt)),h('td',{},h('span',{class:'badge '+(p.status==='paid'?'':p.status==='pending'?'y':'r')},p.status==='paid'?'credited':p.status==='pending'?'waiting':'needs review')))));
