@@ -66,7 +66,7 @@ test('insufficient balance is refused', async () => {
 });
 test('a switched-off service cannot be used', async () => {
   await call('admin', 'admin/price', { key: 'nin_premium', price: 555, cost: 120, active: false });
-  assert.match((await call('ann', 'run', { service: 'nin_premium', f: { nin: '12345678901' } })).msg, /switched off/);
+  assert.match((await call('ann', 'run', { service: 'nin_premium', f: { nin: '12345678901' } })).msg, /temporarily unavailable/);
 });
 test('Paystack is the only funding route and is protected', async () => {
   assert.equal((await call('ann', 'pay/init', { amount: 1000 })).ok, false);

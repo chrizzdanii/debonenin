@@ -201,6 +201,7 @@ function mountAuto(ctx) {
       ['Orders held for review', await count("SELECT COUNT(*) n FROM reqs WHERE status='review'")],
       ['Card payments that did not match', await count("SELECT COUNT(*) n FROM pay WHERE status='review'")],
       ['Modification jobs open', await count("SELECT COUNT(*) n FROM manual_jobs WHERE status IN ('new','working')")],
+      ['Accounts still suspended (check this is on purpose)', await count("SELECT COUNT(*) n FROM users WHERE active=0 AND email NOT LIKE 'deleted%'")],
       ['Support tickets waiting for a reply', await count("SELECT COUNT(*) n FROM tickets WHERE status='open'")],
     ].filter(x => x[1] > 0);
     if (!items.length) return false;

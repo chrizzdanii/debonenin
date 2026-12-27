@@ -239,6 +239,7 @@ module.exports = function install(c) {
       const r = await ea(o.path, { body: o.body }), k = cls(r), j = r.json || {};
       if (k === 'failed') {
         const f = why(r, u.admin, 'The order could not be completed.'); if (f.internal) await audit('system', f.guard ? 'vtu_price_changed' : 'vtu_provider_problem', o.label + ': ' + f.raw);
+        if (f.internal && !f.guard && /insufficient|balance|fund/i.test(f.raw)) await lowMail(o.label);
         if (f.guard) { planTry = 0; refreshPlans().catch(() => {}); }
         settled = true; await refund(u.id, o.price); await log(u.id, o.label, -o.price, 'charged'); await log(u.id, o.label, o.price, 'refunded');
         return res.json({ ok: false, msg: f.internal ? f.msg : f.text + ' You were not charged.' + f.tech, bal: await bal(u.id) });
@@ -299,6 +300,13 @@ module.exports = function install(c) {
     res.json({ ok: true, diag: (await getSet('ea_plans_err')) || '', key: !!E.EA_API_KEY, mode: EA_MODE, guard: GUARD, webhookKey: !!E.EA_WEBHOOK_KEY, on: g.raw, low: g.low, min: Number(await getSet('vtu_min')) || 0, groups: GROUPS.map(([k, label, svc]) => ({ key: k, label, svc, ...g.m[k], sp: g.m[k].sp == null ? null : g.m[k].sp, sf: g.m[k].sf == null ? null : g.m[k].sf })), counts: counts(), services: Object.entries(DATA).flatMap(([n, types]) => Object.entries(types).map(([k, t]) => ({ key: t, net: NETS[n], label: TYPE_LABEL[k], on: !g.off.includes(t) }))),
       awoof: plansOf('mtn_awoof').map(p => ({ id: p.id, name: p.name, validity: p.validity, cost: p.price, ...g.px[p.id] })), plansAt: PLANS.at || 0, discos: discos(), extraDiscos: DISCOS_BASE.length < discos().length }); }));
   // pauses Data, TV, electricity and exam pins while the provider wallet is below the admin's limit. Looks at most every 10 minutes.
+  async function lowMail(what) { // one email every 6 hours at most
+    try {
+      if (Date.now() - Number((await getSet('low_mail_EasyAccess')) || 0) < 6 * 36e5) return;
+      await setSet('low_mail_EasyAccess', String(Date.now()));
+      await alertAdmin('review', 'Top up your EasyAccess wallet: a customer order failed', { title: 'Provider wallet is low', intro: 'An order failed because your EasyAccess wallet does not have enough money. The customer was refunded. Top up to start selling again.', lines: ['Service: ' + what] });
+    } catch (e) { console.error('low balance mail', e.message); }
+  }
   let guardAt = 0;
   async function autoGuard(force) {
     if (!force && Date.now() - guardAt < 10 * 60e3) return;

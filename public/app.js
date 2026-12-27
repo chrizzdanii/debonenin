@@ -46,13 +46,31 @@ const N=n=>'₦'+Number(n||0).toLocaleString('en-NG');
 const fmt=s=>{const t=String(s),d=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(t)?t:t.replace(' ','T')+'Z');if(isNaN(d))return s;const o=d.toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'});(window.DV_TIMES=window.DV_TIMES||{})[o]=d.getTime();return o};
 const apiRaw=(a,d={})=>fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json().catch(()=>({ok:false,msg:'The service is temporarily unavailable. Before trying again, check Transactions to see whether you were charged.'}))).catch(()=>({ok:false,msg:'Network problem. Check your connection and try again.'}));
 let _pend=0,_pt=0;
+// a clear result popup after actions that matter. It waits a moment so a page change does not close it.
+const POP={'run':['Done','Your request was successful.'],'vtu/buy':['Order successful','Your receipt is ready.'],'p2p/send':['Money sent',''],'manual/submit':['Request received','Track it under My Requests.'],'profile':['Saved','Your changes have been saved.']};
+const resultPop=(a,x)=>{const p=POP[a];if(!p||!x||(a==='p2p/send'&&!x.ok))return x;
+  setTimeout(()=>modal(x.ok?(x.submitted?'Order received':p[0]):'Not completed',h('p',{},x.msg||(x.ok?p[1]:'Something went wrong. Please try again.'))),450);return x};
+// admin actions that affect customers or money ask first, so one wrong tap changes nothing
+const RISK={
+  'admin/user/status':d=>d.active?['Activate this account? The customer can sign in and use the wallet again.','Yes, activate']:['SUSPEND this customer? They are signed out at once and cannot use the account or wallet until you activate it again. They are also told by email.','Yes, suspend',true],
+  'admin/paystack':d=>[d.on?'Turn ON Paystack payments for all customers?':'Turn OFF Paystack payments? Customers will not be able to pay with it.',d.on?'Yes, turn on':'Yes, turn off',!d.on],
+  'admin/banktransfer':d=>[d.on?'Turn ON bank transfer funding?':'Turn OFF bank transfer funding? Customers will not be able to fund this way.',d.on?'Yes, turn on':'Yes, turn off',!d.on],
+  'admin/regmode':()=>['Change who can register? This affects every new visitor.','Yes, change it'],
+  'admin/invite/delete':()=>['Delete this invite code? It will stop working.','Yes, delete',true],
+  'admin/vtu/switch':d=>d.on&&Object.values(d.on).some(v=>!v)?['Save these switches? Customers will see "temporarily unavailable" for every service that is off.','Yes, save',true]:null,
+  'admin/announce/set':d=>d.maint_on?['Maintenance mode is ON in this form. Customers will be blocked from using services. Save?','Yes, save',true]:null,
+  'admin/manual/update':d=>['Apply "'+String(d.action).replace(/_/g,' ')+'" to this customer job?','Yes, apply',/reject|refund|cancel|fail/i.test(d.action)],
+  'admin/p2p/save':d=>d.on?null:['Turn OFF Send Money for all customers?','Yes, turn off',true]};
+const guarded=async(a,d)=>{const r=RISK[a]&&RISK[a](d||{});
+  if(r&&!await askOK(r[0],{yes:r[1],no:'No, cancel',danger:!!r[2]}))return{ok:false,cancelled:true,msg:'Cancelled. Nothing was changed.'};
+  return apiRaw(a,d)};
 const api=(a,d)=>{_pend++;clearTimeout(_pt);_pt=setTimeout(()=>{if(_pend>0)document.documentElement.classList.add('loading')},300);
-  return apiRaw(a,d).finally(()=>{_pend=Math.max(0,_pend-1);if(!_pend){clearTimeout(_pt);document.documentElement.classList.remove('loading')}})};
+  return guarded(a,d).then(x=>resultPop(a,x)).finally(()=>{_pend=Math.max(0,_pend-1);if(!_pend){clearTimeout(_pt);document.documentElement.classList.remove('loading')}})};
 document.addEventListener('input',e=>{const t=e.target;if(!t||t.tagName!=='INPUT'||t.inputMode!=='numeric'||t.type==='number')return;
   const v=t.value,c=t.type==='password'?v.replace(/\D/g,''):v.replace(/[^\d+\s-]/g,'');if(c!==v){const p=t.selectionStart-(v.length-c.length);t.value=c;try{t.setSelectionRange(p,p)}catch(_){}}});
 const FHINT={nin:'11 digits. To see your NIN, dial *346# on the phone linked to it.',bvn:'11 digits. To see your BVN, dial *565*0# on the phone linked to your bank.',phone:'The phone number, for example 08012345678.',number:'Digits only.'};
 function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);setTimeout(()=>e.remove(),4200)}
-let ME=null,CF={},SV={},PAGES=[],hideBal=true,tabSel='All Services',tileQ='';
+let ME=null,CF={},SV={},PAGES=[],hideBal=(()=>{try{return localStorage.getItem('dv_hide_bal')==='1'}catch(e){return false}})(),tabSel='All Services',tileQ='';
 const root=$('#root');
 const copyTxt=t=>{navigator.clipboard&&navigator.clipboard.writeText(t).then(()=>toast('Copied'))};
 const greet=()=>{const x=new Date().getHours();return x<12?'Good Morning':x<17?'Good Afternoon':'Good Evening'};
@@ -70,7 +88,7 @@ async function payList(m){
 }
 
 /* every table cell gets its column title, so tables can turn into readable cards on a phone */
-function labelTables(root){(root||document).querySelectorAll('table.tbl').forEach(t=>{const rows=[...t.querySelectorAll('tr')];const hd=rows.find(r=>r.querySelector('th'));if(!hd)return;hd.classList.add('thr');const names=[...hd.children].map(c=>c.textContent.trim());rows.forEach(r=>{if(r===hd)return;[...r.children].forEach((c,i)=>{if(c.tagName==='TD'&&c.dataset.label==null)c.dataset.label=names[i]||''})})})}
+function labelTables(root){(root||document).querySelectorAll('table.tbl').forEach(t=>{const rows=[...t.querySelectorAll('tr')];const hd=rows.find(r=>r.children.length&&[...r.children].every(c=>c.tagName==='TH'));if(!hd)return;hd.classList.add('thr');const names=[...hd.children].map(c=>c.textContent.trim());rows.forEach(r=>{if(r===hd)return;[...r.children].forEach((c,i)=>{if(c.tagName==='TD'&&c.dataset.label==null)c.dataset.label=names[i]||''})})})}
 try{new MutationObserver(()=>{clearTimeout(labelTables.t);labelTables.t=setTimeout(()=>labelTables(),30)}).observe(document.documentElement,{childList:true,subtree:true})}catch{}
 /* ===== modal & terms ===== */
 function modal(title,...body){const m=h('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':title,on:{click:e=>{if(e.target===m)m.remove()}}},h('div',{class:'cd pad mbox'},h('h2',{style:'margin-bottom:10px'},title),body,h('div',{style:'margin-top:18px'},h('button',{class:'btn',on:{click:()=>m.remove()}},'Close'))));document.body.append(m);return m}
@@ -176,7 +194,7 @@ async function authView(){
       h('div',{},h('span',{class:'pill'},ic('shield',14),'Secure Access Portal')),
       h('h1',{},'Fast and secure agency services and verifications'),
       fc('shield','Secure by design','Encrypted connections and protected accounts.'),fc('bolt','Instant results','NIN, BVN, CAC, TIN and more in seconds, plus NIN modification.'),fc('wallet','One wallet','Fund once with Paystack and use every service.'),
-      h('small',{class:'mut'},'© '+new Date().getFullYear()+' DEBONE PHOTOS. All rights reserved.')),
+      h('small',{class:'mut'},'© '+new Date().getFullYear()+' DEBONE Photos. All rights reserved.')),
     h('div',{class:'r'},h('div',{class:'acard'},PRO.noticeBar(pub),title,sub,agNote,stepper,s1W,s2W,fgt,codeW,msg,go,
       h('p',{style:'text-align:center;margin-top:16px'},q,sw),
       h('p',{class:'trust'},ic('lock',13),'Your details are encrypted and never sold or shared.'),
@@ -221,7 +239,7 @@ function sidebar(){
     const kids=[ic(i,19),h('span',{class:'lb'},l),bd?h('span',{class:'bd'},bd):null];
     if(v==='wa'){if(CF.whatsapp)sb.append(h('a',{class:'it',href:'https://wa.me/'+CF.whatsapp,target:'_blank',rel:'noopener'},kids))}
     else if(v==='install')sb.append(h('a',{class:'it',href:'/install',title:l},kids));
-    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{await api('logout');location.href='/login'}}},kids));
+    else if(v==='logout')sb.append(h('button',{class:'it red',on:{click:async()=>{if(!await askOK('Log out of your account?'))return;await api('logout');location.href='/login'}}},kids));
     else sb.append(h('a',{class:'it','data-v':v,href:'#/'+v,title:l},kids))})});
   return sb;
 }
@@ -234,7 +252,7 @@ function topbar(){
     if(!all.length){const sg=VOICE.rank(t).slice(0,4);if(sg.length){dd.append(h('div',{class:'mut',style:'padding:10px 14px 4px;font-size:12.5px'},'Did you mean:'));sg.forEach(r=>dd.append(h('a',{href:'#/'+r.id,on:{click:()=>{inp.value='';dd.classList.add('hide')}}},ic(r.icon||'search',16),r.label)))}else dd.append(h('div',{class:'mut',style:'padding:12px 14px'},'No matching service. Try the mic: just say what you want.'))}dd.classList.remove('hide')};
   inp.addEventListener('input',find);inp.addEventListener('keydown',e=>{if(e.key==='Enter'){const a=dd.querySelector('a');if(a)a.click()}});
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();inp.focus()}});
-  const um=h('div',{class:'um hide'},h('a',{class:'it',href:'#/profile'},ic('user',17),'Profile Settings'),h('button',{class:'it red',on:{click:async()=>{await api('logout');location.hash='';location.reload()}}},ic('out',17),'Log Out'));
+  const um=h('div',{class:'um hide'},h('a',{class:'it',href:'#/profile'},ic('user',17),'Profile Settings'),h('button',{class:'it red',on:{click:async()=>{if(!await askOK('Log out of your account?'))return;await api('logout');location.hash='';location.reload()}}},ic('out',17),'Log Out'));
   const uc=h('div',{class:'uc',role:'button',tabindex:'0',style:'cursor:pointer',on:{click:()=>um.classList.toggle('hide')}},h('div',{class:'av'},(ME.name||ME.email)[0].toUpperCase()),h('div',{style:'text-align:left'},h('b',{},(ME.name||ME.email.split('@')[0]).slice(0,18)),h('small',{},ME.admin?'Admin':ME.agent?'Verified agent':'Personal')),um);
   return h('div',{class:'tbar'},h('button',{class:'sq','aria-label':'Toggle menu',on:{click:toggleSide}},ic('panel',19)),h('div',{class:'srch'},h('div',{class:'ig'},ic('search',17),inp,h('kbd',{},'Ctrl K'),h('button',{class:'vtop',type:'button','aria-label':'Search with your voice',title:'Search with your voice',on:{click:()=>VOICE.open()}},ic('mic',17),h('span',{class:'vl'},'Speak'))),dd),
     h('button',{class:'sq','aria-label':'Take a tour',title:'Take a tour',on:{click:()=>startTour(ME.admin?'admin':'customer')}},ic('help',19)),
@@ -242,10 +260,12 @@ function topbar(){
     h('a',{class:'sq inst',href:'/install','aria-label':'Install app',title:'Install app'},'⤓',h('span',{},'Install app')),
     PRO.bell(),uc);
 }
-function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE PHOTOS · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
+function shell(){PRO.addIcons();root.replaceChildren(h('div',{id:'app'},sidebar(),h('div',{class:'mn'},topbar(),PRO.banners(),h('main',{id:'main'}),h('footer',{class:'foot'},'© 2026 DEBONE Photos · ',h('a',{href:'#',on:{click:e=>{e.preventDefault();showTerms()}}},'Terms & Privacy')))));window.addEventListener('click',e=>{if(!e.target.closest('.uc'))document.querySelectorAll('.um').forEach(x=>x.classList.add('hide'));if(!e.target.closest('.srch'))document.querySelectorAll('.dd').forEach(x=>x.classList.add('hide'))})}
 const setBal=n=>{ME.bal=n;paintBal()};
 const balTxt=()=>hideBal?'₦ ••••••':N(ME.bal);
 const paintBal=()=>document.querySelectorAll('.balv').forEach(e=>e.textContent=balTxt());
+// the balance shows by default; if the customer hides it, it stays hidden on this phone or computer until they show it again
+const toggleBal=()=>{hideBal=!hideBal;try{localStorage.setItem('dv_hide_bal',hideBal?'1':'0')}catch(e){}paintBal()};
 const crumb=(...p)=>h('div',{class:'crumb'},p.map((x,i)=>[i?' / ':'',i===p.length-1?h('b',{},x[0]):h('a',{href:x[1]||'#/dashboard'},x[0])]));
 const titleRow=(icn,t,pill,...extra)=>h('div',{class:'trow'},h('div',{class:'tav'},ic(icn,18)),h('h1',{},t),pill?h('span',{class:'pill'},pill):null,h('div',{class:'sp'},extra,backBtn()));
 const emptyBox=(i,t,s,act)=>h('div',{class:'empty'},h('div',{class:'ci'},ic(i,36)),h('b',{},t),h('span',{},s),act?h('div',{style:'margin-top:16px'},act):null);
@@ -268,6 +288,8 @@ function render(){
   if(v.startsWith('a/')&&!ME.admin)return location.hash='#/dashboard';
   (map[v]||dashboard)(m);
 }
+// a popup belongs to the page it opened on: leaving the page closes it (the document review popup stays until it finishes)
+window.addEventListener('hashchange',()=>document.querySelectorAll('.modal').forEach(x=>{if(!x.querySelector('.rvbox'))x.remove()}));
 window.addEventListener('hashchange',render);
 
 /* popup shown while an agent document is sent and checked. It stays at least 14 seconds on success; errors show at once.
@@ -285,10 +307,10 @@ async function reviewPopup(call){
 
 /* ===== dashboard ===== */
 function hero(){
-  const eye=h('button',{'aria-label':'Show or hide balance',on:{click:()=>{hideBal=!hideBal;paintBal();eye.replaceChildren(ic(hideBal?'eyeoff':'eye',22))}}},ic(hideBal?'eyeoff':'eye',22));
+  const eye=h('button',{'aria-label':'Show or hide balance',on:{click:()=>{toggleBal();eye.replaceChildren(ic(hideBal?'eyeoff':'eye',22))}}},ic(hideBal?'eyeoff':'eye',22));
   return h('div',{class:'hero'},h('div',{class:'chips'},h('span',{class:'chip'},ic('wallet',14),ME.admin?'Super admin wallet':ME.staff?'Staff wallet':'Main wallet'),h('span',{class:'chip'},ic('shield',14),'Secure account'),h('span',{class:'chip'},ic('sun',14),greet()+', '+(ME.name||ME.email.split('@')[0]))),
     h('div',{class:'hl'},'AVAILABLE BALANCE'),h('div',{class:'big'},h('span',{class:'balv'},balTxt()),eye),
-    h('div',{class:'hf'},h('div',{class:'acct'},ic('shield',16),(ONLY_ONLINE()?'Fund securely online: card, bank transfer or USSD':'Fund securely with Paystack: card, bank transfer or USSD')),
+    h('div',{class:'hf'},h('div',{class:'acct'},ic('shield',16),(ONLY_ONLINE()?'Fund securely online: card, bank transfer or USSD':CF.paystackLive?'Fund by bank transfer, or with Paystack (card, USSD)':'Fund your wallet by bank transfer')),
       h('div',{class:'bt'},h('a',{class:'btn lt',href:'#/deposit'},ic('plus',16),'Fund Wallet'),h('a',{class:'btn dk',href:'#/send'},ic('send',15),'Send Money'),h('a',{class:'btn dk',href:'#/wallet'},'Wallet Hub',ic('arrow',14)))));
 }
 const tile=(t,i,hot,href,n,lock)=>h('a',{class:'tile',href},h('div',{class:'tc c'+(n%5)},ic(i,24),hot&&!lock?h('i',{class:'hot'},'HOT'):null,lock?h('i',{class:'hot lk'},'AGENTS'):null),h('span',{},t));
@@ -391,6 +413,7 @@ function pageView(m,p){
     for(const[k,l]of Object.entries(cur.fields)){const el=inputs[k],v=(el.value||'').trim(),opt=(cur.optional||[]).includes(k);
       if(!v&&!opt){msg.textContent='Please fill in: '+l+'.';el.focus();return}
       if((k==='nin'||k==='bvn')&&!/^\d{11}$/.test(v)){msg.textContent='A '+k.toUpperCase()+' has exactly 11 digits. You typed '+v.replace(/\D/g,'').length+'. Please check it. You have not been charged.';el.focus();return}}
+    if(!await askOK(cur.label+' costs '+N(cur.price)+'. It will be paid from your wallet. Please check the details you typed before you continue.'))return;
     go.disabled=true;
     const f={};Object.keys(inputs).forEach(k=>{const v=inputs[k].value.trim(),m=inputs[k].map;f[k]=m&&v in m?m[v]:v});
     const pr=progressBox(async_?'Submitting your request…':'Verifying…');resBody.replaceChildren(pr);res.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -407,12 +430,12 @@ function pageView(m,p){
 
 /* ===== wallet / deposit / transactions / requests / profile ===== */
 function wallet(m){
-  const eye=h('button',{class:'btn out',on:{click:()=>{hideBal=!hideBal;paintBal();eye.lastChild.textContent=hideBal?'Show Balances':'Hide Balances'}}},ic('eye',16),h('span',{},hideBal?'Show Balances':'Hide Balances'));
+  const eye=h('button',{class:'btn out',on:{click:()=>{toggleBal();eye.lastChild.textContent=hideBal?'Show Balances':'Hide Balances'}}},ic('eye',16),h('span',{},hideBal?'Show Balances':'Hide Balances'));
   m.append(crumb(['Dashboard'],['Wallet & Finance']),h('div',{class:'trow'},h('h1',{style:'font-size:24px'},'My Digital Wallet'),h('span',{class:'badge'},ic('check',13),'ACTIVE'),h('div',{class:'sp'},backBtn(),eye,h('a',{class:'btn out',href:'#/transactions'},ic('clock',16),'History'),h('a',{class:'btn out',href:'#/send'},ic('send',16),'Send Money'),h('a',{class:'btn',href:'#/deposit'},ic('plus',16),'Fund Wallet'))));
   m.append(h('p',{class:'mut',style:'margin:-14px 0 22px'},'Manage your funds, spending and wallet history.'));
-  const card=h('div',{class:'wc'},h('div',{style:'display:flex;align-items:center;gap:12px'},h('div',{class:'chipc'}),h('span',{class:'badge y'},CF.paystack?'PAYSTACK READY':'PAYMENTS OFF')),
+  const card=h('div',{class:'wc'},h('div',{style:'display:flex;align-items:center;gap:12px'},h('div',{class:'chipc'}),h('span',{class:'badge y'},CF.paystackLive?'ONLINE PAYMENT READY':CF.bankOn!==false?'BANK TRANSFER':'PAYMENTS OFF')),
     h('div',{class:'hl'},'TOTAL AVAILABLE FUNDS'),h('div',{class:'big'},h('span',{class:'balv'},balTxt())),
-    h('div',{class:'hl'},'FUNDING METHOD'),h('div',{style:'margin-top:6px;font-weight:600'},(ONLY_ONLINE()?'Secure online payment · Card, bank transfer, USSD':'Paystack · Card, bank transfer, USSD')),
+    h('div',{class:'hl'},'FUNDING METHOD'),h('div',{style:'margin-top:6px;font-weight:600'},(ONLY_ONLINE()?'Secure online payment · Card, bank transfer, USSD':CF.paystackLive?'Bank transfer or Paystack · Card, USSD':'Bank transfer')),
     h('div',{class:'hl'},'ACCOUNT HOLDER'),h('div',{style:'margin-top:6px'},ME.name||ME.email));
   const st=(l,v,s,bv)=>h('div',{class:'cd stat'},h('small',{},l),h('b',{class:bv?'balv':null},v),h('span',{class:'mut',style:'font-size:12px'},s));
   const info=h('div',{class:'cd pad',style:'margin-top:16px'},h('h3',{style:'margin-bottom:6px'},'Wallet Status & Limits'),
@@ -668,7 +691,7 @@ function aFund(m){
 async function customerDialog(id){
   const r=await api('admin/user/details',{id});if(!r.ok)return toast(r.msg||'Could not load this customer.');
   const u=r.user,when=v=>v?fmt(v):'—',role=u.agent_status==='staff'?'Staff':u.agent_status==='approved'?'Agent':'Customer';
-  const pairs=list=>h('table',{class:'tbl'},list.map(([k,v])=>h('tr',{},h('th',{style:'text-align:left;white-space:nowrap'},k),h('td',{style:'word-break:break-word'},v==null||v===''?'—':String(v)))));
+  const pairs=list=>h('table',{class:'tbl kv'},list.map(([k,v])=>h('tr',{},h('th',{style:'text-align:left;white-space:nowrap'},k),h('td',{style:'word-break:break-word'},v==null||v===''?'—':String(v)))));
   const sec=(title,head,rows)=>h('details',{style:'margin-top:12px'},h('summary',{style:'cursor:pointer;font-weight:700'},title+' ('+rows.length+')'),rows.length?h('div',{class:'ov',style:'overflow:auto'},h('table',{class:'tbl'},h('tr',{},head.map(x=>h('th',{},x))),rows.map(row=>h('tr',{},row.map(c=>h('td',{},c==null||c===''?'—':String(c))))))):h('p',{class:'mut'},'Nothing yet.'));
   const tel=String(u.phone||'').replace(/^0/,'234').replace(/\D/g,'');
   const box=h('div',{style:'max-height:65vh;overflow:auto'},

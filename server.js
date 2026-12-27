@@ -651,7 +651,7 @@ async function runBvnRet(req, res, base, f, price) {
     if (s2 && s2.success && isObj(s2.data)) { r = s2; d = s2.data; }
   }
   const top = String(r.status || '').toLowerCase(), st = String(d.status || '').toLowerCase();
-  if (/insufficient/i.test(msg) || r.response_code === '04') { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); return await fail('This service is temporarily unavailable. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + msg.slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
+  if (/insufficient/i.test(msg) || r.response_code === '04') { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); await providerLow('verifyplatform', base.label); return await fail('This service is temporarily unavailable. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + msg.slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
   if (r.success && d.bvn && st !== 'failed') {
     const pdf = pdfOf(r), bvns = Array.isArray(d.bvns) && d.bvns.length > 1 ? d.bvns.join(', ') : null;
     const data = prune({ first_name: d.first_name, last_name: d.last_name, phone: d.phone || phone, bvn: d.bvn, ...(bvns ? { all_bvns_found: bvns } : {}) });
@@ -686,10 +686,18 @@ async function holdForReview(req, base, price, input, ref, status) {
   await tellHeld(req.user.id, base.label, price);
   return { ok: true, submitted: true, msg: 'Our provider did not answer in time, so we are confirming your request. Your payment is safe and held. Track it under My Requests. Please do not send it again.', bal: await bal(req.user.id) };
 }
+async function providerLow(name, what) {
+  try {
+    const k = 'low_mail_' + name;
+    if (Date.now() - Number((await getSet(k)) || 0) < 6 * 36e5) return;
+    await setSet(k, String(Date.now()));
+    await alertAdmin('review', 'Top up your ' + name + ' wallet: a customer order failed', { title: 'Provider wallet is low', intro: 'An order failed because your ' + name + ' wallet does not have enough money. The customer was refunded. Top up to start selling again.', lines: ['Service: ' + what], hash: '/a/overview' });
+  } catch (e) { console.error('low balance mail', e.message); }
+}
 async function runService(req, res) { // one lookup / request; used by the normal form (/api/run) and by bulk upload (bulk-run.js)
   const base = Object.prototype.hasOwnProperty.call(S, String(req.body.service)) ? S[req.body.service] : null; if (!base) return res.json({ ok: false, msg: 'Unknown service.' });
   const pr0 = await px(base.key);
-  if (!pr0.active) return res.json({ ok: false, msg: 'This service is switched off right now.' });
+  if (!pr0.active) return res.json({ ok: false, msg: 'This service is temporarily unavailable. Please check back later. You were not charged.' });
   if (pr0.agent_only && !req.user.agent) return res.json({ ok: false, locked: true, msg: 'This service is currently restricted to verified agents. Apply under Agent Verification to use it.' });
   const v = clean(base, req.body.f); if (v.err) return res.json({ ok: false, msg: v.err });
   const price = await priceFor(base.key, req.user), lock = lockKey(req.user.id + '|' + base.key + '|' + JSON.stringify(v.out));
@@ -721,7 +729,7 @@ async function runService(req, res) { // one lookup / request; used by the norma
     }
     const down = !good && !low && (['02', '03', '07', '09'].includes(String(r.response_code)) || /rate limit|temporarily unavailable|switched off/i.test(String(r.message || '')));
     if (down) { await audit('system', 'provider_unavailable', base.label + ': code ' + (r.response_code || '-') + ' ' + String(r.message || '').slice(0, 120)); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code).slice(0, 120) + '"]' : '')); }
-    if (low) { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code || 'insufficient balance').slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
+    if (low) { await audit('system', 'provider_balance', base.label + ': provider wallet may be low'); await providerLow('verifyplatform', base.label); return await fail('This service is temporarily unavailable. You were not charged. Please try again later.' + (req.user.admin ? ' [Admin only: provider replied "' + String(r.message || r.response_code || 'insufficient balance').slice(0, 120) + '". Fund your verifyplatform wallet.]' : '')); }
     if (base.kind === 'async') {
       const first = String(Object.values(v.out)[0] || ''), ref = r.transaction_id || r.ticket_id || (r.data && (r.data.transaction_id || r.data.ticket_id)) || (base.trackRef ? first : null); // IPE/personalisation can be tracked by tracking ID
       if (!(good || st === 'pending')) return await fail(whyFailed(r) + ' You were not charged.' + adminNote(r, req.user.admin));

@@ -2,7 +2,7 @@
 .tbar .inst{width:auto;display:inline-flex;align-items:center;gap:6px;padding:0 12px;background:#facc15;color:#1f1147;font-weight:800;text-decoration:none;white-space:nowrap}
 @media (max-width:640px){.tbar .inst span{display:none}.get-app{padding:7px 10px;font-size:12.5px}}
 body.ip{margin:0;background:#4c1d95;color:#fff;font:16px/1.55 system-ui,sans-serif;text-align:center}.ip main{max-width:440px;margin:auto;padding:36px 20px}.ip img{border-radius:22px}.ip h1{font-size:30px;line-height:1.15}.ip section{background:#fff;color:#1f1147;text-align:left;border-radius:16px;padding:4px 20px;margin:14px 0}.ip a{color:#fff}
-.ip button{width:100%;padding:16px;border:0;border-radius:14px;background:#facc15;color:#1f1147;font:800 18px system-ui,sans-serif;cursor:pointer}
+.ip button:not(.xm-x){width:100%;padding:16px;border:0;border-radius:14px;background:#facc15;color:#1f1147;font:800 18px system-ui,sans-serif;cursor:pointer}
 
 /* phones: top bar is brand, Install and menu only. Login and Register stay in the bottom bar */
 .nav-in .brand{flex:none}
@@ -21,3 +21,6 @@ body.ip{margin:0;background:#4c1d95;color:#fff;font:16px/1.55 system-ui,sans-ser
 .ipop-no{grid-column:1/3;background:none;border:1px solid var(--line);color:var(--txt)}
 .ipop-yes{background:#facc15;border:0;color:#1f1147}
 @media (min-width:761px){.ipop{display:none}}
+
+/* the install box must not sit on top of the open side menu */
+body:has(#app.open) .ipop{display:none}

@@ -75,6 +75,7 @@ test('provider-side money or account problems are hidden from customers, refunde
   const b = await bal('ind'), r = await data('ind', '08033333333'); assert.equal(r.ok, false); assert.match(r.msg, /temporarily unavailable/); assert.doesNotMatch(r.msg, /wallet|balance|Insufficient/i); assert.equal(await bal('ind'), b);
   const adminView = await data('boss', '08033333333'); assert.match(adminView.msg, /Admin only/);
   assert.ok((await db.q("SELECT 1 FROM admin_log WHERE action='vtu_provider_problem'")).length >= 1);
+  assert.ok((await db.q("SELECT 1 FROM settings WHERE k='low_mail_EasyAccess'")).length === 1, 'admin is emailed about the low wallet');
 });
 test('a price rise (max_amount_payable refused) refunds, asks the customer to retry, and refreshes plans', async () => {
   const b = await bal('ind'), n = calls.filter(c => c.ep === 'get-plans').length, r = await data('ind', '08066666666'); assert.equal(r.ok, false); assert.match(r.msg, /price just changed/); assert.equal(await bal('ind'), b);
