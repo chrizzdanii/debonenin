@@ -24,3 +24,6 @@ body.ip{margin:0;background:#4c1d95;color:#fff;font:16px/1.55 system-ui,sans-ser
 
 /* the install box must not sit on top of the open side menu */
 body:has(#app.open) .ipop{display:none}
+
+/* inside the installed app there is nothing left to install */
+@media (display-mode:standalone){a[href="/install"]{display:none!important}}
