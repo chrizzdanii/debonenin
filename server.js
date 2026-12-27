@@ -131,6 +131,7 @@ const chargeH = async (id, n, label) => {
 const holdClose = async hid => { if (hid > 0) await run("UPDATE order_holds SET settled_at=now(), outcome='auto' WHERE id=? AND settled_at IS NULL", hid).catch(() => {}); };
 const refund = (id, n, X = D) => X.run('UPDATE users SET bal=bal+? WHERE id=?', n, id);
 let OPS = null; let FUN = null; let MAN = null; let BOOK = null; let PRO = null; // the professional-features module (pro.js), mounted below
+let DVA = null; // credits transfers to a customer's own account number (virtual-account.js)
 let AUTO = null; // automatic reviews and follow-up emails (auto.js)
 let BULK = null; // bulk agent invitations by email (bulk-invites.js)
 let WT = null; // the user-to-user transfer module (wallet-transfer.js), mounted below
@@ -852,7 +853,7 @@ app.post('/api/paystack/webhook', wrap(async (req, res) => {
   if (!E.PAYSTACK_SECRET) return res.sendStatus(401);
   const sig = crypto.createHmac('sha512', E.PAYSTACK_SECRET).update(req.raw || '').digest('hex'), got = String(req.get('x-paystack-signature') || '');
   if (!safeEq(sig, got)) return res.sendStatus(401);
-  if (req.body.event === 'charge.success' && req.body.data) await settle(req.body.data.reference);
+  if (req.body.event === 'charge.success' && req.body.data) { const ref = String(req.body.data.reference || ''); if ((await settle(ref)) === 'unknown' && req.body.data.channel === 'dedicated_nuban') await DVA(ref); }
   res.sendStatus(200);
 }));
 
@@ -908,6 +909,7 @@ app.post('/api/admin/provider-check', adm, wrap(async (req, res) => {
 VTU = require('./easyaccess.js')({ gate: proGate, app, auth, adm, wrap, limit, q, all, run, tx, charge, refund, bal, log, audit, getSet, setSet, lockKey, getLock, freeLock, normPhone, safeEq, checkedAgo, COOLDOWN, E, alertAdmin, N0, orderReady, chargeH, holdClose });
 PRO = require('./pro.js')({ secret: () => SECRET, app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, getSet, setSet, isAdmin, bcrypt, killSessions, totpCheck });
 WT = require('./wallet-transfer.js')({ app, E, q, all, run, tx, auth, adm, wrap, limit, hit, audit, setSet, bcrypt, totpCheck, normPhone, proGate, PRO, isAdmin }); // send money to another user by email or phone: see wallet-transfer.js
+DVA = require('./virtual-account.js')({ app, E, q, run, tx, auth, adm, wrap, limit, audit, getSet, setSet, ps, refund, log, alertAdmin: (...a) => alertAdmin(...a), N0: n => N0(n) });
 AUTO = require('./auto.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, getSet, setSet, getPRO: () => PRO, settle, secret: () => SECRET, getLock, freeLock, N0 }); // automatic agent review, payment follow-up, daily summary: see auto.js
 BULK = require('./bulk-invites.js')({ app, E, q, all, run, tx, adm, wrap, limit, audit, express }); // upload a list of businesses: each gets its own one-time agent link by email (see bulk-invites.js)
 require('./announce.js')({ app, E, q, all, run, adm, wrap, limit, audit, getSet, setSet, lockKey, getLock, freeLock }); // email announcements

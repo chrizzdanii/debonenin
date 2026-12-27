@@ -222,7 +222,7 @@ function buildPages(list){
    Everyone: Dashboard, wallet, services, orders, account.  Super admin only: the SUPER ADMIN block.  Customers only: Agent Verification. */
 const ADMIN_MENU=()=>[['a/overview','Admin Overview','chart'],['a/transfers','Bank Transfers','bank'],['a/fund','Fund Wallet','wallet'],['a/p2p','User Transfers','send'],['a/disputes','Transfer Reports','send'],['a/holds','Stuck Orders','clock'],['a/report','Sales Report','chart'],['a/audit','Audit Log','list'],['a/funnel','Sign-up Funnel','chart'],['a/payments','Paystack Payments','card'],['a/requests','Agency Requests','file'],['a/results','Saved Results','file'],['a/users','Users','users'],['a/agents','Agents & Invites','badge'],['a/prices','Set Prices','tag'],['a/vtu','Data & Bills Pricing','tag'],['a/manual','Modification Jobs','badge'],['a/bookings','Enrolment Bookings','clock'],['a/announce','Email Announcements','send'],['a/settings','Support Settings','gear'],['a/tickets','Support Tickets','help'],['a/notice','Announcements','bell'],['a/system','System & Backup','gear']];
 const NAV=()=>[
-  ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live']]],
+  ['MAIN PORTAL',[['dashboard','Dashboard','dash','Live'],['book','NIN Enrolment','pin']]],
   ['IDENTITY & VERIFICATIONS',[['nin','NIN Verification','finger'],['phone','NIN via Phone','phone'],['demo','NIN Demographic','demo'],['bvn','BVN Verification','shieldck'],['bvnret','BVN by Phone','phone'],['more','More Verifications','idcard']]],
   ...(ME.admin?[['SUPER ADMIN',ADMIN_MENU()]]:[]),
   ['FINANCE & WALLET',[['wallet','My Wallet','wallet'],['deposit','Deposit / Fund','plus'],['send','Send Money','send'],['transactions','Transactions','swap']]],
@@ -322,6 +322,9 @@ function fundStart(){
     h('div',{style:'flex:1;min-width:230px'},h('b',{style:'font-size:16px'},'Add money to get started'),h('p',{class:'mut',style:'margin:4px 0 0;font-size:13.5px'},'Your wallet pays for every service. Add money once, then verify, buy data or pay bills in seconds. Bank transfer has no extra fee.')),
     h('div',{class:'famts',style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
 }
+/* NIN enrolment is a main service, so it sits right under the wallet */
+const enrolCard=()=>h('div',{class:'cd enrol'},h('div',{class:'enic'},ic('pin',24)),h('div',{class:'entx'},h('b',{},'NIN Enrolment'),h('span',{},'Skip the queue. Book an office visit or home service.')),h('a',{class:'btn',href:'#/book'},'Book now'));
+
 function dashboard(m){
   const box=h('div',{class:'tiles'});
   const tabs=['All Services','Data & Bills','Identity','NIN Agency','Business & ID',...(ME.admin?['Admin']:[])];
@@ -333,7 +336,7 @@ function dashboard(m){
     if(tabSel!=='Admin')PAGES.filter(p=>(tabSel==='All Services'||p.tab===tabSel)&&p.t.toLowerCase().includes(t)).forEach(p=>box.append(tile(p.t,p.i,p.hot,'#/'+p.id,n++,p.keys.every(k=>SV[k].locked))));
     if(tabSel==='All Services'){[['Fund Wallet','plus',1,'#/deposit','fund wallet deposit'],['Send Money','send',1,'#/send','send money transfer wallet'],['History','clock',0,'#/transactions','history transactions']].filter(a=>(a[0]+' '+a[4]).toLowerCase().includes(t)).forEach(a=>box.append(tile(a[0],a[1],a[2],a[3],n++)))}
     if(ME.admin&&(tabSel==='Admin'||tabSel==='All Services'))ADM.filter(a=>a[1].toLowerCase().includes(t)).forEach(a=>box.append(tile(a[1],a[2],0,'#/'+a[0],n++)));
-    const FIRST=['nin','deposit','phone','bvn','bvnret','demo'],rank=x=>{const id=x.getAttribute('href').slice(2),i=FIRST.indexOf(id);if(i>=0)return i;const p=PAGES.find(y=>y.id===id);return id.startsWith('a/')?90:p&&p.tab==='NIN Agency'?10:MAN.tiles().some(y=>y.id===id)?11:p?30:20};
+    const FIRST=['book','nin','deposit','phone','bvn','bvnret','demo'],rank=x=>{const id=x.getAttribute('href').slice(2),i=FIRST.indexOf(id);if(i>=0)return i;const p=PAGES.find(y=>y.id===id);return id.startsWith('a/')?90:p&&p.tab==='NIN Agency'?10:MAN.tiles().some(y=>y.id===id)?11:p?30:20};
     [...box.querySelectorAll('a.tile')].sort((a,b)=>rank(a)-rank(b)).forEach((x,i)=>{box.append(x);x.firstChild.className='tc c'+(i%5)});
     const seen=new Set();box.querySelectorAll('a.tile').forEach(x=>{const k=x.getAttribute('href');if(seen.has(k))x.classList.add('dup');seen.add(k)}); // hidden on phones only
     if(!box.children.length)box.append(h('p',{class:'mut'},'No service matches your search.'))};
@@ -342,7 +345,8 @@ function dashboard(m){
   tabs.forEach(t=>tb.append(h('button',{class:'tab',on:{click:()=>{tabSel=t;paintTabs();draw()}}},t)));
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
-  m.append(hero(),fundStart()||'',VOICE.card()||'',guideCard()||'',h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
+  setTimeout(tellAccount,1500);
+  m.append(hero(),enrolCard(),fundStart()||'',VOICE.card()||'',guideCard()||'',h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -443,6 +447,40 @@ function wallet(m){
   m.append(h('div',{class:'wg'},h('div',{},card,info),h('div',{},h('div',{class:'s3'},st('MAIN BALANCE',balTxt(),'Available to spend',true),st('TOTAL FUNDED',N(CF.funded),'All deposits'),st('TOTAL SPENT',N(CF.spent),'Verifications and services')),
     h('div',{class:'cd pad',style:'margin-top:16px'},h('h3',{style:'margin-bottom:10px'},'How funding works'),h('ul',{class:'ck'},[ONLY_ONLINE()?'Pay securely online (card, bank transfer or USSD).':'Pay securely with Paystack (card, bank transfer or USSD).','Your wallet is credited automatically once payment is confirmed.','Failed or empty checks are refunded to this wallet.','Successful results are saved in My Results for 30 days, so you can open them again for free.'].map(t=>h('li',{},ic('check',15),t)))))));
 }
+/* the customer's own account number: money sent to it credits the wallet by itself */
+async function accountCard(host){
+  const r=await api('va/get');if(!r.ok||(!r.on&&!r.account))return;
+  const note=r.fee==='customer'?'The bank transfer charge is taken from the amount you send.':'No extra charge to you.';
+  if(r.account){const a=r.account;
+    host.replaceChildren(h('div',{class:'cd vacard'},h('div',{class:'vahead'},ic('bank',20),h('b',{},'Your personal account number'),h('span',{class:'vatag'},'Automatic')),
+      h('div',{class:'vabody'},h('div',{class:'mut'},a.bank),h('div',{class:'vanum','aria-label':'Account number '+a.number.split('').join(' ')},a.number),h('div',{class:'vaname'},a.name),
+        h('div',{class:'vabtns'},copyBtn(a.number,'Copy number'),h('button',{class:'btn out sm',type:'button',on:{click:async()=>{const x=await api('va/check');modal(x.ok?'Checking your transfer':'Please wait',h('p',{},x.msg))}}},'I have sent money')),
+        h('p',{class:'mut'},'Transfer from any bank app at any time and your wallet is funded once the bank confirms it. Save this number as a beneficiary. '+note))));return}
+  const ok=h('input',{type:'checkbox',id:'vaok'}),msg=h('div',{class:'msg',role:'alert'});
+  const go=h('button',{class:'btn',type:'button',on:{click:async()=>{msg.textContent='';if(!ok.checked){msg.textContent='Please tick the box to agree first.';return}go.disabled=true;const x=await api('va/create',{consent:true});go.disabled=false;if(x.ok){await accountCard(host);modal('Your account number is ready',h('p',{},'Send money to it from any bank app to fund your wallet.'))}else msg.textContent=x.msg}}},'Get my account number');
+  host.replaceChildren(h('div',{class:'cd vacard'},h('div',{class:'vahead'},ic('bank',20),h('b',{},'Get your own account number'),h('span',{class:'vatag'},'New')),
+    h('div',{class:'vabody'},h('p',{},'One account number that is only yours. Transfer to it and your wallet is funded without uploading a receipt.'),h('p',{class:'mut'},note),
+      h('label',{class:'vaok'},ok,h('span',{},'I agree that my name, email and phone number are shared with Paystack and its partner bank to create this account.')),msg,go)));
+}
+async function accountSettings(host){
+  const r=await api('admin/va');if(!r.ok)return;
+  const save=async d=>{const x=await api('admin/va',d);toast(x.msg);accountSettings(host)};
+  const fee=h('select',{'aria-label':'Who pays the transfer charge',on:{change:()=>save({fee:fee.value})}},h('option',{value:'business'},'I pay the Paystack charge'),h('option',{value:'customer'},'Customer pays (taken from the amount)'));fee.value=r.fee;
+  host.replaceChildren(h('div',{class:'cd pad',style:'margin-bottom:20px'},h('b',{},'Personal account numbers: '+(r.on?'ON':'OFF')),
+    h('p',{class:'mut',style:'margin:6px 0 12px'},!r.ready?'First run supabase/15-virtual-accounts.sql in the Supabase SQL editor.':!r.key?'Add your Paystack secret key to the hosting settings first.':'Each customer can get an account number. Set your Paystack webhook URL to '+location.origin+'/api/paystack/webhook or wallets will not be credited.'),
+    h('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},fee,h('button',{class:'btn sm',type:'button',disabled:!r.ready||!r.key,on:{click:async()=>{if(await askOK(r.on?'Turn off new account numbers? Money sent to existing ones is still credited.':'Turn on personal account numbers? Do this only after you have set the webhook URL.'))save({on:!r.on})}}},r.on?'Turn off':'Turn on'))));
+}
+
+/* tells a customer once that they can have their own account number. It waits if another popup is open and tries again next visit. */
+async function tellAccount(){
+  const seen=()=>{try{return localStorage.getItem('dv_va_seen')==='1'}catch(e){return false}};
+  if(seen())return;
+  const r=await api('va/get');
+  if(!r.ok||!r.on||r.account||seen()||document.querySelector('.modal')||!/^(#\/?(dashboard)?)?$/.test(location.hash))return;
+  try{localStorage.setItem('dv_va_seen','1')}catch(e){}
+  modal('New: your own account number',h('p',{},'Fund your wallet by transferring to an account number that is only yours. No receipt to upload.'),h('button',{class:'btn w',type:'button',style:'margin-top:14px',on:{click:()=>{location.hash='#/deposit'}}},'Get my account number'));
+}
+
 function deposit(m){
   const live=!!CF.paystackLive,only=ONLY_ONLINE();let mode=only||live?'paystack':'bank';
   m.append(crumb(['Dashboard'],['Wallet','#/wallet'],['Deposit & Funding']),h('div',{class:'trow'},h('div',{},h('h1',{style:'font-size:24px'},'Fund Your Wallet'),h('p',{class:'mut'},only?(live?'Choose how much to add, then continue to pay securely.':'Funding is temporarily unavailable. Please try again later.'):live?'Pay by bank transfer or with Paystack.':'Fund your wallet by bank transfer. Paystack is temporarily unavailable.')),h('div',{class:'sp'},h('a',{class:'btn out',href:'#/wallet'},'← Back to Wallet'))));
@@ -463,7 +501,7 @@ function deposit(m){
     h('label',{class:'lbl',style:only?'':'margin-top:18px'},'Amount'),h('div',{class:'ig'},ic('wallet',17),amt),h('div',{class:'qa'},[1000,2000,5000,10000,20000].map(n=>h('button',{class:'tab',on:{click:()=>{amt.value=n;upd()}}},N(n)))),quote,msg,go);
   const right=h('div',{},h('div',{class:'cd pad'},h('h3',{style:'margin-bottom:6px'},'Limits & Thresholds'),[['Minimum deposit',N(100)],['Maximum single deposit',N(500000)],...(only?[['Payment fee','Shown before you pay']]:[['Bank transfer fee','None']])].map(([a,b])=>h('div',{class:'rowk'},h('span',{class:'mut'},a),h('b',{},b)))),
     h('div',{class:'cd pad',style:'margin-top:16px'},h('h3',{style:'margin-bottom:8px'},only?'How it works':'How bank transfer works'),h('ol',{class:'how'},(only?['Enter the amount and press Continue to pay.','Choose card, bank transfer or USSD on the secure payment page.','Pay. You come straight back here.','Your wallet is credited automatically.']:['Enter the amount and continue.','Send exactly that amount to our account, using your reference.','Press “I have made the transfer” and upload your receipt.','We confirm it and your wallet is credited.']).map(t=>h('li',{},t)))));
-  m.append(h('div',{class:'g21'},left,right));transferList(m);payList(m);
+  const va=h('div',{});m.append(va,h('div',{class:'g21'},left,right));accountCard(va);transferList(m);payList(m);
 }
 async function transferList(m){
   const r=await api('transfer/list');if(!r.ok||!r.rows.length)return;
@@ -790,9 +828,10 @@ function aSettings(m){
   twofaCard(m);
 }
 async function aTransfers(m){
+  const dva=h('div',{});accountSettings(dva);
   m.append(crumb(['Dashboard'],['Admin'],['Bank Transfers']),titleRow('bank','Bank Transfers','Admin'));
   m.append(h('p',{class:'mut',style:'margin:-8px 0 16px;max-width:780px'},'Customers send money to your account, then upload the receipt or send it on WhatsApp. Check your bank alert, then approve (the wallet is credited once) or reject with a reason. To credit someone directly, use Fund Wallet.'));
-  const set=h('div',{class:'cd pad',style:'margin-bottom:18px'}),list=h('div',{class:'cd pad ov'});m.append(set,list);
+  const set=h('div',{class:'cd pad',style:'margin-bottom:18px'}),list=h('div',{class:'cd pad ov'});m.append(dva,set,list);
   let filter='review';
   async function drawSettings(){
     const r=await api('admin/bank');if(!r.ok)return;set.replaceChildren(h('h3',{style:'margin-bottom:4px'},'Where customers send money'),h('p',{class:'mut',style:'margin-bottom:14px;font-size:13px'},'These details are shown to customers on the transfer page. Fill at least one account.'));

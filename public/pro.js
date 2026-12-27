@@ -15,7 +15,7 @@ const noticeBar=src=>{const o=[];
   if(src&&src.announce)o.push(h('div',{class:'bar b-'+src.announce.kind,role:'status'},ic(src.announce.kind==='warn'?'bell':src.announce.kind==='good'?'check':'help',18),h('span',{},src.announce.text)));
   return h('div',{class:'bars'},o)};
 const banners=()=>{const w=noticeBar(CF);
-  if(CF.mailOn&&CF.emailVerified===false){const b=h('button',{class:'btn out sm'},'Send me the link');b.onclick=async()=>{b.disabled=true;const x=await api('email/resend');b.disabled=false;toast(x.msg||'Done')};w.append(h('div',{class:'bar b-info'},ic('mail',18),h('span',{},'Please confirm your email address so we can send you receipts and reset links.'),b))}
+  if(CF.mailOn&&CF.emailVerified===false){const b=h('button',{class:'btn out sm'},'Send me the link');b.onclick=async()=>{b.disabled=true;const x=await api('email/resend');b.disabled=false;toast(x.msg||'Done')};w.append(h('div',{class:'bar b-info b-mail'},ic('mail',18),h('span',{},'Please confirm your email address so we can send you receipts and reset links.'),b))}
   return w};
 
 /* tap a notification: read it in full in a popup, with a button that takes you to the right page */
@@ -73,7 +73,7 @@ async function transactions(m){
   pr.onclick=async()=>{const x=await get();if(!x)return;if(!x.rows.length){msg.textContent='No transactions in these dates.';return}
     const t=h('table',{class:'tbl'},h('tr',{},['Receipt','Date','Description','Amount','Status'].map(c=>h('th',{},c))),x.rows.map(r=>h('tr',{},h('td',{},r.no),h('td',{},fmt(r.at)),h('td',{},r.svc),h('td',{},r.amt?sign(r.amt):'—'),h('td',{},r.status))));
     printNode(h('div',{class:'dvr stm'},h('div',{class:'dvh'},h('b',{},'DEBONE Digital Hub'),h('span',{},'Account statement')),h('p',{},(x.name||x.email)+' · '+x.email),h('p',{},'Period: '+x.from+' to '+x.to),h('p',{},h('b',{},'Money in: '+N(x.totals.in)+'   ·   Money out: '+N(x.totals.out)+'   ·   '+x.totals.count+' entries')),t,x.truncated?h('p',{class:'mut'},'Only the first 5,000 entries are shown. Choose a shorter period to see the rest.'):null))};
-  m.append(h('div',{class:'cd pad',style:'margin-bottom:16px'},h('b',{},'Statement'),h('p',{class:'mut',style:'margin:4px 0 10px'},'Choose dates, then download for Excel or print / save as PDF.'),h('div',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},h('label',{class:'mut'},'From ',from),h('label',{class:'mut'},'To ',to),csv,pr),msg));
+  m.append(h('div',{class:'cd pad',style:'margin-bottom:16px'},h('b',{},'Statement'),h('p',{class:'mut',style:'margin:4px 0 10px'},'Choose dates, then download for Excel or print / save as PDF.'),h('div',{class:'stmform',style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},h('label',{class:'mut'},'From ',from),h('label',{class:'mut'},'To ',to),csv,pr),msg));
   const c=h('div',{class:'cd pad ov'});m.append(c);
   const r=await api('history');if(!r.rows||!r.rows.length)return c.append(emptyBox('swap','No activity yet','Fund your wallet and run a verification to get started.'));
   const t=h('table',{class:'tbl'},h('tr',{},['Service','Amount','Status','Date',''].map(x=>h('th',{},x))));
