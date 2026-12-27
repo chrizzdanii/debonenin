@@ -263,6 +263,7 @@ module.exports = function mountPro(ctx) {
   app.post('/api/account/export', auth, limit('export', 5, 60 * 60e3), wrap(async (req, res) => {
     const id = req.user.id, ok = await ready();
     const out = { exported_at: new Date().toISOString(), profile: await q('SELECT id,name,email,phone,created,agent_status' + (ok ? ',email_verified,ref_code' : '') + ' FROM users WHERE id=?', id),
+      details: await all('SELECT gender,dob,state,city,address FROM profiles WHERE uid=?', id).catch(() => []),
       wallet_history: await all('SELECT id,svc,amt,status,at FROM tx WHERE uid=? ORDER BY id', id), requests: await all('SELECT id,label,price,status,at FROM reqs WHERE uid=? ORDER BY id', id),
       funding_transfers: await all('SELECT ref,amt,credited,status,at FROM transfers WHERE uid=? ORDER BY id', id), card_payments: await all('SELECT ref,amt,status,at FROM pay WHERE uid=? ORDER BY at', id),
       wallet_to_wallet_transfers: await all('SELECT ref,CASE WHEN from_uid=? THEN \'sent\' ELSE \'received\' END AS direction,amt,note,at FROM wallet_transfers WHERE from_uid=? OR to_uid=? ORDER BY id', id, id, id).catch(() => []),
@@ -284,6 +285,7 @@ module.exports = function mountPro(ctx) {
       for (const t of ['results', 'notifs', 'tokens', 'agent_apps', 'tickets']) await X.run('DELETE FROM ' + t + ' WHERE uid=?', u.id);
       await X.run("DELETE FROM settings WHERE k='payf:'||?::int", u.id);
       await X.run('UPDATE transfers SET proof=NULL WHERE uid=?', u.id); await X.run('DELETE FROM sess WHERE uid=?', u.id);
+      if ((await X.q("SELECT to_regclass('profiles') t")).t) await X.run('DELETE FROM profiles WHERE uid=?', u.id);
       await X.run("UPDATE users SET name='Deleted user', email=?, phone=NULL, pass=?, active=0, totp_on=0, totp_secret=NULL, agent_status='none', ref_code=NULL, deleted_at=now() WHERE id=?", 'deleted-' + u.id + '@deleted.invalid', await bcrypt.hash(rnd, 10), u.id);
     });
     await audit('system', 'account_deleted', 'user #' + u.id + ' deleted their own account');

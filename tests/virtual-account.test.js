@@ -37,3 +37,12 @@ test('a confirmed transfer credits the wallet once; bad signature or unknown cus
   await hook('T2'); await hook('T3'); assert.equal(await bal(), 5000);
   await call('boss', 'admin/va', { fee: 'customer' }); tx.T4 = paid('CUS_ada'); await hook('T4'); assert.equal(await bal(), 9950, 'the charge is taken from the customer only when the admin chooses that');
 });
+
+test('profile details are saved, and changing the phone needs the password', async () => {
+  assert.equal((await call('ada', 'profile', { phone: '08011112222' })).ok, false);
+  const r = await call('ada', 'profile', { phone: '08011112222', current: 'secret123', gender: 'female', dob: '1990-05-01', state: '', city: 'Ikeja', address: '1 Test Road' });
+  assert.equal(r.ok, true, r.msg);
+  const g = await call('ada', 'profile/get');
+  assert.deepEqual([g.phone, g.profile.city, g.profile.dob], ['08011112222', 'Ikeja', '1990-05-01']);
+  assert.equal((await call('ada', 'profile', { dob: '2000-02-31' })).ok, false);
+});

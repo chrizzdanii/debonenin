@@ -527,17 +527,43 @@ app.post('/api/me', auth, wrap(async (req, res) => {
     services: Object.values(S).map(sv => ({ key: sv.key, group: sv.group, label: sv.label, fields: sv.fields, kind: sv.kind, choices: choicesFor(sv), optional: sv.optional || [], agentOnly: !!P[sv.key].agent_only, locked: !!P[sv.key].agent_only && !req.user.agent, active: !!P[sv.key].active, price: priceView(P[sv.key], req.user, staffSet(SP, sv.key)), agentPrice: req.user.admin ? agentOf(P[sv.key]) : priceView(P[sv.key], req.user, staffSet(SP, sv.key)), indPrice: req.user.admin ? indOf(P[sv.key]) : priceView(P[sv.key], req.user, staffSet(SP, sv.key)), // only the admin receives other people's prices
       ...(admin ? { sell: P[sv.key].price, sellInd: indOf(P[sv.key]), cost: P[sv.key].cost, sellStaff: staffSet(SP, sv.key), staffPrice: staffOf(P[sv.key], staffSet(SP, sv.key)) } : {}) })) });
 }));
+const profRow = async uid => { try { return (await q('SELECT gender,dob,state,city,address FROM profiles WHERE uid=?', uid)) || {}; } catch { return null; } }; // null: run supabase/16-profile.sql
+app.post('/api/profile/get', auth, wrap(async (req, res) => {
+  const p = await profRow(req.user.id);
+  res.json({ ok: true, phone: req.user.phone || '', extra: p !== null, states: STATES, profile: { gender: '', dob: '', state: '', city: '', address: '', ...p } });
+}));
 app.post('/api/profile', auth, wrap(async (req, res) => {
-  if (req.body.name != null) await run('UPDATE users SET name=? WHERE id=?', String(req.body.name).trim().slice(0, 80), req.user.id);
-  if (req.body.pass) {
-    const u = await q('SELECT pass FROM users WHERE id=?', req.user.id);
-    if (!(await bcrypt.compare(String(req.body.current || ''), u.pass))) return res.json({ ok: false, msg: 'Your current password is wrong.' });
-    if (String(req.body.pass).length < 8 || String(req.body.pass).length > 100) return res.json({ ok: false, msg: 'New password must be 8 to 100 characters.' });
-    await run('UPDATE users SET pass=? WHERE id=?', await bcrypt.hash(String(req.body.pass), 10), req.user.id);
+  const b = req.body, no = msg => res.json({ ok: false, msg }), text = (v, n) => String(v || '').trim().slice(0, n);
+  const u = await q('SELECT pass,phone FROM users WHERE id=?', req.user.id);
+  const rightPass = async () => bcrypt.compare(String(b.current || ''), u.pass);
+  // check everything first, so a mistake saves nothing
+  let phone = null;
+  if (b.phone) {
+    const p = normPhone(b.phone); if (!p) return no('Enter a valid Nigerian mobile number, for example 08012345678.');
+    if (p !== u.phone) {
+      if (u.phone && !(await rightPass())) return no('Type your current password to change your phone number.'); // money can be sent to a phone number
+      if (await q('SELECT 1 x FROM users WHERE phone=? AND id<>?', p, req.user.id)) return no('That phone number is already registered.');
+      phone = p;
+    }
+  }
+  if (b.pass) {
+    if (!(await rightPass())) return no('Your current password is wrong.');
+    if (String(b.pass).length < 8 || String(b.pass).length > 100) return no('New password must be 8 to 100 characters.');
+  }
+  const gender = text(b.gender, 10), dob = text(b.dob, 10), state = text(b.state, 40);
+  if (gender && !['female', 'male'].includes(gender)) return no('Choose a gender from the list.');
+  if (state && !STATES.includes(state)) return no('Choose a state from the list.');
+  if (dob && !(/^\d{4}-\d\d-\d\d$/.test(dob) && !isNaN(Date.parse(dob)) && new Date(dob).toISOString().startsWith(dob) && dob >= '1900-01-01' && Date.parse(dob) < Date.now())) return no('Enter a real date of birth.');
+  if (phone) await run('UPDATE users SET phone=? WHERE id=?', phone, req.user.id);
+  if (b.name != null) await run('UPDATE users SET name=? WHERE id=?', text(b.name, 80), req.user.id);
+  if (['gender', 'dob', 'state', 'city', 'address'].some(k => b[k] !== undefined) && (await profRow(req.user.id)) !== null)
+    await run('INSERT INTO profiles(uid,gender,dob,state,city,address) VALUES(?,?,?,?,?,?) ON CONFLICT (uid) DO UPDATE SET gender=EXCLUDED.gender,dob=EXCLUDED.dob,state=EXCLUDED.state,city=EXCLUDED.city,address=EXCLUDED.address RETURNING uid', req.user.id, gender, dob, state, text(b.city, 60), text(b.address, 200));
+  if (b.pass) {
+    await run('UPDATE users SET pass=? WHERE id=?', await bcrypt.hash(String(b.pass), 10), req.user.id);
     await killSessions(req.user.id, req.sessionID); // signs out every other device
     if (PRO) await PRO.onPasswordChanged(req.user.id);
   }
-  res.json({ ok: true, msg: 'Saved.' });
+  res.json({ ok: true, msg: 'Saved.', phone });
 }));
 app.post('/api/history', auth, wrap(async (req, res) => res.json({ ok: true, rows: await all('SELECT id,svc,amt,status,at FROM tx WHERE uid=? ORDER BY id DESC LIMIT 200', req.user.id) })));
 

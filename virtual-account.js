@@ -21,14 +21,23 @@ module.exports = ({ app, E, q, run, tx, auth, adm, wrap, limit, audit, getSet, s
     if (!u.phone) return no('Add your phone number under Profile first.');
     const person = { first_name: names[0], last_name: names[names.length - 1], phone: u.phone };
     const call = async (path, method, body) => { try { return await ps(path, { method, body: JSON.stringify(body) }); } catch { return { status: false, message: 'no reply' }; } };
-    const failed = async r => { await audit('system', 'dva_failed', u.email + ': ' + String(r.message || 'unknown').slice(0, 200)); return no('We could not create your account number right now. Please try again later or use another way to fund.'); };
+    const failed = async r => { await audit('system', 'dva_failed', u.email + ': ' + String(r.message || 'unknown').slice(0, 200)); const why = String(r.message || 'unknown').slice(0, 200); await setSet('dva_error', why);
+      return no('We could not create your account number right now. Please try again later or use another way to fund.' + (req.user.admin ? ' Paystack said: ' + why : '')); };
     const c = await call('/customer', 'POST', { email: u.email, ...person });
     if (!c.status || !c.data) return failed(c);
     const code = c.data.customer_code;
     await call('/customer/' + code, 'PUT', person); // an existing Paystack customer may have no name yet
     const test = String(E.PAYSTACK_SECRET).startsWith('sk_test');
-    const d = await call('/dedicated_account', 'POST', { customer: code, preferred_bank: E.PS_DVA_BANK || (test ? 'test-bank' : 'wema-bank') });
+    // try the first bank, then the other one Paystack offers
+    const banks = test ? [E.PS_DVA_BANK || 'test-bank'] : [...new Set([E.PS_DVA_BANK || 'wema-bank', 'titan-paystack', 'wema-bank'])];
+    let d;
+    for (const preferred_bank of banks) {
+      d = await call('/dedicated_account', 'POST', { customer: code, preferred_bank });
+      if (d.status && d.data && d.data.account_number) break;
+      if (d.message === 'no reply') break; // it may still have been created, so do not ask a second bank
+    }
     if (!d.status || !d.data || !d.data.account_number) return failed(d);
+    await setSet('dva_error', '');
     await run('INSERT INTO virtual_accounts(uid,customer_code,bank,account_number,account_name) VALUES(?,?,?,?,?) ON CONFLICT (uid) DO NOTHING RETURNING uid', req.user.id, code, d.data.bank.name, d.data.account_number, d.data.account_name);
     res.json({ ok: true, account: view(await find(req.user.id)), msg: 'Your account number is ready.' });
   }));
@@ -37,7 +46,7 @@ module.exports = ({ app, E, q, run, tx, auth, adm, wrap, limit, audit, getSet, s
   app.post('/api/va/check', auth, limit('vacheck', 1, 10 * 60e3), wrap(async (req, res) => {
     const a = await find(req.user.id);
     if (!a) return res.json({ ok: false, msg: 'You do not have an account number yet.' });
-    const slug = E.PS_DVA_BANK || (String(E.PAYSTACK_SECRET).startsWith('sk_test') ? 'test-bank' : 'wema-bank');
+    const slug = String(E.PAYSTACK_SECRET).startsWith('sk_test') ? 'test-bank' : /titan/i.test(a.bank) ? 'titan-paystack' : 'wema-bank';
     try { await ps('/dedicated_account/requery?account_number=' + encodeURIComponent(a.account_number) + '&provider_slug=' + slug + '&date=' + new Date().toISOString().slice(0, 10)); } catch {}
     res.json({ ok: true, msg: 'We are checking with the bank. Your wallet updates by itself once the transfer is confirmed.' });
   }));
@@ -48,7 +57,7 @@ module.exports = ({ app, E, q, run, tx, auth, adm, wrap, limit, audit, getSet, s
     if (b.fee !== undefined) await setSet('dva_fee', b.fee === 'customer' ? 'customer' : 'business');
     if (b.on !== undefined || b.fee !== undefined) await audit(req.user.email, 'dva_settings', JSON.stringify({ on: b.on, fee: b.fee }));
     let ready = true; try { await q('SELECT 1 x FROM virtual_accounts LIMIT 1'); } catch { ready = false; }
-    res.json({ ok: true, msg: 'Saved.', ready, key: !!E.PAYSTACK_SECRET, ...(await state()), on: (await getSet('dva_on')) === '1' });
+    res.json({ ok: true, msg: 'Saved.', ready, lastError: (await getSet('dva_error')) || '', key: !!E.PAYSTACK_SECRET, ...(await state()), on: (await getSet('dva_on')) === '1' });
   }));
 
   // called by the Paystack webhook for a payment that did not start on our site. Throws when Paystack should send it again.

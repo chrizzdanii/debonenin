@@ -322,9 +322,6 @@ function fundStart(){
     h('div',{style:'flex:1;min-width:230px'},h('b',{style:'font-size:16px'},'Add money to get started'),h('p',{class:'mut',style:'margin:4px 0 0;font-size:13.5px'},'Your wallet pays for every service. Add money once, then verify, buy data or pay bills in seconds. Bank transfer has no extra fee.')),
     h('div',{class:'famts',style:'display:flex;gap:8px;flex-wrap:wrap'},[500,1000,2000].map(a=>h('button',{class:'btn out sm',type:'button',on:{click:()=>go(a)}},N(a))),h('button',{class:'btn sm',type:'button',on:{click:()=>go()}},ic('plus',15),'Add money')));
 }
-/* NIN enrolment is a main service, so it sits right under the wallet */
-const enrolCard=()=>h('div',{class:'cd enrol'},h('div',{class:'enic'},ic('pin',24)),h('div',{class:'entx'},h('b',{},'NIN Enrolment'),h('span',{},'Skip the queue. Book an office visit or home service.')),h('a',{class:'btn',href:'#/book'},'Book now'));
-
 function dashboard(m){
   const box=h('div',{class:'tiles'});
   const tabs=['All Services','Data & Bills','Identity','NIN Agency','Business & ID',...(ME.admin?['Admin']:[])];
@@ -346,7 +343,7 @@ function dashboard(m){
   const s=h('input',{placeholder:'Search service…',value:tileQ});s.addEventListener('input',()=>{tileQ=s.value;draw()});
   tb.append(h('div',{class:'ig'},ic('search',16),s));
   setTimeout(tellAccount,1500);
-  m.append(hero(),enrolCard(),fundStart()||'',VOICE.card()||'',guideCard()||'',h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
+  m.append(hero(),fundStart()||'',VOICE.card()||'',h('div',{class:'cd pad',style:'margin-bottom:20px'},tb,box),agentBanner()||'');paintTabs();draw();
 }
 function more(m){
   m.append(crumb(['Dashboard'],['More Verifications']),titleRow('idcard','More Verifications','Instant API'));
@@ -468,7 +465,7 @@ async function accountSettings(host){
   const fee=h('select',{'aria-label':'Who pays the transfer charge',on:{change:()=>save({fee:fee.value})}},h('option',{value:'business'},'I pay the Paystack charge'),h('option',{value:'customer'},'Customer pays (taken from the amount)'));fee.value=r.fee;
   host.replaceChildren(h('div',{class:'cd pad',style:'margin-bottom:20px'},h('b',{},'Personal account numbers: '+(r.on?'ON':'OFF')),
     h('p',{class:'mut',style:'margin:6px 0 12px'},!r.ready?'First run supabase/15-virtual-accounts.sql in the Supabase SQL editor.':!r.key?'Add your Paystack secret key to the hosting settings first.':'Each customer can get an account number. Set your Paystack webhook URL to '+location.origin+'/api/paystack/webhook or wallets will not be credited.'),
-    h('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},fee,h('button',{class:'btn sm',type:'button',disabled:!r.ready||!r.key,on:{click:async()=>{if(await askOK(r.on?'Turn off new account numbers? Money sent to existing ones is still credited.':'Turn on personal account numbers? Do this only after you have set the webhook URL.'))save({on:!r.on})}}},r.on?'Turn off':'Turn on'))));
+    r.lastError?h('p',{class:'msg'},'Last failure from Paystack: '+r.lastError):'',h('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},fee,h('button',{class:'btn sm',type:'button',disabled:!r.ready||!r.key,on:{click:async()=>{if(await askOK(r.on?'Turn off new account numbers? Money sent to existing ones is still credited.':'Turn on personal account numbers? Do this only after you have set the webhook URL.'))save({on:!r.on})}}},r.on?'Turn off':'Turn on'))));
 }
 
 /* tells a customer once that they can have their own account number. It waits if another popup is open and tries again next visit. */
@@ -611,10 +608,22 @@ async function requests(m){
 }
 function profile(m){
   m.append(crumb(['Dashboard'],['Profile Settings']),titleRow('user','Profile Settings'));
-  const name=h('input',{value:ME.name||'',autocomplete:'name'}),cur=h('input',{type:'password',autocomplete:'current-password',placeholder:'Only needed to change your password'}),pass=h('input',{type:'password',placeholder:'At least 8 characters',autocomplete:'new-password'}),msg=h('div',{class:'msg',role:'alert'}),b=h('button',{class:'btn'},'Save changes');
-  b.onclick=async()=>{const x=await api('profile',{name:name.value,current:cur.value,pass:pass.value});msg.className='msg'+(x.ok?' good':'');msg.textContent=x.msg;if(x.ok){ME.name=name.value;cur.value='';pass.value=''}};
-  name.maxLength=80;const eyeP=h('button',{type:'button','aria-label':'Show or hide passwords',on:{click:()=>{const t=pass.type==='password'?'text':'password';pass.type=t;cur.type=t}}},ic('eye'));
-  m.append(h('div',{class:'cd pad',style:'max-width:520px'},h('p',{class:'mut',style:'margin:0 0 4px;font-size:13px'},'Only change what you need. To change just your name, leave both password boxes empty.'),h('label',{class:'lbl',style:'margin-top:0'},'Full name'),h('div',{class:'ig'},ic('user'),name),h('label',{class:'lbl'},'Email'),h('div',{class:'ig'},ic('mail'),h('input',{value:ME.email,readonly:''})),h('label',{class:'lbl'},'Current password'),h('div',{class:'ig'},ic('lock'),cur),h('label',{class:'lbl'},'New password'),h('div',{class:'ig'},ic('lock'),pass,eyeP),h('small',{class:'fh'},'At least 8 characters. Use letters and numbers.'),msg,b),PREFS.card());
+  const inp=a=>h('input',a),name=inp({value:ME.name||'',autocomplete:'name'}),phone=inp({type:'tel',inputmode:'tel',autocomplete:'tel',placeholder:'08012345678'}),
+    gender=h('select',{},[['','Choose'],['female','Female'],['male','Male']].map(o=>h('option',{value:o[0]},o[1]))),dob=inp({type:'date',autocomplete:'bday'}),
+    state=h('select',{},h('option',{value:''},'Choose your state')),city=inp({autocomplete:'address-level2'}),address=inp({autocomplete:'street-address'}),
+    cur=inp({type:'password',autocomplete:'current-password',placeholder:'To change phone number or password'}),pass=inp({type:'password',placeholder:'At least 8 characters',autocomplete:'new-password'}),
+    msg=h('div',{class:'msg',role:'alert'}),b=h('button',{class:'btn',disabled:true},'Save changes');
+  name.maxLength=80;city.maxLength=60;address.maxLength=200;
+  let extra=false;
+  const more=h('div',{},[['Gender','user',gender],['Date of birth','clock',dob],['State','pin',state],['City or town','pin',city],['Home address','pin',address]].map(f=>h('label',{class:'lbl',style:'display:block'},f[0],h('div',{class:'ig'},ic(f[1]),f[2]))));
+  const row=(label,icon,el,x)=>h('label',{class:'lbl',style:'display:block'},label,h('div',{class:'ig'},ic(icon),el,x||''));
+  api('profile/get').then(r=>{if(!r.ok){msg.textContent=r.msg;return}b.disabled=false;phone.value=r.phone;extra=r.extra;if(!extra){more.remove();return}
+    r.states.forEach(s=>state.append(h('option',{value:s},s)));const p=r.profile;gender.value=p.gender;dob.value=p.dob;state.value=p.state;city.value=p.city;address.value=p.address});
+  b.onclick=async()=>{const d={name:name.value,phone:phone.value,current:cur.value,pass:pass.value};if(extra)Object.assign(d,{gender:gender.value,dob:dob.value,state:state.value,city:city.value,address:address.value});
+    const x=await api('profile',d);msg.className='msg'+(x.ok?' good':'');msg.textContent=x.msg;if(x.ok){ME.name=name.value;if(x.phone){ME.phone=x.phone;phone.value=x.phone}cur.value='';pass.value=''}};
+  const eyeP=h('button',{type:'button','aria-label':'Show or hide passwords',on:{click:()=>{const t=pass.type==='password'?'text':'password';pass.type=t;cur.type=t}}},ic('eye'));
+  m.append(h('div',{class:'cd pad',style:'max-width:520px'},row('Full name (first name and surname)','user',name),row('Phone number','wa',phone),row('Email','mail',inp({value:ME.email,readonly:''})),more,
+    row('Current password','lock',cur),row('New password (leave empty to keep yours)','lock',pass,eyeP),msg,b),PREFS.card());
 }
 /* ===== admin ===== */
 function agentSwitch(){
