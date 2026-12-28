@@ -1,6 +1,17 @@
 /* Small "recent activity" notice. Real events only (see activity.js on the server). Each one is shown once per visit. */
 (() => {
   if (window.__dvAct) return; window.__dvAct = 1;
+  // Live Analytics heartbeat
+  let vid, last = '';
+  try { vid = localStorage.getItem('dv_vid'); if (!vid) localStorage.setItem('dv_vid', vid = Math.random().toString(36).slice(2, 14)); } catch {}
+  vid = vid || Math.random().toString(36).slice(2, 14);
+  const beat = () => {
+    if (document.hidden) return;
+    const p = location.pathname + (location.hash.startsWith('#/') ? location.hash : ''), view = p !== last; last = p;
+    let r = ''; try { r = new URL(document.referrer).hostname; if (r === location.hostname) r = ''; } catch {}
+    fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: vid, p, r, view }), keepalive: true }).catch(() => {});
+  };
+  beat(); setInterval(beat, 25000); addEventListener('hashchange', beat); document.addEventListener('visibilitychange', beat);
   const store = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : sessionStorage.setItem(k, v); } catch { return null; } };
   if (store('dv_act_off')) return;
   const css = document.createElement('style');

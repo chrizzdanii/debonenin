@@ -470,6 +470,7 @@ app.post('/api/register', limit('reg', 10, 15 * 60e3), express.json({ limit: '4m
   }
   await regen(req); req.session.uid = id; await touch(id, true); if (PRO) await PRO.onRegister(req, id, { email, name: String(req.body.name || '').trim(), ref: req.body.ref });
   await BONUS.signup(req, res, id, email, phone);
+  if (req.body.heard) await run('UPDATE users SET heard=? WHERE id=?', String(req.body.heard).slice(0, 40), id).catch(() => {});
   const review = ap ? await agentApplied(req, id, String(req.body.name || '').trim(), email, ap) : null;
   if (ltok && PRO) await PRO.onAgentDecision(id, true); // registered through an agent link: confirm the agent access by email
   if ((await getSet('signup_alert')) !== '0') await alertAdmin('signup', 'New sign-up: ' + email, { title: 'New account created', intro: (String(req.body.name || '').trim() || email) + ' just created an account' + (ap ? ' and applied to become an agent.' : '.'), lines: ['Email: ' + email, 'Phone: ' + (phone || '-'), req.body.ref ? 'Invited by a referral link' : '', 'Total users now: ' + (await q('SELECT COUNT(*) n FROM users')).n], hash: '/a/users', req });
@@ -887,6 +888,8 @@ app.post('/api/paystack/webhook', wrap(async (req, res) => {
 
 /* ---------- admin ---------- */
 const adm = [auth, adminOnly];
+require('./reviews.js')(app, { q, all, run, auth, adm, wrap, limit, audit });
+require('./live.js')(app, { q, all, run, adm, wrap, limit, isAdmin });
 require('./activity.js')(app, { all, wrap, getSet, setSet, adm, audit, ADMIN });
 /* ---------- guide: the admin chapters are sent only to the admin (the customer chapters are a normal public file) ---------- */
 const GUIDE_ADMIN = require('./guide-admin.js'), GUIDE_ROLES = require('./guide-roles.js');

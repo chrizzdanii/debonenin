@@ -19,7 +19,7 @@ const VOICE = (() => {
     exam: 'exam waec neco jamb nabteb pin scratch card result checker', more: 'more tax tin cac company vehicle driver licence passport voter card documents',
     'a/overview': 'admin overview summary stats', 'a/transfers': 'bank transfers pending approve receipts', 'a/fund': 'fund user customer wallet credit admin', 'a/p2p': 'user transfers p2p',
     'a/disputes': 'transfer reports disputes complaints reversal', 'a/holds': 'stuck orders refund stuck', 'a/report': 'sales report profit revenue', 'a/audit': 'audit log history admin actions',
-    'a/funnel': 'funnel signup sign up conversion drop off not funded', 'a/payments': 'paystack payments card', 'a/requests': 'agency requests orders', 'a/results': 'saved results',
+    'a/reviews': 'reviews testimonials ratings how heard about us', 'review': 'rate review feedback testimonial', 'a/live': 'live analytics visitors online who is on the website page views today traffic', 'a/funnel': 'funnel signup sign up conversion drop off not funded', 'a/payments': 'paystack payments card', 'a/requests': 'agency requests orders', 'a/results': 'saved results',
     'a/users': 'users customers people accounts suspend', 'a/agents': 'agents invites agent applications', 'a/prices': 'prices set prices selling', 'a/vtu': 'data bills pricing vtu',
     'a/settings': 'support settings whatsapp', 'a/tickets': 'support tickets messages', 'a/notice': 'announcements notice news', 'a/system': 'system backup', 'a/bookings': 'bookings booking appointments enrolment enrollment visits home service'
   };
