@@ -584,25 +584,43 @@ async function transactions(m){
   r.rows.forEach(x=>t.append(h('tr',{},h('td',{},ONLY_ONLINE()?String(x.svc).replace('(Paystack)','(online payment)'):x.svc),h('td',{style:'font-weight:700;color:'+(x.amt>0?'var(--ok)':x.amt<0?'var(--er)':'var(--mut)')},x.amt?(x.amt>0?'+':'-')+N(Math.abs(x.amt)):'—'),h('td',{},h('span',{class:'badge '+(/refund/.test(x.status)?'r':/credit|success/.test(x.status)?'':'y')},x.status)),h('td',{class:'mut'},fmt(x.at)))));
   c.append(t);
 }
+/* ===== order cards, shared by My Requests and Agency Requests ===== */
+const ORD_STATES={pending:['Processing','clock','y'],review:['Under review','search','y'],completed:['Delivered','check','g'],failed:['Failed','x','r']};
+function orderList(admin,actions){
+  let rows=[],filter='all';
+  const stats=h('div',{class:'ox-stats'}),list=h('div',{class:'ox-list'});
+  const find=h('input',{type:'search',placeholder:admin?'Search service or email':'Search your orders','aria-label':'Search orders',on:{input:()=>paint()}});
+  const group=x=>x.status==='review'?'pending':x.status;
+  function paint(){
+    stats.replaceChildren(...[['all','All orders','receipt'],['pending','In progress','clock'],['completed','Delivered','check'],['failed','Failed','x']].map(([k,t,i])=>h('button',{type:'button',class:'ox-stat '+k+(filter===k?' on':''),'aria-pressed':String(filter===k),on:{click:()=>{filter=k;paint()}}},ic(i,18),h('b',{},String(rows.filter(x=>k==='all'||group(x)===k).length)),h('span',{},t))));
+    const q=find.value.trim().toLowerCase(),shown=rows.filter(x=>(filter==='all'||group(x)===filter)&&(x.label+' '+(x.email||'')).toLowerCase().includes(q));
+    list.replaceChildren(...(shown.length?shown.map(x=>{const[s,i,c]=ORD_STATES[x.status]||[x.status,'circle','y'],open=group(x)==='pending',btns=actions(x,paint);
+      return h('article',{class:'ox '+c},h('span',{class:'ox-ic'},ic(i,20)),
+        h('div',{class:'ox-main'},h('b',{},x.label),admin?h('span',{},ic('mail',13),x.email||'-'):null,h('small',{},ic('clock',13),fmt(x.at)+(open?' · checked '+ordAgo(x.checked):''))),
+        h('div',{class:'ox-side'},admin?h('strong',{},N(x.price)):null,h('span',{class:'ox-tag'},s)),
+        btns.length?h('div',{class:'ox-act'},btns):null)}):[h('p',{class:'mut'},'No orders match. Choose another filter or clear the search.')]));
+  }
+  return{el:h('div',{},stats,h('div',{class:'ig'},ic('search',17),find),list),draw:r=>{rows=r;paint()}};
+}
+const ordAgo=t=>{if(!t)return 'not yet';const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' hr ago':Math.round(s/86400)+' d ago'};
 async function requests(m){
   m.append(crumb(['Dashboard'],['NIN Services','#/dashboard'],['My Requests']),titleRow('file','My Requests','IPE · Validation · Personalisation · Data & bills'));
   const c=h('div',{class:'cd pad ov'}),out=h('div',{class:'cd',style:'margin-top:20px'});out.classList.add('hide');m.append(c,out);
   const r=await api('reqs');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','IPE clearance, NIN validation, personalisation and any data, TV, electricity or exam-pin order that is still being confirmed appear here.',goBtn('Go to services','#/dashboard','dash')));
-  const every=r.every||30,note=h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'}),tbl=h('div');c.append(note,tbl);
-  const ago=t=>{if(!t)return 'not yet';const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' hr ago':Math.round(s/86400)+' d ago'};
+  const every=r.every||30,note=h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'});
+  const view=orderList(false,(x,paint)=>{if(x.status==='failed')return[];
+    const b=h('button',{class:'btn out sm'},ic('search',14),x.status==='completed'?'View result':'Check status');
+    b.onclick=async()=>{const body=h('div',{},h('p',{class:'mut'},'Checking…'));modal(x.label,body);b.disabled=true;const y=await api('req/check',{id:x.id});b.disabled=false;if(y.bal!=null)setBal(y.bal);
+      if(!y.ok)body.replaceChildren(h('p',{},y.msg));else if(y.status==='completed'){x.status='completed';paint();const b2=h('div');pageResult(b2,y,'result');body.replaceChildren(b2)}else{if(y.status==='failed'){x.status='failed';paint()}body.replaceChildren(h('p',{},y.msg))}};
+    return[b]});
+  c.append(note,view.el);
   function draw(rows){
-    const wait=rows.some(x=>x.status==='pending'||x.status==='review');
-    note.textContent=wait?'We check your pending requests for you about every '+every+' minutes and tell you the moment one is ready. This page also refreshes by itself. You can still press Check status any time.':'All your requests are finished.';
-    const t=h('table',{class:'tbl'},h('tr',{},['Service','Status','Date','Last checked',''].map(x=>h('th',{},x))));
-    rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status),b=h('button',{class:'btn out sm'},'Check status');
-      b.onclick=async()=>{const body=h('div',{},h('p',{class:'mut'},'Checking…')),box=modal(x.label,body);b.disabled=true;const y=await api('req/check',{id:x.id});b.disabled=false;if(y.bal!=null)setBal(y.bal);
-        if(!y.ok)(body.replaceChildren(h('p',{},y.msg)));else if(y.status==='completed'){st.textContent='completed';st.className='badge';const b2=h('div');pageResult(b2,y,'result');body.replaceChildren(b2)}else{if(y.status==='failed'){st.textContent='failed';st.className='badge r'}body.replaceChildren(h('p',{},y.msg))}};
-      t.append(h('tr',{},h('td',{},x.label),h('td',{},st),h('td',{class:'mut'},fmt(x.at)),h('td',{class:'mut'},x.status==='pending'||x.status==='review'?ago(x.checked):'-'),h('td',{},x.status==='completed'||x.status==='failed'?(x.status==='completed'?b:''):b)))});
-    tbl.replaceChildren(t);
+    note.textContent=rows.some(x=>x.status==='pending'||x.status==='review')?'We check your pending requests for you about every '+every+' minutes and tell you the moment one is ready. This page also refreshes by itself. You can still press Check status any time.':'All your requests are finished.';
+    view.draw(rows);
   }
   let known=Object.fromEntries(r.rows.map(x=>[x.id,x.status]));draw(r.rows);
   const timer=setInterval(async()=>{ // refresh while this page stays open
-    if(!tbl.isConnected||curView()!=='requests'){clearInterval(timer);return}
+    if(!view.el.isConnected||curView()!=='requests'){clearInterval(timer);return}
     if(document.hidden||document.querySelector('.modal'))return;
     const y=await api('reqs');if(!y.rows)return;
     y.rows.forEach(x=>{if(known[x.id]&&known[x.id]!==x.status){toast(x.status==='completed'?'Good news: your '+x.label+' is ready.':'Update on your '+x.label+': '+x.status+'.')}known[x.id]=x.status});draw(y.rows);
@@ -918,15 +936,13 @@ async function aRequests(m){
   const r=await api('admin/requests');if(!r.rows||!r.rows.length)return c.append(emptyBox('file','No requests yet','Agency requests from customers appear here.'));
   const ago=t=>{if(!t)return 'not yet';const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' hr ago':Math.round(s/86400)+' d ago'};
   c.append(h('p',{class:'mut',style:'margin:0 0 14px;font-size:13px'},'Pending requests are re-checked automatically about every '+(r.every||30)+' minutes. Press Check to look right now.'));
-  const t=h('table',{class:'tbl'},h('tr',{},['Date','Customer','Service','Fee','Status','Last checked',''].map(x=>h('th',{},x))));
-  r.rows.forEach(x=>{const st=h('span',{class:'badge '+(x.status==='completed'?'':x.status==='failed'?'r':'y')},x.status);
-    const chk=h('button',{class:'btn out sm'},'Check'),rf=h('button',{class:'btn out sm'},'Refund customer'),dn=h('button',{class:'btn out sm'},'Mark delivered');
+  const view=orderList(true,x=>{if(x.status!=='pending'&&x.status!=='review')return[];
+    const chk=h('button',{class:'btn out sm'},ic('search',14),'Check'),rf=h('button',{class:'btn out sm ox-danger'},ic('swap',14),'Refund customer'),dn=h('button',{class:'btn sm'},ic('check',14),'Mark delivered');
     dn.onclick=async()=>{const note=await askText('Note shown to the customer (optional)','Delivered.');if(note===null)return;const y=await api('admin/req/complete',{id:x.id,note});toast(y.msg);if(y.ok)render()};
     chk.onclick=async()=>{chk.disabled=true;const y=await api('admin/req/check',{id:x.id});chk.disabled=false;toast(y.status==='completed'?'Completed.':y.msg||'Checked.');if(y.status==='completed'||y.status==='failed')render()};
     rf.onclick=async()=>{if(!await askOK('Refund '+N(x.price)+' to '+x.email+' and close this request?'))return;const y=await api('admin/req/refund',{id:x.id});toast(y.msg);if(y.ok)render()};
-    const open=x.status==='pending'||x.status==='review';
-    t.append(h('tr',{},h('td',{class:'mut'},fmt(x.at)),h('td',{},x.email||'-'),h('td',{},x.label),h('td',{},N(x.price)),h('td',{},st),h('td',{class:'mut'},open?ago(x.checked):'-'),h('td',{style:'display:flex;gap:8px'},open?[chk,dn,rf]:'')))});
-  c.append(t);
+    return[chk,dn,rf]});
+  view.draw(r.rows);c.append(view.el);
 }
 
 /* ===== agent verification ===== */
