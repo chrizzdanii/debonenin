@@ -142,3 +142,12 @@ html,body{overflow-x:hidden}img{max-width:100%;height:auto}
 @media (max-width:760px){.hero .art{order:-1;width:100%;margin:0}.show{box-shadow:8px 8px 0 var(--amb)}.gal{grid-template-columns:1fr 1fr;gap:10px}.gal figcaption{font-size:13px;padding:28px 10px 10px}}
 @media (max-width:560px){.bento.track>.bc,.bento.track>.bc:first-child,.bento.track>.bc:last-child{flex-basis:86%}.hero{padding-top:28px}}
 @media (prefers-reduced-motion:reduce){.ph-f{clip-path:none}.beam,.busy{display:none}.stamp .done{opacity:1!important}.slide img{transform:none}}
+
+/* promise: the journey from funding to printed slip */
+.pm{display:grid;grid-template-columns:5fr 7fr;gap:64px;align-items:start}
+.pm-h{position:sticky;top:104px}.pm-h h2{font-size:clamp(30px,4vw,46px);line-height:1.1;font-weight:800;margin:0 0 14px;text-wrap:balance}.pm-h p{color:var(--mut);font-size:18px;max-width:34ch}
+.pm-l{list-style:none;margin:0;padding:0}.pm-l li{position:relative;padding:0 0 34px 36px}.pm-l li:last-child{padding-bottom:0}
+.pm-l li::before{content:"";position:absolute;left:0;top:7px;width:12px;height:12px;border-radius:50%;background:var(--amb);box-shadow:0 0 0 4px color-mix(in srgb,var(--amb) 25%,transparent)}
+.pm-l li:not(:last-child)::after{content:"";position:absolute;left:5px;top:27px;bottom:3px;width:2px;background:var(--line)}
+.pm-l h3{font-size:22px;line-height:1.25;margin:0 0 6px}.pm-l p{color:var(--mut);margin:0;max-width:56ch}.pm-l a{color:var(--p);font-weight:700;text-decoration:underline}
+@media (max-width:760px){.pm{grid-template-columns:1fr;gap:32px}.pm-h{position:static}.pm-l h3{font-size:19px}}
