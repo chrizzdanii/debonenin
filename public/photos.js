@@ -52,8 +52,8 @@ nav.append(btn('arw','Previous services','‹',()=>{move(-1);rest()}),pp,btn('ar
 /* 3. enrolment cards, gallery and page banners */
 document.querySelectorAll('.ec img').forEach((i,j)=>{const back=i.src;i.onerror=()=>{i.onerror=null;i.src=back};i.src=u(P[j?'home':'finger'][0]);i.alt=P[j?'home':'finger'][1]});
 const fig=(k,cap)=>{const f=el('figure','ph-f');f.appendChild(img(k));if(cap)f.appendChild(el('figcaption','',cap));return f};
-const at=document.querySelector('#how');
-if(at){const s=el('section','sec'),w=el('div','wrap'),g=el('div','gal');[['desk','Serve customers from your desk'],['home','Check results from home'],['care','Support when you need it'],['call','Book by phone'],['work','Pay bills and buy data'],['boss','Grow as an agent']].forEach(x=>g.appendChild(fig(...x)));w.append(el('h2','','One wallet for your whole day'),g);s.appendChild(w);at.after(s)}
+const at=document.querySelector('#wallet');
+if(at){const s=el('section','sec alt'),w=el('div','wrap'),g=el('div','gal');[['desk','Serve customers from your desk'],['home','Check results from home'],['care','Support when you need it'],['call','Book by phone'],['work','Pay bills and buy data'],['boss','Grow as an agent']].forEach(x=>g.appendChild(fig(...x)));w.append(el('h2','','One wallet for your whole day'),g);s.appendChild(w);s.style.paddingTop='0';at.after(s)}
 const top=document.querySelector('.phero');
 if(top){const p=location.pathname,k=/home-service/.test(p)?'home':/enrol/.test(p)?'finger':/contact|about/.test(p)?'care':/bulk|cac/.test(p)?'boss':['phone','work','call','lagos','cafe','sofa'][p.length%6];const w=el('div','wrap'),f=fig(k);f.classList.add('wide');w.appendChild(f);top.after(w)}
 const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');seen.unobserve(e.target)}}),{threshold:.15});
