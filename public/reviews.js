@@ -90,37 +90,55 @@ Chidera Okoli|Affordable prices, quick results and reliable customer support are
   try { rows = (await (await fetch('/api/reviews', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()).rows || []; } catch {}
   rows = rows.concat(SAVED);
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-  const css = el('style', 0, `.rv{--x:80%;--y:10%;position:relative;overflow:hidden;isolation:isolate;border-radius:24px;padding:clamp(24px,6vw,60px);color:#f1edff;background:#1a0f3a;border:1px solid #ffffff1f;box-shadow:var(--sh);text-align:left}
-.rv::before{content:"";position:absolute;inset:-40%;z-index:-2;background:radial-gradient(circle at 70% 30%,#7c3aed99,transparent 35%),radial-gradient(circle at 25% 75%,#fbbf2438,transparent 30%);animation:rva 14s ease-in-out infinite alternate}
-.rv::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(320px circle at var(--x) var(--y),#a78bfa40,transparent 70%)}
-.rv-s{display:flex;gap:6px;font-size:22px;color:#fbbf24}.rv-s i{font-style:normal;animation:rvs .6s cubic-bezier(.2,1.8,.4,1) backwards}.rv-s i.no{color:#ffffff33}
-.rv-q{font-family:"Bricolage Grotesque",Figtree,sans-serif;font-size:clamp(21px,3.2vw,34px);font-weight:800;line-height:1.3;margin:20px 0;min-height:6.5em;perspective:700px;transition:opacity .25s,transform .25s}.rv-q span{display:inline-block;transform-origin:50% 100%;animation:rvw .8s cubic-bezier(.2,1.3,.3,1) backwards}.rv.out .rv-q{opacity:0;transform:translateX(-32px)}
-.rv-w{display:flex;gap:14px;align-items:center;animation:rvn .6s .2s backwards}.rv-a{width:50px;height:50px;border-radius:50%;background:#fbbf24;color:#2e1065;display:grid;place-items:center;font-weight:800;box-shadow:0 0 0 4px #fbbf2433}.rv-w small{display:block;opacity:.7}
-.rv-n{display:flex;gap:14px;align-items:center;margin-top:30px}.rv-n button{min-width:48px;height:48px;border-radius:14px;border:1px solid #ffffff33;background:#ffffff0d;color:inherit;font:inherit;cursor:pointer;transition:background .2s,color .2s,transform .2s}.rv-n button:hover{background:#fbbf24;color:#2e1065;transform:translateY(-3px)}.rv-n button:last-child{margin-left:auto;padding:0 16px}.rv-n span{min-width:5.5em;text-align:center;font-variant-numeric:tabular-nums}
-.rv-b{position:absolute;left:0;bottom:0;height:4px;width:100%;background:linear-gradient(90deg,#7c3aed,#fbbf24);transform-origin:left;animation:rvb 7s linear forwards}.rv.off .rv-b,.rv.hold .rv-b{animation-play-state:paused}
-@keyframes rvw{from{opacity:0;transform:translateY(.9em) rotateX(-90deg);filter:blur(10px);color:#fbbf24}}@keyframes rvs{from{opacity:0;transform:scale(0) rotate(-180deg)}}@keyframes rvn{from{opacity:0;transform:translateX(-20px)}}@keyframes rva{to{transform:rotate(25deg) scale(1.15)}}@keyframes rvb{from{transform:scaleX(0)}}
-@media(prefers-reduced-motion:reduce){.rv *,.rv::before{animation:none!important;transition:none}.rv .rv-b{display:none}}`);
+  const btn = (c, text, label, fn) => { const b = el('button', c, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
+  const starRow = n => { const s = el('span', 'rv-s'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', n + ' out of 5 stars'); for (let k = 0; k < 5; k++) { const i = el('i', k < n ? '' : 'no', '★'); i.style.animationDelay = k * 80 + 'ms'; s.append(i); } return s; };
+  const css = el('style', 0, `.rvx{max-width:860px;margin:0 auto}.rvx h2{text-align:center;font-size:clamp(26px,4vw,36px);line-height:1.2}.rvx-sub{text-align:center;color:var(--mut);margin:6px 0 22px}
+.rvx-grid{display:grid;grid-template-columns:250px 1fr;gap:16px}.rvx-card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
+.rvx-sum{padding:20px;text-align:center}.rvx-avg{display:block;font:800 52px/1 "Bricolage Grotesque",Figtree,sans-serif;font-variant-numeric:tabular-nums}
+.rv-s{display:inline-flex;gap:3px;font-size:17px;color:#f59e0b}.rv-s i{font-style:normal;animation:rvs .5s cubic-bezier(.2,1.8,.4,1) backwards}.rv-s i.no{color:var(--line)}.rvx-sum small{display:block;color:var(--mut);margin-bottom:10px}
+.rvx-bar{display:grid;grid-template-columns:28px 1fr 24px;gap:8px;align-items:center;width:100%;min-height:28px;padding:0 6px;border:0;border-radius:8px;background:none;color:var(--mut);font:inherit;font-size:13px;cursor:pointer}.rvx-bar:hover,.rvx-bar[aria-pressed=true]{background:var(--alt);color:var(--txt)}.rvx-bar:disabled{opacity:.45;cursor:default;background:none}
+.rvx-bar u{height:6px;border-radius:9px;background:var(--line);overflow:hidden;text-decoration:none}.rvx-bar u i{display:block;height:100%;background:linear-gradient(90deg,#7c3aed,#fbbf24);animation:rvg 1.2s cubic-bezier(.2,.7,.1,1) backwards}
+.rvx-all{border:0;background:none;color:var(--p2);font:700 13px/1 inherit;font-family:inherit;cursor:pointer;margin-top:10px;padding:6px}
+.rv{position:relative;overflow:hidden;display:flex;flex-direction:column;padding:24px 24px 18px;min-width:0;color:#f1edff;background:radial-gradient(circle at 100% 0,#7c3aed80,transparent 55%),radial-gradient(circle at 0 100%,#fbbf2426,transparent 45%),#1a0f3a}.rv .rv-s{color:#fbbf24}.rv .rv-s i.no{color:#ffffff33}
+.rv-body{flex:1;min-height:170px;transition:opacity .22s,transform .22s}.rv.out .rv-body{opacity:0;transform:translateX(-24px)}
+.rv-q{font-size:clamp(16px,2.1vw,19px);font-weight:600;line-height:1.55;margin:12px 0 0;overflow-wrap:anywhere}.rv-q span{display:inline-block;animation:rvw .6s cubic-bezier(.2,1.2,.3,1) backwards}
+.rv-w{display:flex;gap:12px;align-items:center;margin:12px 0}.rv-a{flex:none;width:42px;height:42px;border-radius:50%;background:#fbbf24;color:#2e1065;display:grid;place-items:center;font-weight:800;font-size:14px}.rv-w small{display:block;opacity:.7}
+.rv-n{display:flex;gap:10px;align-items:center}.rv-n button{min-width:44px;height:44px;border-radius:12px;border:1px solid #ffffff33;background:#ffffff0d;color:inherit;font:inherit;cursor:pointer;transition:background .2s,color .2s}.rv-n button:hover{background:#fbbf24;color:#2e1065}.rv-n button:last-child{margin-left:auto;padding:0 14px}.rv-n span{min-width:4.8em;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.rv-b{position:absolute;left:0;bottom:0;height:3px;width:100%;background:linear-gradient(90deg,#7c3aed,#fbbf24);transform-origin:left;animation:rvb 7s linear forwards}.rv.off .rv-b,.rv.hold .rv-b{animation-play-state:paused}
+@keyframes rvw{from{opacity:0;transform:translateY(.7em);filter:blur(6px)}}@keyframes rvs{from{opacity:0;transform:scale(0) rotate(-120deg)}}@keyframes rvg{from{width:0}}@keyframes rvb{from{transform:scaleX(0)}}
+@media(max-width:680px){.rvx-grid{grid-template-columns:1fr}.rvx-sum{padding:16px}.rvx-avg{font-size:44px}.rv{padding:20px 18px 16px}.rv-body{min-height:230px}}
+@media(prefers-reduced-motion:reduce){.rvx *{animation:none!important;transition:none!important}.rv .rv-b{display:none}}`);
   document.head.append(css);
-  const sec = el('section', 'sec'), wrap = el('div', 'wrap'), box = el('div', 'rv'), stars = el('div', 'rv-s'), quote = el('blockquote', 'rv-q'), av = el('div', 'rv-a'), name = el('b'), who = el('div', 'rv-w'), meta = el('div'), nav = el('div', 'rv-n'), count = el('span'), bar = el('div', 'rv-b');
+
+  // summary: every figure is counted from the reviews being shown
+  const total = rows.length, avg = rows.reduce((s, r) => s + r.stars, 0) / total;
+  const sec = el('section', 'sec'), wrap = el('div', 'wrap'), main = el('div', 'rvx'), grid = el('div', 'rvx-grid'), sum = el('div', 'rvx-card rvx-sum');
+  const box = el('div', 'rvx-card rv'), body = el('div', 'rv-body'), nav = el('div', 'rv-n'), count = el('span'), bar = el('div', 'rv-b');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let i = 0, paused = still;
+  let list = rows, filter = 0, i = 0, paused = still, timer;
   const go = n => {
-    i = (n + rows.length) % rows.length; const r = rows[i];
-    stars.replaceChildren(...[0, 1, 2, 3, 4].map(k => { const t = el('i', k < r.stars ? '' : 'no', '★'); t.style.animationDelay = k * 90 + 'ms'; return t; })); stars.setAttribute('role', 'img'); stars.setAttribute('aria-label', r.stars + ' out of 5 stars');
-    quote.replaceChildren(...('“' + r.body + '”').split(/\s+/).flatMap((w, k) => { const s = el('span', 0, w); s.style.animationDelay = Math.min(k * 45, 1200) + 'ms'; return [s, ' ']; }));
-    av.textContent = r.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase(); who.style.animation = 'none'; void who.offsetWidth; who.style.animation = ''; name.textContent = r.name; count.textContent = (i + 1) + ' / ' + rows.length;
+    i = (n + list.length) % list.length; const r = list[i], q = el('blockquote', 'rv-q'), who = el('div', 'rv-w'), meta = el('div');
+    ('“' + r.body + '”').split(/\s+/).forEach((w, k) => { const s = el('span', 0, w); s.style.animationDelay = Math.min(k * 30, 800) + 'ms'; q.append(s, ' '); });
+    meta.append(el('b', 0, r.name), el('small', 0, 'DEBONE customer'));
+    who.append(el('div', 'rv-a', r.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase()), meta);
+    body.replaceChildren(starRow(r.stars), q, who); count.textContent = (i + 1) + ' / ' + list.length;
     bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
   };
-  let timer; const move = n => { if (still) return go(n); box.classList.add('out'); clearTimeout(timer); timer = setTimeout(() => { box.classList.remove('out'); go(n); }, 250); };
-  box.addEventListener('pointermove', e => { const r = box.getBoundingClientRect(); box.style.setProperty('--x', e.clientX - r.left + 'px'); box.style.setProperty('--y', e.clientY - r.top + 'px'); });
-  box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') box.classList.add('hold'); }); box.addEventListener('pointerleave', () => box.classList.remove('hold'));
-  const btn = (t, label, fn) => { const b = el('button', 0, t); b.type = 'button'; b.setAttribute('aria-label', label); b.onclick = fn; return b; };
-  const play = btn(paused ? 'Play' : 'Pause', 'Play or pause reviews', () => { paused = !paused; box.classList.toggle('off', paused); play.textContent = paused ? 'Play' : 'Pause'; });
+  const move = n => { if (still) return go(n); box.classList.add('out'); clearTimeout(timer); timer = setTimeout(() => { box.classList.remove('out'); go(n); }, 220); };
+  const pick = n => { clearTimeout(timer); box.classList.remove('out'); filter = n; list = n ? rows.filter(r => r.stars === n) : rows; bars.forEach(([k, b]) => b.setAttribute('aria-pressed', k === n)); all.hidden = !n; go(0); };
+  const bars = [5, 4, 3, 2, 1].map(n => {
+    const c = rows.filter(r => r.stars === n).length, b = btn('rvx-bar', null, `${c} reviews with ${n} stars`, () => pick(filter === n ? 0 : n)), track = el('u'), fill = el('i');
+    fill.style.width = c / total * 100 + '%'; track.append(fill); b.append(el('span', 0, n + ' ★'), track, el('span', 0, c)); b.disabled = !c; return [n, b];
+  });
+  const all = btn('rvx-all', 'Show all reviews', null, () => pick(0));
+  sum.append(el('b', 'rvx-avg', avg.toFixed(1)), starRow(Math.round(avg)), el('small', 0, `Based on ${total} customer reviews`), ...bars.map(x => x[1]), all);
+  const play = btn(0, paused ? 'Play' : 'Pause', 'Play or pause reviews', () => { paused = !paused; box.classList.toggle('off', paused); play.textContent = paused ? 'Play' : 'Pause'; });
+  nav.append(btn(0, '←', 'Previous review', () => move(i - 1)), count, btn(0, '→', 'Next review', () => move(i + 1)), play);
   bar.addEventListener('animationend', () => move(i + 1)); box.classList.toggle('off', paused);
+  box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') box.classList.add('hold'); }); box.addEventListener('pointerleave', () => box.classList.remove('hold'));
   let x0 = null; box.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true }); box.addEventListener('touchend', e => { const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 50) move(i + (d < 0 ? 1 : -1)); });
-  meta.append(name, el('small', 0, 'DEBONE customer')); who.append(av, meta);
-  nav.append(btn('←', 'Previous review', () => move(i - 1)), count, btn('→', 'Next review', () => move(i + 1)), play);
-  box.append(stars, quote, who, nav, bar); wrap.append(el('h2', 0, 'What our customers say'), box); sec.append(wrap);
+  box.append(body, nav, bar); grid.append(sum, box);
+  main.append(el('h2', 0, 'What our customers say'), el('p', 'rvx-sub', 'Comments and suggestions about DEBONE Digital Hub.'), grid); wrap.append(main); sec.append(wrap);
   const faq = document.getElementById('faq'); if (faq) faq.before(sec); else document.querySelector('footer').before(sec);
-  go(0);
+  pick(0);
 })();
