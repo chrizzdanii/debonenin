@@ -117,7 +117,7 @@ async function chatReply(q) {
     if (r.guess) pre.push({ t: 'p', text: 'I am not fully sure, but I think you are asking: “' + (r.said || (r.src && r.src.title) || 'this') + '”.' });
     return { blocks: pre.concat(r.blocks), chips: ['Tell me more', ...r.related.map(x => x.q)], src: r.src, wa: false, ctx: { topic: r.said || (r.src && r.src.title) || q, sec: r.src && r.src.id, title: r.src && r.src.title, seen: [r.docId] } }
   }
-  return { blocks: [{ t: 'p', text: 'I am not sure I understood that. I can only answer questions about DEBONE Digital Hub. Try asking in other words, or pick one of these:' }], chips: r.related.length ? r.related.map(x => x.q) : WELCOME_CHIPS(), src: null, wa: true, low: true };
+  return { miss: true, blocks: [{ t: 'p', text: 'I am not sure I understood that. I can only answer questions about DEBONE Digital Hub. Try asking in other words, or pick one of these:' }], chips: r.related.length ? r.related.map(x => x.q) : WELCOME_CHIPS(), src: null, wa: true, low: true };
 }
 
 /* ---------- the window ---------- */
@@ -150,7 +150,7 @@ function chatBuild() {
   const form = h('form', { class: 'chatform', on: { submit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { input.value = ''; chatAsk(v) } } } }, input, mic, send);
   const el = h('section', { class: 'chatp hide', role: 'dialog', 'aria-label': 'DEBONE assistant' },
     h('header', { class: 'chath' }, h('span', { class: 'chata' }, ic('spark', 18)), h('div', { style: 'flex:1;min-width:0' }, h('b', {}, 'DEBONE Assistant'), h('small', {}, 'Answers from the full guide · instant')), speak, clear, close),
-    log, chips, form, h('div', { class: 'chatfoot' }, 'Automated helper, not a person. Never share your password or PIN.'));
+    log, chips, form, h('div', { class: 'chatfoot' }, 'Automated helper, not a person. Questions are saved to improve help. Never share your password or PIN.'));
   CHAT.el = el; CHAT.log = log; CHAT.chips = chips; CHAT.input = input; document.body.append(el); return el;
 }
 function chatToggle(on) {
@@ -205,6 +205,7 @@ async function chatAsk(q, byVoice) {
   CHAT.msgs.push({ r: 'u', t: q }); CHAT.chips.replaceChildren(); chatPaint(false);
   const dots = h('div', { class: 'cm b' }, h('span', { class: 'chata sm' }, ic('spark', 14)), h('div', { class: 'cb typing', 'aria-label': 'Typing' }, h('i'), h('i'), h('i'))); CHAT.log.append(dots); CHAT.log.scrollTop = CHAT.log.scrollHeight;
   let r; try { r = await chatReply(q) } catch (e) { r = { blocks: [{ t: 'p', text: 'Sorry, something went wrong on my side. Please try again, or open the Guide.' }], chips: WELCOME_CHIPS(), wa: true } }
+  if (window.dvAssist) dvAssist(byVoice ? 'voice' : 'chat', q, !r.miss && !/something went wrong/.test((r.blocks[0] || {}).text || ''));
   await new Promise(ok => setTimeout(ok, 280));
   CHAT.msgs.push({ r: 'b', blocks: r.blocks, chips: r.chips, src: r.src || null, wa: !!r.wa, go: r.go || null, ctx: r.ctx || null }); chatSave(); CHAT.busy = false; chatPaint(false);
   if (CHAT.speak || byVoice) chatSay(r.blocks); // asked by voice: the answer is read back, like a conversation

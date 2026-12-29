@@ -889,7 +889,7 @@ app.post('/api/paystack/webhook', wrap(async (req, res) => {
 /* ---------- admin ---------- */
 const adm = [auth, adminOnly];
 require('./reviews.js')(app, { q, all, run, auth, adm, wrap, limit, audit });
-require('./live.js')(app, { q, all, run, adm, wrap, limit, isAdmin });
+require('./live.js')(app, { q, all, run, adm, wrap, limit, isAdmin, touch });
 require('./activity.js')(app, { all, wrap, getSet, setSet, adm, audit, ADMIN });
 /* ---------- guide: the admin chapters are sent only to the admin (the customer chapters are a normal public file) ---------- */
 const GUIDE_ADMIN = require('./guide-admin.js'), GUIDE_ROLES = require('./guide-roles.js');
@@ -1158,7 +1158,7 @@ app.post('/api/admin/users', adm, wrap(async (req, res) => {
   const sort = pick(SORTS, req.body.sort, 'joined'), show = pick(SHOW, req.body.show, 'all'), dir = req.body.dir === 'asc' ? 'ASC' : 'DESC';
   const rows = await all('SELECT id,name,email,phone,agent_status,bal,active,totp_on,created,' + funded + ' AS funded' + (SEEN_OK ? ",last_login,last_seen,COALESCE(last_seen > now() - interval '5 minutes', false) AS online" : '') + (FUN && await FUN.ready() ? ',last_page,last_page_at' : '')
     + " FROM users WHERE (lower(email) LIKE ? OR lower(COALESCE(name,'')) LIKE ? OR COALESCE(phone,'') LIKE ?) AND " + SHOW[show] + ' ORDER BY ' + SORTS[sort] + ' ' + dir + ' NULLS LAST, id DESC LIMIT 300', s, s, s);
-  const online = SEEN_OK ? Number((await q("SELECT COUNT(*) n FROM users WHERE last_seen > now() - interval '5 minutes'")).n) : null;
+  const online = SEEN_OK ? (await all("SELECT email FROM users WHERE last_seen > now() - interval '5 minutes'")).filter(x => !isAdmin(x.email)).length : null;
   res.json({ ok: true, seen: SEEN_OK, online, sort, show, rows });
 }));
 /* ---------- admin turns off a user's two-step login (lost phone). Check the person's identity first. The user is signed out everywhere and told by notice and email. ---------- */

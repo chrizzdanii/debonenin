@@ -77,6 +77,7 @@ module.exports = function install({ app, auth, adm, wrap, limit, q, all, run, au
     } else {
       people = await all(`SELECT u.id,u.name,u.email,u.created,u.email_verified, ${STARTED} started FROM users u WHERE ${W} AND NOT ${FUNDED} ORDER BY u.created DESC LIMIT 100`, days, owner);
     }
+    const on5 = new Set((await all("SELECT id FROM users WHERE last_seen > now() - interval '5 minutes'").catch(() => [])).map(x => x.id)); people.forEach(p => { p.online = on5.has(p.id); });
     res.json({ ok: true, tracking: on, days, steps, stopped: stopped.map(r => ({ page: r.page, n: Number(r.n) })), people: people.map(p => ({ ...p, visits: Number(p.visits) || 0 })) });
   }));
 

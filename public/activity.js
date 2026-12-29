@@ -11,6 +11,7 @@
     let r = ''; try { r = new URL(document.referrer).hostname; if (r === location.hostname) r = ''; } catch {}
     fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: vid, p, r, view }), keepalive: true }).catch(() => {});
   };
+  window.dvAssist = (kind, q, ok) => fetch('/api/assist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: vid, kind, q, ok }), keepalive: true }).catch(() => {});
   beat(); setInterval(beat, 25000); addEventListener('hashchange', beat); document.addEventListener('visibilitychange', beat);
   const store = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : sessionStorage.setItem(k, v); } catch { return null; } };
   if (store('dv_act_off')) return;

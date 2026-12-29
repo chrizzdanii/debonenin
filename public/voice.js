@@ -133,7 +133,7 @@ const VOICE = (() => {
     function open1(r) { status.textContent = 'Opening ' + r.label + '…'; results.replaceChildren(); say('Okay, opening ' + r.label + ' for you.'); setTimeout(() => go(r.id), 900); }
     function decideNow(text) {
       const t = String(text || '').trim(); results.replaceChildren(); if (!t) return;
-      heard.textContent = '“' + t + '”'; if (choice) return resolveChoice(t); const d = decide(t);
+      heard.textContent = '“' + t + '”'; if (choice) return resolveChoice(t); const d = decide(t); if (window.dvAssist) dvAssist('voice', t, d.kind === 'one' || d.kind === 'many');
       if (d.kind === 'one') open1(d.list[0]);
       else if (d.kind === 'many') ask(d.list, 0);
       else { status.textContent = 'Sorry, I did not find that.'; say('Sorry, I did not find that. Please try another word, or pick from the menu.'); miss(t); const sug = rank(t.split(' ')[0] || t).slice(0, 3); const pop = targets().filter(x => ['deposit', 'data', 'nin', 'bvn', 'transactions', 'support'].includes(x.id)).slice(0, 4); show(sug.length ? sug : pop); }

@@ -20,7 +20,17 @@
     const sel = document.createElement('select'), btn = document.createElement('button'), bar = document.createElement('div'), lab = document.createElement('label');
     sel.add(new Option('Newest / default', -1)); names.forEach((n, i) => { if (n) sel.add(new Option(n, i)); });
     btn.type = 'button'; btn.className = 'btn out sm'; bar.className = 'sortbar'; lab.append('Sort by ', sel); bar.append(lab, btn);
+    const find = document.createElement('input'), picks = [];
+    find.type = 'search'; find.placeholder = 'Search this list…'; find.setAttribute('aria-label', 'Search this list'); find.value = state.find || ''; bar.prepend(find);
+    names.forEach((n, i) => {
+      if (!/status|^payment$|^online$|^email$|^device$/i.test(n)) return;
+      const vals = [...new Set(rows.map(r => r.children[i]?.textContent.trim()))].filter(Boolean); if (vals.length < 2 || vals.length > 8) return;
+      const p = document.createElement('select'); p.setAttribute('aria-label', 'Filter by ' + n); p.add(new Option('All: ' + n.replace(/ status$/i, ''), '')); vals.forEach(v => p.add(new Option(v, v)));
+      p.value = state['f' + i] || ''; p.onchange = () => { state['f' + i] = p.value; apply(); }; picks.push([i, p]); bar.append(p);
+    });
+    find.oninput = () => { state.find = find.value; apply(); };
     const apply = () => {
+      rows.forEach(r => { const hit = r.textContent.toLowerCase().includes(find.value.trim().toLowerCase()) && picks.every(([i, p]) => !p.value || r.children[i]?.textContent.trim() === p.value); r.style.display = hit ? '' : 'none'; });
       sel.value = state.col; btn.hidden = state.col < 0; btn.textContent = state.dir > 0 ? '\u2191 Ascending' : '\u2193 Descending';
       const list = state.col < 0 ? rows : [...rows].sort((a, b) => cmp(value(a.children[state.col]), value(b.children[state.col]), state.dir));
       list.forEach(r => r.parentNode.append(r));

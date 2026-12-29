@@ -2,9 +2,14 @@
 const LIVE = {
   async page(m) {
     const box = h('div', { class: 'ax' }, h('p', { class: 'mut' }, 'Loading live data…'));
-    m.append(crumb(['Dashboard'], ['Admin'], ['Live Analytics']), titleRow('chart', 'Live Analytics', 'Admin'), box);
-    const num = n => Number(n || 0).toLocaleString('en-NG');
-    const dur = s => s < 60 ? s + 's' : Math.round(s / 60) + ' min';
+    const list = h('div'), when = h('select', { 'aria-label': 'Visitors period' }, [[0, 'Today'], [1, 'Yesterday'], [6, 'Last 7 days']].map(([v, l]) => h('option', { value: v }, l)));
+    m.append(crumb(['Dashboard'], ['Admin'], ['Live Analytics']), titleRow('chart', 'Live Analytics', 'Admin'), box, h('section', { class: 'cd pad', style: 'margin-top:20px' }, h('h3', {}, 'Visitors: who, when and last page'), when, list));
+    let drawn = '';
+    const visitors = rows => { const sig = JSON.stringify(rows); if (sig === drawn) return; drawn = sig;
+      const t = h('table', { class: 'tbl' }, h('tr', {}, ['Who', 'Online', 'Arrived', 'Left / last seen', 'Last page', 'Pages viewed', 'Journey', 'Device', 'Came from'].map(x => h('th', {}, x))));
+      rows.forEach(v => t.append(h('tr', {}, [v.name || v.email || 'Guest ' + v.vid.slice(0, 4), v.online ? 'Online' : 'Left', fmt(v.first), fmt(v.last), v.page, v.views, v.path, v.device, v.ref || 'Direct'].map(c => h('td', {}, String(c))))));
+      list.replaceChildren(h('p', { class: 'mut' }, rows.length + ' visitors'), h('div', { style: 'overflow-x:auto' }, t)); };    const num = n => Number(n || 0).toLocaleString('en-NG');
+    const dur = s => s == null ? 'signed in' : s < 60 ? s + 's' : Math.round(s / 60) + ' min';
     const dev = d => d === 'Computer' ? 'panel' : 'phone';
     const panel = (icon, title, body, wide) => h('section', { class: 'cd ax-panel' + (wide ? ' wide' : '') }, h('h3', {}, ic(icon, 17), title), body);
     const none = t => h('p', { class: 'mut' }, t);
@@ -19,9 +24,10 @@ const LIVE = {
     const load = async () => {
       if (!box.isConnected && box.dataset.on) return;
       if (!document.hidden) try {
-        const r = await (await fetch('/api/admin/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+        const r = await (await fetch('/api/admin/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ back: when.value }) })).json();
         if (!r.ok) box.replaceChildren(h('p', {}, r.msg || 'Could not load.'));
         else {
+          visitors(r.people);
           const s = r.sum, per = Array.from({ length: 30 }, (_, i) => (r.mins.find(x => x.m === 29 - i) || {}).n || 0);
           box.replaceChildren(
             h('div', { class: 'ax-hero' }, h('div', {}, h('span', { class: 'ax-live' }, 'Live'), h('strong', {}, num(r.now.length)), h('p', {}, r.now.length === 1 ? 'person on the website now' : 'people on the website now')),
@@ -39,6 +45,17 @@ const LIVE = {
       } catch {}
       box.dataset.on = 1; setTimeout(load, 10000);
     };
+    when.onchange = async () => { const r = await api('admin/live', { back: when.value }); if (r.ok) visitors(r.people); };
     load();
   }
 };
+
+/* Admin screen: what people asked the chatbot and voice assistant. */
+const ASSIST = { async page(m) {
+  m.append(h('h2', {}, 'Chat & Voice History'), h('p', { class: 'mut' }, 'Newest 1,000, kept 90 days. Numbers and email addresses are hidden.'));
+  const r = await api('admin/assist');
+  if (!r.ok) return m.append(h('p', {}, 'Setup needed: run supabase/20-assist-log.sql once.'));
+  const t = h('table', { class: 'tbl' }, h('tr', {}, ['Who', 'Type status', 'Question or command', 'Result status', 'When'].map(x => h('th', {}, x))));
+  r.rows.forEach(x => t.append(h('tr', {}, [x.name || x.email || 'Guest', x.kind === 'voice' ? 'Voice' : 'Chat', x.q, x.ok ? 'Answered' : 'Failed', fmt(x.at)].map(c => h('td', {}, String(c))))));
+  m.append(r.rows.length ? h('div', { style: 'overflow-x:auto' }, t) : h('p', { class: 'mut' }, 'Nothing yet.'));
+} };
